@@ -17,7 +17,7 @@ import {
   parseCloseWindow,
   parseTimestampInput,
 } from './apiHelpers.js';
-import { formatTask, formatTaskList, formatTaskComments } from './formatHelpers.js';
+import { formatTask, formatTaskList, formatTaskComments, formatWorkspaceMember } from './formatHelpers.js';
 import {
   CustomFieldDefinition,
   CustomFieldValueError,
@@ -2212,7 +2212,7 @@ clickUpServer.addTool({
 clickUpServer.addTool({
   name: 'listWorkspaceMembers',
   annotations: { readOnlyHint: true },
-  description: 'List all members of a ClickUp workspace. Useful for looking up user IDs by name when assigning tasks.',
+  description: 'List all members of a ClickUp workspace with their role, join date and last-active date (UTC, with days since). Useful for looking up user IDs by name when assigning tasks, or for finding members who have not been active recently.',
   parameters: z.object({
     workspaceId: z.string().describe('The workspace (team) ID.'),
   }),
@@ -2223,10 +2223,8 @@ clickUpServer.addTool({
     if (!team) return `Workspace ${args.workspaceId} not found.`;
     const members = team.members || [];
     if (members.length === 0) return 'No members found in this workspace.';
-    return members.map((m: any) => {
-      const u = m.user || m;
-      return `${u.username || u.email}\n  ID: ${u.id}\n  Email: ${u.email || 'N/A'}\n  Role: ${m.role || 'member'}`;
-    }).join('\n\n');
+    const now = Date.now();
+    return members.map((m: any) => formatWorkspaceMember(m, now)).join('\n\n');
   },
 });
 
