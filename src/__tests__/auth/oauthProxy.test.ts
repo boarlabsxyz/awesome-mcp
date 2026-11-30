@@ -643,6 +643,15 @@ describe('OAuth proxy routes (real app)', () => {
       assert.equal(res.status, 401);
     });
 
+    it('answers a dead access token on the REST plane with the invalid_token challenge', async () => {
+      const res = await request(app).get('/api/v1/calendars').set('Authorization', 'Bearer amcp_at_madeup');
+      assert.equal(res.status, 401);
+      assert.equal(res.headers['www-authenticate'], 'Bearer error="invalid_token"');
+      const other = await request(app).get('/api/v1/calendars').set('Authorization', 'Bearer not-ours-at-all');
+      assert.equal(other.status, 401);
+      assert.equal(other.headers['www-authenticate'], undefined, 'only our OAuth tokens get the challenge');
+    });
+
     it('handles compound apiKey.instanceId format', async () => {
       const res = await request(app)
         .post('/mcp')

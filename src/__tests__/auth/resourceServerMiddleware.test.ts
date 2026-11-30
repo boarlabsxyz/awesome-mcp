@@ -92,6 +92,24 @@ describe('resourceServerMiddleware', () => {
       assert.equal(res._json?.error, 'invalid_token');
       assert.match(res._headers['WWW-Authenticate'], /resource_metadata=.*error="invalid_token"/);
     });
+
+    it(`checks an access token sent as ?apiKey= the same way (${label})`, async () => {
+      if (mode === undefined) delete process.env.DUAL_AUTH_MODE; else process.env.DUAL_AUTH_MODE = mode;
+      const resolve = mock.fn(async (t: string) => (t === 'amcp_at_live' ? fakeUser as any : null));
+      const mw = createResourceServerMiddleware(makeDeps({ resolveOAuthAccessToken: resolve }));
+
+      const revoked = makeRes();
+      let forwarded = false;
+      await mw(makeReq({ query: { apiKey: 'amcp_at_revoked' } as any, headers: { 'mcp-session-id': 's1' } as any }), revoked as any, (() => { forwarded = true; }) as NextFunction);
+      assert.equal(forwarded, false, 'a revoked query token never reaches an open session');
+      assert.equal(revoked._status, 401);
+      assert.match(revoked._headers['WWW-Authenticate'], /error="invalid_token"/);
+
+      const req = makeReq({ query: { apiKey: 'amcp_at_live' } as any });
+      await mw(req, makeRes() as any, (() => { forwarded = true; }) as NextFunction);
+      assert.equal(forwarded, true);
+      assert.equal(req.headers['x-mcp-user-id'], '1');
+    });
   }
 
   it('answers 503, not 401, when the access-token lookup itself fails', async () => {

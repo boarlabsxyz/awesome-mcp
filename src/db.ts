@@ -201,7 +201,9 @@ CREATE INDEX IF NOT EXISTS idx_clickup_events_sub_time
 // SHA-256 of a token is stored: tokens are 32 random bytes, so a fast hash
 // suffices and a database dump yields nothing usable. A rotated refresh token
 // is kept (revoked) until it expires, so its reuse can be recognised and the
-// whole family revoked. See src/website/oauthTokenStore.ts.
+// whole family revoked; `spent_at` marks that case apart from a revocation.
+// `authorized_at` is the family's authorization time, carried forward by every
+// rotation. See src/website/oauthTokenStore.ts.
 const CREATE_OAUTH_TOKENS_TABLE = `
 CREATE TABLE IF NOT EXISTS oauth_tokens (
   id           BIGSERIAL PRIMARY KEY,
@@ -214,8 +216,13 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
   family_id    UUID NOT NULL,
   expires_at   TIMESTAMPTZ NOT NULL,
   revoked_at   TIMESTAMPTZ,
+  spent_at     TIMESTAMPTZ,
+  authorized_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- For a database that ran an earlier build of this table.
+ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS spent_at TIMESTAMPTZ;
+ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS authorized_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user_client ON oauth_tokens(user_id, client_id);
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_family ON oauth_tokens(family_id);
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_expires ON oauth_tokens(expires_at);
@@ -587,7 +594,10 @@ export async function initDatabase(): Promise<void> {
     await pool.query(CREATE_STORAGE_TABLES);
     await pool.query(CREATE_STORAGE_CONNECTION_UNIQUE_INDEX);
     console.error('Storage MCP tables ensured.');
-    await pool.query(CREATE_OAUTH_TOKENS_TABLE);
+    // Under a lock: on the deploy that first creates the table, every service
+    // boots at once, and `IF NOT EXISTS` does not stop two concurrent CREATEs
+    // from colliding. The loser would fall back to file storage.
+    await withSchemaLock(pool, (c) => c.query(CREATE_OAUTH_TOKENS_TABLE));
     console.error('OAuth tokens table ensured.');
 
     dbAvailable = true;
@@ -623,6 +633,24 @@ export async function initDatabase(): Promise<void> {
     console.error('Failed to connect to database(s), falling back to file storage:', err);
     await cleanupPartial();
     dbAvailable = false;
+  }
+}
+
+/** Advisory-lock key serialising boot-time DDL across processes. */
+const SCHEMA_LOCK_KEY = 0x414d4350; // 'AMCP'
+
+/** Runs fn on one connection while holding the cluster-wide schema lock. */
+async function withSchemaLock<T>(p: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await p.connect();
+  try {
+    await client.query('SELECT pg_advisory_lock($1)', [SCHEMA_LOCK_KEY]);
+    try {
+      return await fn(client);
+    } finally {
+      await client.query('SELECT pg_advisory_unlock($1)', [SCHEMA_LOCK_KEY]).catch(() => {});
+    }
+  } finally {
+    client.release();
   }
 }
 

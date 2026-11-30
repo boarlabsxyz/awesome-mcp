@@ -5,13 +5,20 @@
 // tokens from oauthTokenStore.ts.
 import crypto from 'crypto';
 import { isDatabaseAvailable, getRedis } from '../db.js';
-import { getUserByApiKey } from '../userStore.js';
+import { getUserByApiKey, getUserById } from '../userStore.js';
 import { issueTokenPair, rotateRefreshToken, type IssuedTokens } from './oauthTokenStore.js';
 
 // --- Types ---
 
 interface OAuthAuthCode {
   userId: number;
+  /**
+   * sha256 of the user's API key when the code was issued. Regenerating the
+   * key is the "sign everything out" button, so a code issued before it must
+   * not mint a token family after it: the exchange refuses a code whose
+   * fingerprint no longer matches. Set by storeAuthCode.
+   */
+  keyFingerprint?: string;
   /**
    * Codes stored before short-lived tokens shipped carried the API key
    * instead. They live 10 minutes, so this only bridges one deploy.
@@ -50,7 +57,14 @@ const memoryStates = new Map<string, OAuthState>();
 
 // --- Storage helpers ---
 
+function keyFingerprint(apiKey: string | undefined | null): string | undefined {
+  return apiKey ? crypto.createHash('sha256').update(apiKey).digest('hex') : undefined;
+}
+
 async function storeAuthCode(code: string, data: OAuthAuthCode): Promise<void> {
+  if (data.userId) {
+    data = { ...data, keyFingerprint: keyFingerprint((await getUserById(data.userId))?.apiKey) };
+  }
   if (isDatabaseAvailable()) {
     await getRedis().set(`oauth:code:${code}`, JSON.stringify(data), 'EX', 600);
   } else {
@@ -148,6 +162,15 @@ export async function exchangeAuthCode(params: {
   if (!code || !code_verifier) {
     return { ok: false, status: 400, error: 'invalid_request', errorDescription: 'Missing code or code_verifier' };
   }
+  // Checked before the code is spent: a malformed request (a JSON number or
+  // array where a string belongs) is the client's bug to fix and retry, not a
+  // reason to burn the user's authorization. A non-string would also make the
+  // PKCE hash below throw.
+  for (const [name, value] of Object.entries({ code, code_verifier, client_id, redirect_uri })) {
+    if (value !== undefined && value !== null && typeof value !== 'string') {
+      return { ok: false, status: 400, error: 'invalid_request', errorDescription: `${name} must be a string` };
+    }
+  }
 
   const authCode = await consumeAuthCode(code);
   if (!authCode) {
@@ -165,7 +188,16 @@ export async function exchangeAuthCode(params: {
 
 
   let userId = authCode.userId;
-  if (!userId && authCode.apiKey) {
+  if (userId) {
+    const user = await getUserById(userId);
+    if (!user) {
+      return { ok: false, status: 400, error: 'invalid_grant', errorDescription: 'The account behind this code no longer exists' };
+    }
+    if (!authCode.keyFingerprint || keyFingerprint(user.apiKey) !== authCode.keyFingerprint) {
+      return { ok: false, status: 400, error: 'invalid_grant', errorDescription: 'The API key was regenerated after this code was issued. Authorize again.' };
+    }
+  } else if (authCode.apiKey) {
+    // A legacy code: the lookup already fails once the key is regenerated.
     userId = (await getUserByApiKey(authCode.apiKey))?.id as number;
   }
   if (!userId) {
@@ -224,6 +256,10 @@ export async function handleTokenRequest(body: Record<string, unknown> | undefin
   if (!exchanged.ok) return { status: exchanged.status, body: errorBody(exchanged) };
 
   const client = await getClient(exchanged.clientId).catch(() => null);
+  // The code is already spent. If this write fails the client gets a 500 and
+  // its retry an invalid_grant, so the user authorizes again. Accepted:
+  // restoring the code would need proof that nothing committed, and a code
+  // must never be redeemable twice.
   const tokens = await issueTokenPair({
     userId: exchanged.userId,
     clientId: exchanged.clientId,

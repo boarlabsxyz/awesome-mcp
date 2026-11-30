@@ -20,6 +20,9 @@ export interface MiddlewareDeps {
   resolveOAuthAccessToken?: (token: string) => Promise<UserRecord | null>;
 }
 
+// The token's recorded scope is not checked against the route, unlike a JWT's:
+// these tokens stand in for the account-wide API key, and the consent screen
+// grants the whole account (see AccessTokenRecord in oauthTokenStore.ts).
 async function resolveOAuthAccessToken(token: string): Promise<UserRecord | null> {
   const record = await lookupAccessToken(token);
   return record ? (await getUserById(record.userId)) ?? null : null;
@@ -65,8 +68,39 @@ export function createResourceServerMiddleware(deps: MiddlewareDeps = defaultDep
     const authHeader = req.headers.authorization;
     const wwwAuth = `Bearer resource_metadata="${resourceMetadataUrl(baseUrl, req.baseUrl ?? '', req.path ?? '')}"`;
 
+    // One of our own OAuth access tokens: decided here, on EVERY request and
+    // in both auth modes, whether it came in the Authorization header or the
+    // `?apiKey=` query. The dual-mode paths would pass it on unchecked, and
+    // FastMCP authenticates a session only at `initialize`, so a token revoked
+    // or expired mid-session would keep working. A 401 with WWW-Authenticate
+    // is what makes the client refresh.
+    const admitOAuthAccessToken = async (oauthToken: string): Promise<void> => {
+      let user: UserRecord | null;
+      try {
+        user = await (deps.resolveOAuthAccessToken ?? resolveOAuthAccessToken)(oauthToken);
+      } catch (err: any) {
+        console.error('[oauth] Access token lookup failed:', err?.message || err);
+        res.status(503).json({ error: 'temporarily_unavailable', message: 'Could not check the access token. Please try again.' });
+        return;
+      }
+      if (!user?.id) {
+        res.status(401).setHeader('WWW-Authenticate', `${wwwAuth}, error="invalid_token"`).json({
+          error: 'invalid_token',
+          message: 'Access token expired or revoked. Refresh it or authorize again.',
+        });
+        return;
+      }
+      req.headers['x-mcp-user-id'] = String(user.id);
+      if (user.email) req.headers['x-mcp-user-email'] = user.email;
+      next();
+    };
+
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       const apiKey = req.query.apiKey as string | undefined;
+      if (isOAuthAccessToken(apiKey)) {
+        await admitOAuthAccessToken(apiKey as string);
+        return;
+      }
       if (apiKey && dualAuthMode) {
         console.warn(`[auth-migration] API key auth via query param (deprecated) from ${req.ip}`);
         res.setHeader('X-Auth-Migration', 'deprecated');
@@ -83,30 +117,8 @@ export function createResourceServerMiddleware(deps: MiddlewareDeps = defaultDep
 
     const token = authHeader.slice(7);
 
-    // One of our own OAuth access tokens: decided here, on EVERY request and
-    // in both auth modes. The dual-mode path below would pass it on
-    // unchecked, and FastMCP authenticates a session only at `initialize`, so
-    // a token revoked or expired mid-session would keep working. A 401 with
-    // WWW-Authenticate is what makes the client refresh.
     if (isOAuthAccessToken(token)) {
-      let user: UserRecord | null;
-      try {
-        user = await (deps.resolveOAuthAccessToken ?? resolveOAuthAccessToken)(token);
-      } catch (err: any) {
-        console.error('[oauth] Access token lookup failed:', err?.message || err);
-        res.status(503).json({ error: 'temporarily_unavailable', message: 'Could not check the access token. Please try again.' });
-        return;
-      }
-      if (!user?.id) {
-        res.status(401).setHeader('WWW-Authenticate', `${wwwAuth}, error="invalid_token"`).json({
-          error: 'invalid_token',
-          message: 'Access token expired or revoked. Refresh it or authorize again.',
-        });
-        return;
-      }
-      req.headers['x-mcp-user-id'] = String(user.id);
-      if (user.email) req.headers['x-mcp-user-email'] = user.email;
-      next();
+      await admitOAuthAccessToken(token);
       return;
     }
 

@@ -82,12 +82,14 @@ describe('oauthTokenStore', () => {
     assert.deepEqual(await rotateRefreshToken(t.refreshToken), { ok: false, reason: 'reused' });
     assert.equal(await lookupAccessToken(r.tokens.accessToken), null);
     assert.equal(await lookupAccessToken(t.accessToken), null);
-    assert.deepEqual(await rotateRefreshToken(r.tokens.refreshToken), { ok: false, reason: 'reused' });
+    // Revoked with its family, not spent: invalid, and no second theft alarm.
+    assert.deepEqual(await rotateRefreshToken(r.tokens.refreshToken), { ok: false, reason: 'invalid' });
   });
 
   it('leaves no live tokens when the same refresh token is used twice at once', async () => {
     const t = await issue();
     const results = await Promise.all([rotateRefreshToken(t.refreshToken), rotateRefreshToken(t.refreshToken)]);
+    assert.equal(results.filter(r => r.ok).length, 1, 'exactly one rotation wins');
     assert.equal(results.filter(r => !r.ok && r.reason === 'reused').length, 1, 'the loser sees reuse');
     // The winner's pair was issued before the loser revoked the family, so it
     // is revoked too: neither party keeps a working token.
@@ -97,6 +99,43 @@ describe('oauthTokenStore', () => {
         assert.equal((await rotateRefreshToken(r.tokens.refreshToken)).ok, false);
       }
     }
+  });
+
+  it('treats a revoked (never spent) refresh token as invalid, not as theft', async () => {
+    const a = await issue(1, 'claude');
+    const b = await issue(1, 'claude');
+    await revokeClient(1, 'claude');
+    const errors = mock.method(console, 'error', () => {});
+    try {
+      assert.deepEqual(await rotateRefreshToken(a.refreshToken), { ok: false, reason: 'invalid' });
+      assert.equal(errors.mock.callCount(), 0, 'no reuse alarm');
+    } finally {
+      errors.mock.restore();
+    }
+    // A new authorization after the disconnect is untouched by that attempt.
+    const c = await issue(1, 'claude');
+    await rotateRefreshToken(b.refreshToken);
+    assert.ok(await lookupAccessToken(c.accessToken));
+  });
+
+  it('does not revoke the family when a wrong client presents a spent token', async () => {
+    const t = await issue(1, 'claude');
+    const r = await rotateRefreshToken(t.refreshToken, 'claude');
+    assert.ok(r.ok);
+    if (!r.ok) return;
+    assert.deepEqual(await rotateRefreshToken(t.refreshToken, 'chatgpt'), { ok: false, reason: 'client_mismatch' });
+    assert.ok(await lookupAccessToken(r.tokens.accessToken));
+  });
+
+  it('keeps connectedAt at the authorization time across refreshes', async () => {
+    mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) });
+    const t = await issue(9, 'claude');
+    mock.timers.tick(ACCESS_TOKEN_TTL_SECONDS * 1000 + 1); // the original access token expires
+    const r = await rotateRefreshToken(t.refreshToken);
+    assert.ok(r.ok);
+    const [client] = await listClients(9);
+    assert.equal(client.connectedAt, new Date(Date.UTC(2026, 0, 1)).toISOString());
+    assert.equal(client.lastTokenAt, new Date(Date.UTC(2026, 0, 1) + ACCESS_TOKEN_TTL_SECONDS * 1000 + 1).toISOString());
   });
 
   it('confines reuse revocation to one family', async () => {

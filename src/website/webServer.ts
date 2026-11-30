@@ -4114,6 +4114,12 @@ function registerSharedRoutes(app: express.Express): void {
         return;
       }
 
+      // A key rotation is the "sign everything out" button: OAuth clients
+      // lose their tokens too, not only scripts holding the old key. Revoked
+      // first, so a failure leaves the key unchanged and the 500 below true.
+      // (Auth codes issued before the rotation are refused at the exchange:
+      // they carry the old key's fingerprint, oauthServer.ts.)
+      await revokeAllOAuthTokensForUser(current.id);
       // Rotate by user id, not google_id: that column is NULL for
       // email+password accounts, so the googleId-keyed rotation matched zero
       // rows and reported "user not found" on a perfectly valid account.
@@ -4122,9 +4128,6 @@ function registerSharedRoutes(app: express.Express): void {
         res.status(404).json({ error: 'User not found' });
         return;
       }
-      // A key rotation is the "sign everything out" button: OAuth clients
-      // lose their tokens too, not only scripts holding the old key.
-      await revokeAllOAuthTokensForUser(user.id!);
       console.error(`API key regenerated for user: ${user.email} (new key: ${user.apiKey.substring(0, 8)}...)`);
       res.json({ apiKey: user.apiKey });
     } catch (err: any) {
@@ -4685,7 +4688,14 @@ function registerRestApiRoutes(app: express.Express): void {
 
       try {
         const resolved = await resolveTokenToUser(token);
-        if (!resolved) { res.status(401).json({ error: 'Invalid token' }); return; }
+        if (!resolved) {
+          // Our expired or revoked OAuth access token gets the RFC 6750
+          // challenge, which is what tells an OAuth client to refresh. A store
+          // error never lands here: it throws, and is a 500 below.
+          if (isOAuthAccessToken(token)) res.setHeader('WWW-Authenticate', 'Bearer error="invalid_token"');
+          res.status(401).json({ error: 'Invalid token' });
+          return;
+        }
         const { user, mintedInstanceId } = resolved;
         if (!user.id) { res.status(403).json({ error: 'User ID not found.' }); return; }
 
