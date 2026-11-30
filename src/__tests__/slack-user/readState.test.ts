@@ -16,6 +16,8 @@ interface FakeChannel {
   is_im?: boolean;
   lastRead?: string;
   messages: Array<{ ts: string; user: string; text: string }>;
+  /** conversations.history answers invalid_ts_oldest to this exact `oldest`. */
+  rejectsOldest?: string;
 }
 
 const SELF = 'UME';
@@ -58,6 +60,11 @@ function fakeSlack(method: string, b: Record<string, string>): unknown {
         },
       };
     case 'conversations.history': {
+      // Live Slack refuses the never-read cursor as a start point (seen on
+      // never-opened app/bot DMs, 2026-11-30).
+      if (b.oldest !== undefined && (tsToMicros(b.oldest) === 0n || b.oldest === ch.rejectsOldest)) {
+        return { ok: false, error: 'invalid_ts_oldest' };
+      }
       const after = ch.messages
         .filter(m => !b.oldest || compareTs(m.ts, b.oldest) > 0)
         .sort((x, y) => compareTs(y.ts, x.ts));
@@ -135,6 +142,19 @@ describe('findFirstUnread', () => {
     assert.deepEqual(scan.messages.map(m => m.ts), ['102.0', '103.0']);
     assert.equal(scan.unreadSeen, 2);
     assert.equal(scan.complete, true);
+  });
+
+  it('reads a never-read conversation from the beginning instead of sending Slack a zero start point', async () => {
+    channels.D1 = { name: 'app-dm', is_im: true, lastRead: NEVER_READ, messages: msgs(['5.0', 'UBOT'], ['6.0', 'UBOT']) };
+    const scan = await findFirstUnread(client(), 'D1', NEVER_READ, SELF, 1);
+    assert.deepEqual(scan.messages.map(m => m.ts), ['5.0']);
+    assert.equal(scan.unreadSeen, 2);
+    assert.equal(callsTo('conversations.history')[0].body.oldest, undefined);
+  });
+
+  it('names the cursor when Slack still rejects it as a start point', async () => {
+    channels.C1 = { name: 'odd', lastRead: '100.0', rejectsOldest: '100.0', messages: msgs(['101.0', 'UA']) };
+    await assert.rejects(findFirstUnread(client(), 'C1', '100.0', SELF, 1), /read cursor "100\.0".*invalid_ts_oldest/);
   });
 
   it('reports a capped scan as incomplete instead of claiming the first', async () => {
@@ -327,6 +347,24 @@ describe('scanUnread', () => {
     assert.deepEqual(decodeScanCursor(scan.nextCursor), { o: 1 });
   });
 
+  // The reported bug: 9 never-opened app/bot DMs all came back "could not be
+  // checked: invalid_ts_oldest".
+  it('checks a never-read DM instead of reporting it as uncheckable', async () => {
+    channels.D1 = { name: 'app-dm', is_im: true, lastRead: NEVER_READ, messages: msgs(['5.0', 'UBOT']) };
+    channels.D2 = { name: 'quiet-dm', is_im: true, lastRead: NEVER_READ, messages: [] };
+    const scan = await scanUnread(client(), { source: { kind: 'ids', ids: ['D1', 'D2'] }, max: 10, selfUserId: SELF, allow: allowAll });
+    assert.deepEqual(scan.unknown, []);
+    assert.deepEqual(scan.rows.map(r => [r.meta.id, r.unreadCount, r.first?.ts]), [['D1', 1, '5.0']]);
+    assert.equal(scan.read, 1);
+  });
+
+  it('reports a cursor Slack rejects as unknown, naming the cursor', async () => {
+    channels.C1 = { name: 'odd', lastRead: '100.0', rejectsOldest: '100.0', messages: msgs(['101.0', 'UA']) };
+    const scan = await scanUnread(client(), { source: { kind: 'ids', ids: ['C1'] }, max: 10, selfUserId: SELF, allow: allowAll });
+    assert.equal(scan.unknown.length, 1);
+    assert.match(scan.unknown[0].reason, /read cursor "100\.0".*invalid_ts_oldest/);
+  });
+
   it('reports a conversation without a read cursor as unknown, not as read', async () => {
     channels.C1 = { name: 'notmember', messages: msgs(['101.0', 'UA']) };
     const scan = await scanUnread(client(), { source: { kind: 'ids', ids: ['C1'] }, max: 10, selfUserId: SELF, allow: allowAll });
@@ -353,6 +391,19 @@ describe('renderMarkOutcome', () => {
       assert.match(renderMarkOutcome('C1', outcome, 'read'), /Thread replies are not covered/);
     });
   }
+
+  // Reported live: "read up to ts 1795977243.413489 already" named the ts
+  // asked for, which read as the cursor's position (it was at ...308.525129).
+  it('leads a declined mark with where the cursor actually is', () => {
+    const declined = { requested: null, before: '1795977308.525129', after: '1795977308.525129', confirmed: true, alreadyDone: true };
+    const read = renderMarkOutcome('D1', declined, 'read up to ts 1795977243.413489');
+    assert.match(read, /^Nothing to change in D1: your read cursor is already at .*\(ts 1795977308\.525129\)/);
+    assert.match(read, /never moves the cursor back; use markUnreadFrom/);
+
+    const unread = renderMarkOutcome('D1', { ...declined, before: '1.0', after: '1.0' }, 'unread from ts 5.0', 'unread');
+    assert.match(unread, /your read cursor is at .*\(ts 1\.0\), before that message/);
+    assert.match(unread, /never moves the cursor forward; use markConversationRead/);
+  });
 
   it('tells the caller an ignored mark is NOT done and an unreadable one is unconfirmed', () => {
     assert.match(renderMarkOutcome('C1', { ...base, confirmed: false }, 'read'), /NOT done/);

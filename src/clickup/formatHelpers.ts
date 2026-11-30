@@ -199,3 +199,58 @@ function scanReason(scan: {
   if (scan.cursorUnavailable) return 'paging could not continue because the oldest comment fetched carried no id or date';
   return 'the scan stopped before a short page confirmed the end of the history';
 }
+
+const DAY_MS = 86_400_000;
+
+/** ClickUp's numeric role codes, used only when `role_key` is absent (it is
+ *  present on every member probed live; numeric 4 carried `limited_member`). */
+const ROLE_BY_CODE: Record<number, string> = { 1: 'owner', 2: 'admin', 3: 'member', 4: 'guest' };
+
+/** A ClickUp Unix-ms timestamp (sent as a string) → Date, or null when it is
+ *  absent or unreadable. */
+function clickUpMs(value: unknown): Date | null {
+  if (value === null || value === undefined || value === '') return null;
+  const ms = Number(value);
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  return new Date(ms);
+}
+
+function daysAgo(date: Date, now: number): string {
+  const days = Math.max(0, Math.floor((now - date.getTime()) / DAY_MS));
+  if (days === 0) return 'today';
+  return days === 1 ? '1 day ago' : `${days} days ago`;
+}
+
+/**
+ * One member of `GET /team` → `teams[].members[]`. Role and dates live on
+ * `member.user`, not the member (verified live 2026-11-29): `role_key`,
+ * `last_active`, `date_joined`, `date_invited`. A pending invite has no
+ * `date_joined` and no `last_active`; that is printed as such, never left
+ * blank, because "no date" must not read as "recently active".
+ */
+export function formatWorkspaceMember(m: any, now: number = Date.now()): string {
+  const u = m?.user || m || {};
+  const role = u.role_key || ROLE_BY_CODE[u.role] || m?.role || 'unknown';
+  const joined = clickUpMs(u.date_joined);
+  const invited = clickUpMs(u.date_invited);
+  const active = clickUpMs(u.last_active);
+
+  let joinedLine: string;
+  if (joined) joinedLine = joined.toISOString();
+  else if (invited) joinedLine = `not yet (invitation pending since ${invited.toISOString()})`;
+  else joinedLine = 'unknown (not reported by ClickUp)';
+
+  let activeLine: string;
+  if (active) activeLine = `${active.toISOString()} (${daysAgo(active, now)})`;
+  else if (!joined && invited) activeLine = 'never (has not joined)';
+  else activeLine = 'unknown (not reported by ClickUp)';
+
+  return [
+    `${u.username || u.email || u.id}`,
+    `  ID: ${u.id}`,
+    `  Email: ${u.email || 'N/A'}`,
+    `  Role: ${role}`,
+    `  Joined: ${joinedLine}`,
+    `  Last active: ${activeLine}`,
+  ].join('\n');
+}
