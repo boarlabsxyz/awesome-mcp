@@ -12,6 +12,28 @@ import { channelMetaFromInfo, type ChannelMeta } from './accessControl.js';
 export const NEVER_READ = '0000000000.000000';
 
 /**
+ * History after the read cursor. A never-read cursor (zero, as on DMs with an
+ * app or bot that were never opened) is sent as no `oldest` at all — every
+ * message is after it — because conversations.history rejects it with
+ * invalid_ts_oldest (reported live 2026-11-30 on 9 such DMs; UNVERIFIED that
+ * the rejected value is exactly NEVER_READ, which is why a rejection names
+ * the cursor it was given).
+ */
+async function historyAfter(
+  client: SlackClient, channelId: string, lastRead: string, opts: { limit: number; cursor?: string },
+) {
+  const oldest = tsToMicros(lastRead) === 0n ? undefined : lastRead;
+  try {
+    return await client.conversationsHistory(channelId, { ...opts, oldest });
+  } catch (err) {
+    if (/invalid_ts_oldest/.test(String((err as any)?.message ?? err))) {
+      throw new UserError(`Slack rejected this conversation's read cursor "${lastRead}" as a history start point (invalid_ts_oldest).`);
+    }
+    throw err;
+  }
+}
+
+/**
  * Messages fetched to decide whether a conversation has unreads. 15 is what
  * Slack allows per conversations.history call for non-Marketplace apps under
  * its 2025 limits, so the probe means the same thing under either regime.
@@ -61,7 +83,7 @@ export interface UnreadProbe {
 export async function probeUnread(
   client: SlackClient, channelId: string, lastRead: string, selfUserId: string,
 ): Promise<UnreadProbe> {
-  const page = await client.conversationsHistory(channelId, { limit: UNREAD_PROBE_LIMIT, oldest: lastRead });
+  const page = await historyAfter(client, channelId, lastRead, { limit: UNREAD_PROBE_LIMIT });
   return { unread: unreadFor(page.messages, selfUserId), more: page.has_more };
 }
 
@@ -110,7 +132,7 @@ export async function findFirstUnread(
   do {
     let page;
     try {
-      page = await client.conversationsHistory(channelId, { limit: FIRST_UNREAD_PAGE_SIZE, oldest: lastRead, cursor });
+      page = await historyAfter(client, channelId, lastRead, { limit: FIRST_UNREAD_PAGE_SIZE, cursor });
     } catch (err) {
       if (pages === 0 || !isRateLimited(err)) throw err;
       rateLimited = true;

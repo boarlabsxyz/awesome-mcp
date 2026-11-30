@@ -728,12 +728,19 @@ function describeCursor(lastRead: string | null): string {
 }
 
 /** Confirmation is three-valued: Slack answers ok to a mark it did not apply as readily as to one it did. */
-export function renderMarkOutcome(channelId: string, outcome: MarkOutcome, done: string): string {
-  return `${markOutcomeLine(channelId, outcome, done)}\n${THREADS_NOTE}`;
+export function renderMarkOutcome(channelId: string, outcome: MarkOutcome, done: string, kind: 'read' | 'unread' = 'read'): string {
+  return `${markOutcomeLine(channelId, outcome, done, kind)}\n${THREADS_NOTE}`;
 }
 
-function markOutcomeLine(channelId: string, outcome: MarkOutcome, done: string): string {
-  if (outcome.alreadyDone) return `Nothing to change in ${channelId}: ${done} already (read cursor: ${describeCursor(outcome.before)}).`;
+function markOutcomeLine(channelId: string, outcome: MarkOutcome, done: string, kind: 'read' | 'unread'): string {
+  // Lead with where the cursor actually is: the requested ts is what the
+  // caller already knows, and on its own it reads as the cursor's position.
+  if (outcome.alreadyDone) {
+    const at = describeCursor(outcome.before);
+    return kind === 'read'
+      ? `Nothing to change in ${channelId}: your read cursor is already at ${at}, so it is ${done} already. markConversationRead never moves the cursor back; use markUnreadFrom to make earlier messages unread.`
+      : `Nothing to change in ${channelId}: your read cursor is at ${at}, before that message, so it is ${done} already. markUnreadFrom never moves the cursor forward; use markConversationRead for that.`;
+  }
   if (outcome.confirmed === true) return `Done: ${done} in ${channelId}. Read cursor: ${describeCursor(outcome.before)} → ${describeCursor(outcome.after)}.`;
   if (outcome.confirmed === false) {
     return `Slack accepted the request but the read cursor in ${channelId} did not move as asked (asked for ts ${outcome.requested}, now ${describeCursor(outcome.after)}). Treat it as NOT done.`;
@@ -744,7 +751,7 @@ function markOutcomeLine(channelId: string, outcome: MarkOutcome, done: string):
 slackUserServer.addTool({
   name: 'listUnreadConversations',
   annotations: { readOnlyHint: true },
-  description: 'List your Slack channels and DMs that have unread messages, each with its unread count and first unread message. Checks up to `limit` conversations per call; pass the returned cursor to continue. Access rules are enforced.',
+  description: 'List your Slack channels and DMs that have unread messages, each with its unread count and first unread message. Checks up to `limit` conversations per call; pass the returned cursor to continue. Your own messages never count as unread (as in Slack), so a DM with yourself always shows none. Thread replies are not covered. Access rules are enforced.',
   parameters: z.object({
     types: z.array(z.enum(['public', 'private', 'im', 'mpim'])).min(1).optional().describe('Conversation kinds to check: public channels, private channels, DMs (im), group DMs (mpim). Default: all four. Not combinable with channelIds.'),
     channelIds: z.array(z.string()).min(1).max(50).optional().describe('Check only these conversation IDs instead of every conversation you are in.'),
@@ -814,7 +821,7 @@ slackUserServer.addTool({
 slackUserServer.addTool({
   name: 'getFirstUnreadMessage',
   annotations: { readOnlyHint: true },
-  description: 'Show the first unread message (or first few) in a Slack channel or DM, after your read cursor. Access rules are enforced.',
+  description: 'Show the first unread message (or first few) in a Slack channel or DM, after your read cursor. Your own messages never count as unread (as in Slack), so a DM with yourself always shows none. Thread replies are not covered. Access rules are enforced.',
   parameters: z.object({
     channelId: z.string().describe('The Slack channel or DM ID (e.g., C01234ABCDE), from listUnreadConversations or listChannels.'),
     count: z.number().int().min(1).max(20).optional().default(1).describe('How many unread messages to show, oldest first (1-20, default 1).'),
@@ -881,7 +888,7 @@ slackUserServer.addTool({
 slackUserServer.addTool({
   name: 'markUnreadFrom',
   annotations: { readOnlyHint: false },
-  description: 'Mark a Slack message and everything after it unread (like Slack\'s "Mark unread"). Channel-level: pass a top-level message ts.',
+  description: 'Mark a Slack message and everything after it unread (like Slack\'s "Mark unread"). Channel-level: pass a top-level message ts. Your own messages stay read even when after the cursor, so marking unread in a conversation of only your own messages shows no unread.',
   parameters: z.object({
     channelId: z.string().describe('The Slack channel or DM ID.'),
     ts: z.string().describe('The ts of the first message to make unread, from readChannelHistory or getFirstUnreadMessage.'),
@@ -891,7 +898,7 @@ slackUserServer.addTool({
     await enforceAccess(client, session!, args.channelId);
     log.info(`Marking ${args.channelId} unread from ${args.ts}`);
     const outcome = await serializeMark(`${getTokenKey(session!)}:${args.channelId}`, () => markUnreadFrom(client, args.channelId, args.ts));
-    return renderMarkOutcome(args.channelId, outcome, `unread from ts ${args.ts}`);
+    return renderMarkOutcome(args.channelId, outcome, `unread from ts ${args.ts}`, 'unread');
   },
 });
 
