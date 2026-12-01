@@ -2429,6 +2429,62 @@ describe('ClickUp server tools', () => {
       assert.ok(result.includes('admin'));
     });
 
+    // The shape ClickUp actually sends (probed live 2026-11-29): role and
+    // dates sit on member.user, timestamps are Unix-ms strings, and a pending
+    // invite has date_invited but null date_joined / last_active.
+    it('reads role, join date and last-active date from member.user', async () => {
+      const day = 86_400_000;
+      const lastActive = Date.now() - 40 * day - 3_600_000;
+      mockFetch([{
+        status: 200,
+        body: {
+          teams: [{
+            id: '123',
+            members: [
+              {
+                user: {
+                  id: 1, username: 'owner-o', email: 'o@test.com', role: 1, role_key: 'owner',
+                  date_joined: '1790935694687', last_active: String(lastActive), date_invited: '1790935000000',
+                },
+                invited_by: { id: 9, status: 'active' },
+              },
+              {
+                user: {
+                  id: 2, username: 'pending-p', email: 'p@test.com', role: 3, role_key: 'member',
+                  date_joined: null, last_active: null, date_invited: '1795000000000',
+                },
+                invited_by: { id: 1, status: 'invited' },
+              },
+              { user: { id: 3, username: 'guest-g', email: 'g@test.com', role: 4, last_active: String(Date.now()) } },
+            ],
+          }],
+        },
+      }]);
+      const result = await callTool('listWorkspaceMembers', { workspaceId: '123' });
+      const [owner, pending, guest] = result.split('\n\n');
+
+      assert.match(owner, /Role: owner/);
+      assert.match(owner, new RegExp(`Joined: ${new Date(1790935694687).toISOString()}`));
+      assert.match(owner, new RegExp(`Last active: ${new Date(lastActive).toISOString().replace(/\./g, '\\.')} \\(40 days ago\\)`));
+
+      // A pending invite must never print a blank or look recently active.
+      assert.match(pending, new RegExp(`Joined: not yet \\(invitation pending since ${new Date(1795000000000).toISOString()}\\)`));
+      assert.match(pending, /Last active: never \(has not joined\)/);
+
+      // No role_key: fall back to the numeric code; no date_joined and no
+      // invite: say it was not reported rather than guess.
+      assert.match(guest, /Role: guest/);
+      assert.match(guest, /Last active: .* \(today\)/);
+      assert.match(guest, /Joined: unknown \(not reported by ClickUp\)/);
+    });
+
+    it('never defaults a missing role to "member"', async () => {
+      mockFetch([{ status: 200, body: { teams: [{ id: '123', members: [{ user: { id: 7, username: 'x' } }] }] } }]);
+      const result = await callTool('listWorkspaceMembers', { workspaceId: '123' });
+      assert.match(result, /Role: unknown/);
+      assert.match(result, /Last active: unknown \(not reported by ClickUp\)/);
+    });
+
     it('should return not found for unknown workspace', async () => {
       mockFetch([{ status: 200, body: { teams: [{ id: '999', name: 'Other', members: [] }] } }]);
       const result = await callTool('listWorkspaceMembers', { workspaceId: '123' });

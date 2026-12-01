@@ -29,6 +29,11 @@
 - **Newest-first, labelled; `oldestFirst` reverses** — flipping the default would silently change the contract.
 - **Threaded replies are a ceiling** — `GET /comment/{id}/reply` has no paging, so not exposed; `formatComment` prints `[N threaded replies, not included]`.
 
+### Workspace members
+
+- **Role and dates sit on `member.user`, not the member (verified live 2026-11-29)** — `role_key` (`owner`/`admin`/`member`/`limited_member`; numeric `role` 4 carried `limited_member`, so the numeric fallback is used only without `role_key`), `last_active`, `date_joined`, `date_invited` as Unix-ms strings. Reading `member.role` printed every member as "member". `formatWorkspaceMember` (`formatHelpers.ts`) renders them; REST `GET /workspaces/{id}/members` already returns the raw `members[]`.
+- **A pending invite has `date_invited` but null `date_joined`/`last_active`** — printed as "not yet" / "never (has not joined)", and any other missing date as "unknown", never blank: callers filter for inactivity and "no date" must not read as active. What ClickUp counts as activity for `last_active` is UNVERIFIED (assumed to match the People page column).
+
 ### Task types, parents, multiple lists
 
 - **Task type is a bare number** — `taskTypeId` → `custom_item_id`; `0` Task (also resets), `1` Milestone. `GET /team/{id}/custom_item` omits both, so `listTaskTypes` prepends them. `formatTask` shows `Task type:` only when non-zero, as a number (no name in payload). Type determines which custom fields are returned.

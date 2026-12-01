@@ -144,9 +144,10 @@ ALTER TABLE mcp_catalog
 // ClickUp task-event webhook subscriptions.
 // One row per (user, workspace) — per-user scoping keeps a departing user's
 // creator-binding failure to their own digest rather than everyone's. The
-// shared_secret is stored as-is: it's issued per-webhook by ClickUp and is
-// only ever used HMAC-side for verifying inbound POSTs; we don't send it back
-// out to the caller.
+// shared_secret is issued per-webhook by ClickUp and only ever used HMAC-side
+// for verifying inbound POSTs; we don't send it back out to the caller. It is
+// sealed at rest when TOKEN_ENCRYPTION_KEYS is set and TOKEN_ENCRYPTION_SEAL=true
+// (src/util/secretBox.ts); with the keys alone, writes stay plaintext.
 const CREATE_CLICKUP_WEBHOOK_SUBSCRIPTIONS_TABLE = `
 CREATE TABLE IF NOT EXISTS clickup_webhook_subscriptions (
   id                   SERIAL PRIMARY KEY,
@@ -194,6 +195,38 @@ CREATE INDEX IF NOT EXISTS idx_clickup_events_ws_task_time
 const CREATE_CLICKUP_EVENTS_SUBSCRIPTION_INDEX = `
 CREATE INDEX IF NOT EXISTS idx_clickup_events_sub_time
   ON clickup_task_events(subscription_id, occurred_at DESC);
+`;
+
+// OAuth access and refresh tokens issued by our token endpoint
+// (registerOAuthProxy, webServer.ts), one family per authorization. Only the
+// SHA-256 of a token is stored: tokens are 32 random bytes, so a fast hash
+// suffices and a database dump yields nothing usable. A rotated refresh token
+// is kept (revoked) until it expires, so its reuse can be recognised and the
+// whole family revoked; `spent_at` marks that case apart from a revocation.
+// `authorized_at` is the family's authorization time, carried forward by every
+// rotation. See src/website/oauthTokenStore.ts.
+const CREATE_OAUTH_TOKENS_TABLE = `
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+  id           BIGSERIAL PRIMARY KEY,
+  token_hash   CHAR(64) NOT NULL UNIQUE,
+  kind         VARCHAR(10) NOT NULL CHECK (kind IN ('access', 'refresh')),
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client_id    VARCHAR(255) NOT NULL,
+  client_name  TEXT,
+  scope        TEXT NOT NULL DEFAULT 'mcp',
+  family_id    UUID NOT NULL,
+  expires_at   TIMESTAMPTZ NOT NULL,
+  revoked_at   TIMESTAMPTZ,
+  spent_at     TIMESTAMPTZ,
+  authorized_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- For a database that ran an earlier build of this table.
+ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS spent_at TIMESTAMPTZ;
+ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS authorized_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user_client ON oauth_tokens(user_id, client_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_family ON oauth_tokens(family_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_expires ON oauth_tokens(expires_at);
 `;
 
 // Slack channel-event subscriptions.
@@ -444,7 +477,36 @@ BEGIN
 END $$;
 `;
 
+// Columns that hold credentials sealed at rest (src/util/secretBox.ts). A
+// sealed value is longer than the plaintext, so the VARCHAR limits go
+// (varchar -> text is binary-coercible: no table rewrite). api_key_hash is
+// what API-key lookups match on once api_key is sealed.
+const ALTER_FOR_SEALED_SECRETS = `
+ALTER TABLE users ALTER COLUMN api_key TYPE TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS api_key_hash CHAR(64);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_api_key_hash ON users(api_key_hash);
+ALTER TABLE mcp_catalog ALTER COLUMN google_client_secret TYPE TEXT;
+ALTER TABLE clickup_webhook_subscriptions ALTER COLUMN shared_secret TYPE TEXT;
+`;
+
+/**
+ * Wraps a failure after the database connected that must stop the process.
+ * initDatabase's catch otherwise falls back to file storage, which for a
+ * running deployment means every user's data silently disappears from view.
+ */
+class FatalDatabaseInitError extends Error {
+  constructor(readonly original: unknown) {
+    super(`Database initialisation failed after connecting: ${(original as any)?.message || original}`);
+    this.name = 'FatalDatabaseInitError';
+  }
+}
+
 export async function initDatabase(): Promise<void> {
+  // Before anything touches storage, in file mode too: a malformed key must
+  // stop the boot (src/util/secretBox.ts), not surface later as a storage error.
+  const { assertEncryptionConfig } = await import('./util/secretBox.js');
+  assertEncryptionConfig();
+
   const redisUrl = process.env.REDIS_URL;
   const databaseUrl = process.env.DATABASE_URL;
 
@@ -562,6 +624,22 @@ export async function initDatabase(): Promise<void> {
     await pool.query(CREATE_STORAGE_TABLES);
     await pool.query(CREATE_STORAGE_CONNECTION_UNIQUE_INDEX);
     console.error('Storage MCP tables ensured.');
+    // Under a lock: on the deploy that first creates the table, every service
+    // boots at once, and `IF NOT EXISTS` does not stop two concurrent CREATEs
+    // from colliding. The loser would fall back to file storage.
+    await withSchemaLock(pool, (c) => c.query(CREATE_OAUTH_TOKENS_TABLE));
+    console.error('OAuth tokens table ensured.');
+
+    // Seal stored credentials (or re-seal after a key rotation) before any
+    // store reads them. Dynamic import: secretsBackfill imports nothing from
+    // the stores, but keeping it out of db.ts's static graph keeps it that way.
+    try {
+      await pool.query(ALTER_FOR_SEALED_SECRETS);
+      const { backfillStoredSecrets } = await import('./secretsBackfill.js');
+      await backfillStoredSecrets(pool, redis);
+    } catch (err) {
+      throw new FatalDatabaseInitError(err);
+    }
 
     dbAvailable = true;
 
@@ -593,9 +671,31 @@ export async function initDatabase(): Promise<void> {
       console.error('[db] failed to start usage tracking:', err?.message || err);
     }
   } catch (err) {
-    console.error('Failed to connect to database(s), falling back to file storage:', err);
     await cleanupPartial();
     dbAvailable = false;
+    if (err instanceof FatalDatabaseInitError) {
+      console.error(`FATAL: ${err.message}`);
+      throw err.original;
+    }
+    console.error('Failed to connect to database(s), falling back to file storage:', err);
+  }
+}
+
+/** Advisory-lock key serialising boot-time DDL across processes. */
+const SCHEMA_LOCK_KEY = 0x414d4350; // 'AMCP'
+
+/** Runs fn on one connection while holding the cluster-wide schema lock. */
+async function withSchemaLock<T>(p: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await p.connect();
+  try {
+    await client.query('SELECT pg_advisory_lock($1)', [SCHEMA_LOCK_KEY]);
+    try {
+      return await fn(client);
+    } finally {
+      await client.query('SELECT pg_advisory_unlock($1)', [SCHEMA_LOCK_KEY]).catch(() => {});
+    }
+  } finally {
+    client.release();
   }
 }
 

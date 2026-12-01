@@ -174,6 +174,38 @@
       <div id="releases">
     <div class="release">
       <div class="release-header">
+        <span class="release-version">v0.15.4</span>
+        <span class="release-date">November 29, 2026</span>
+        <span class="release-tag tag-feature">Feature</span>
+      </div>
+      <div class="release-body">
+        <h3>What's New</h3>
+        <ul>
+          <li><strong>ClickUp:</strong> Workspace members now show their role, join date, and last active date, making it easier to find inactive members</li>
+        </ul>
+        <h3>REST API</h3>
+        <ul>
+          <li><strong>Google Calendar:</strong> Added endpoints to check calendar availability (GET /calendars/freebusy), search companies/contacts/deals (POST /hubspot/{companies,contacts,deals}/search), and manage spreadsheet sheets (POST /sheets/{id}/sheets, DELETE /sheets/{id}/sheets/{sheetId})</li>
+          <li><strong>HubSpot:</strong> Added endpoints to search companies/contacts/deals (POST /hubspot/{companies,contacts,deals}/search)</li>
+          <li><strong>Google Sheets:</strong> Added endpoints to manage spreadsheet sheets (POST /sheets/{id}/sheets, DELETE /sheets/{id}/sheets/{sheetId}), update cells by field name (POST /sheets/{id}/cells/update-by-field), and find rows by value (POST /sheets/{id}/rows/find)</li>
+          <li><strong>Slack:</strong> Added endpoints to get canvas sections (GET /slack/canvases/{id}/sections), download files (GET /slack/files/{id}/download), and open direct messages (POST /slack/conversations/open-dm)</li>
+          <li><strong>ClickUp:</strong> Added endpoints to subscribe to task updates (POST /clickup/tasks/{id}/subscribe) and unsubscribe (DELETE /clickup/tasks/{id}/subscribe)</li>
+          <li><strong>Browserbase:</strong> Added endpoints to act in a browser session (POST /browserbase/sessions/{id}/act) and end sessions (POST /browserbase/sessions/{id}/end)</li>
+          <li><strong>Storage:</strong> Added endpoints to create collections (POST /storage/collections)</li>
+          <li><strong>Supabase:</strong> Added endpoints for project management (create_project, pause_project, restore_project), branches (create_branch), notebooks (list_notebooks, get_notebook, create_notebook), storage (list_storage_buckets, get_storage_config), logs (get_logs, query_logs), and feedback (submit_feedback)</li>
+          <li><strong>Gmail:</strong> Email search now uses the documented ?q parameter (with ?query as an alias) and rejects invalid parameters instead of returning unfiltered results</li>
+        </ul>
+        <h3>Bug Fixes</h3>
+        <ul>
+          <li><strong>Google Sheets:</strong> Fixed updating cells by field name so it no longer overwrites header rows when the search value matches a column name</li>
+          <li><strong>Slack:</strong> Fixed file downloads with non-ASCII characters in filenames (Cyrillic, emoji, etc.) that previously failed with an error</li>
+          <li><strong>Gmail:</strong> Email search now validates the maxResults parameter (must be 1-50) and rejects invalid values instead of using a default</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="release">
+      <div class="release-header">
         <span class="release-version">v0.15.3</span>
         <span class="release-date">November 23, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
