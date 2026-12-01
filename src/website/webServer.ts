@@ -130,20 +130,26 @@ function registerOAuthProxy(app: express.Express, resource: string, scopes: stri
   // Dynamic Client Registration (RFC 7591)
   app.post('/oauth/register', express.json(), async (req, res) => {
     try {
-      const { redirect_uris } = req.body;
+      // Express 5 leaves req.body undefined when the body is not JSON
+      // (wrong or missing Content-Type): that is the caller's error, a 400.
+      const body = (req.body && typeof req.body === 'object') ? req.body : {};
+      const { redirect_uris } = body;
       // Anyone can register a client, and its name is shown on the dashboard
       // and stored with every token: keep it a short string (100 characters).
-      const client_name = typeof req.body.client_name === 'string'
-        ? req.body.client_name.trim().slice(0, 100) || undefined
+      const client_name = typeof body.client_name === 'string'
+        ? body.client_name.trim().slice(0, 100) || undefined
         : undefined;
       if (!redirect_uris || !Array.isArray(redirect_uris) || redirect_uris.length === 0) {
+        logConnectRejection('[oauth-proxy] /register', req, 'missing_redirect_uris', {
+          client_name, content_type: req.get('content-type'),
+        });
         res.status(400).json({ error: 'invalid_client_metadata', error_description: 'redirect_uris is required' });
         return;
       }
       const clientId = crypto.randomUUID();
       const clientSecret = crypto.randomBytes(32).toString('hex');
       await storeClient({ clientId, clientSecret, redirectUris: redirect_uris, clientName: client_name || 'MCP Client' });
-      console.error(`[oauth-proxy] Client registered: ${client_name || 'Unknown'} (${clientId})`);
+      console.error(`[oauth-proxy] Client registered: ${client_name || 'Unknown'} (${clientId}) redirect=${redirectUriForLog(redirect_uris[0])}${uaForLog(req)}`);
       res.status(201).json({
         client_id: clientId,
         client_secret: clientSecret,
@@ -170,6 +176,11 @@ function registerOAuthProxy(app: express.Express, resource: string, scopes: stri
     const scope = req.query.scope as string || 'mcp';
 
     if (!clientId || !redirectUri || !codeChallenge || !state) {
+      const missing = Object.entries({ client_id: clientId, redirect_uri: redirectUri, code_challenge: codeChallenge, state })
+        .filter(([, v]) => !v).map(([k]) => k).join(',');
+      logConnectRejection('[oauth-proxy] /authorize', req, 'missing_parameters', {
+        missing, client_id: clientId, redirect_uri: redirectUriForLog(redirectUri),
+      });
       res.status(400).json({ error: 'invalid_request', error_description: 'Missing required parameters' });
       return;
     }
@@ -177,10 +188,17 @@ function registerOAuthProxy(app: express.Express, resource: string, scopes: stri
     // Validate client
     const client = await getClient(clientId);
     if (!client) {
+      logConnectRejection('[oauth-proxy] /authorize', req, 'unknown_client', {
+        client_id: clientId, redirect_uri: redirectUriForLog(redirectUri),
+      });
       res.status(400).json({ error: 'invalid_client', error_description: 'Unknown client_id' });
       return;
     }
     if (!client.redirectUris.includes(redirectUri)) {
+      logConnectRejection('[oauth-proxy] /authorize', req, 'redirect_uri_not_registered', {
+        client_id: clientId, client_name: client.clientName,
+        redirect_uri: redirectUriForLog(redirectUri), registered: client.redirectUris.map(redirectUriForLog).join(','),
+      });
       res.status(400).json({ error: 'invalid_request', error_description: 'redirect_uri not registered' });
       return;
     }
@@ -209,7 +227,7 @@ function registerOAuthProxy(app: express.Express, resource: string, scopes: stri
       prompt: 'login',
     });
 
-    console.error(`[oauth-proxy] /authorize: redirecting to Auth0, internalState=${internalState.substring(0, 8)}...`);
+    console.error(`[oauth-proxy] /authorize: redirecting to Auth0, internalState=${internalState.substring(0, 8)}... client=${clientId} (${client.clientName})${uaForLog(req)}`);
     res.redirect(`${issuer}/authorize?${params.toString()}`);
   });
 
@@ -222,12 +240,21 @@ function registerOAuthProxy(app: express.Express, resource: string, scopes: stri
     const internalState = req.query.state as string;
 
     if (!code || !internalState) {
+      // Auth0 reports a refusal (cancelled login, blocked user) as ?error=&error_description=
+      logConnectRejection('[oauth-proxy] /callback', req, 'missing_code_or_state', {
+        auth0_error: req.query.error, auth0_error_description: req.query.error_description,
+      });
       res.status(400).send('Missing code or state from Auth0');
       return;
     }
 
     const savedState = proxyOAuthStates.get(internalState);
     if (!savedState) {
+      // The state map is per process: a callback served by another replica, or
+      // after a restart, lands here too.
+      logConnectRejection('[oauth-proxy] /callback', req, 'unknown_or_expired_state', {
+        state: `${internalState.substring(0, 8)}...`,
+      });
       res.status(400).send('OAuth state expired or invalid. Please try again.');
       return;
     }
@@ -342,6 +369,7 @@ import { loadUsers, createOrUpdateUser, getUserByGoogleId, getUserByApiKey, getU
 import { normalizeEmail, isValidEmail, validatePassword, hashPassword, verifyPassword } from '../auth/password.js';
 import { loadClientCredentials } from '../auth.js';
 import { getOAuthState, deleteOAuthState, storeAuthCode, storeClient, getClient, handleTokenRequest } from './oauthServer.js';
+import { logConnectRejection, redirectUriForLog, pathForLog, uaForLog } from './connectFlowLog.js';
 import { isOAuthAccessToken, lookupAccessToken, listClients as listOAuthClients, revokeClient as revokeOAuthClient, revokeAllForUser as revokeAllOAuthTokensForUser } from './oauthTokenStore.js';
 import { instanceIdFromPath, instancePathToQuery, instanceResourceMetadataRoute, resourceMetadataUrl } from '../mcpInstancePath.js';
 import { createSession, getSession, deleteSession, Session } from './sessionStore.js';
@@ -11894,6 +11922,9 @@ export function createMcpOnlyApp(internalMcpPort: number): express.Express {
     // a request nobody identified.
     if (jwtRejection) {
       const { status, body } = jwtRejection as { status: number; body: unknown };
+      logConnectRejection('[mcp-only-auth]', req, `http_${status}`, {
+        error: (body as { error?: unknown } | undefined)?.error, method: req.method, path: pathForLog(req),
+      });
       res.status(status).json(body ?? { error: 'unauthorized' });
       return;
     }
@@ -11905,6 +11936,10 @@ export function createMcpOnlyApp(internalMcpPort: number): express.Express {
     // JWT/Auth0 failed: try our OAuth access token, then the dashboard API key (pasted URLs, older connectors)
     const authHeader = req.headers.authorization;
     if (!authHeader?.startsWith('Bearer ')) {
+      // Expected once per connect: this 401 is how a client discovers our
+      // OAuth server. Its absence before a failed connect means the client
+      // never reached us.
+      logConnectRejection('[mcp-only-auth]', req, 'missing_authorization', { method: req.method, path: pathForLog(req) });
       res.status(401).setHeader('WWW-Authenticate', mcpWwwAuth).json({
         error: 'unauthorized',
         message: 'Missing Authorization header.',
@@ -11921,6 +11956,7 @@ export function createMcpOnlyApp(internalMcpPort: number): express.Express {
         const record = await lookupAccessToken(token);
         const tokenUser = record ? await getUserById(record.userId) : undefined;
         if (!tokenUser?.id) {
+          logConnectRejection('[mcp-only-auth]', req, 'access_token_expired_or_revoked', { method: req.method, path: pathForLog(req) });
           res.status(401).setHeader('WWW-Authenticate', `${mcpWwwAuth}, error="invalid_token"`).json({
             error: 'invalid_token',
             message: 'Access token expired or revoked. Refresh it or authorize again.',
@@ -11941,6 +11977,7 @@ export function createMcpOnlyApp(internalMcpPort: number): express.Express {
       }
       const user = await getUserByApiKey(apiKey);
       if (!user || !user.id) {
+        logConnectRejection('[mcp-only-auth]', req, 'invalid_token', { method: req.method, path: pathForLog(req) });
         res.status(401).setHeader('WWW-Authenticate', mcpWwwAuth).json({
           error: 'invalid_token',
           message: 'Invalid API key.',

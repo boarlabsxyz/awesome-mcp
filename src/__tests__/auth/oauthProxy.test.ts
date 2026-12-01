@@ -550,6 +550,87 @@ describe('OAuth proxy routes (real app)', () => {
     });
   });
 
+  // --- Rejection logging: a failed connect must leave a trace ---
+
+  describe('connect-flow rejection logs', () => {
+    /** Runs fn with console.error captured; returns the lines it wrote. */
+    async function captureErrors(fn: () => Promise<unknown>): Promise<string[]> {
+      const spy = mock.method(console, 'error', () => {});
+      try {
+        await fn();
+        return spy.mock.calls.map(c => c.arguments.map(String).join(' '));
+      } finally {
+        spy.mock.restore();
+      }
+    }
+    const UA = 'MuseApp/1.0 (connector)';
+
+    it('logs an unknown client_id at /authorize with the user agent', async () => {
+      const lines = await captureErrors(() => request(app).get('/oauth/authorize').set('User-Agent', UA).query({
+        client_id: 'nope', redirect_uri: 'https://agent.meta.ai/cb?s=secret', code_challenge: 'c', state: 's',
+      }));
+      const line = lines.find(l => l.includes('/authorize rejected: unknown_client'));
+      assert.ok(line, `no rejection line in ${JSON.stringify(lines)}`);
+      assert.match(line!, /client_id=nope redirect_uri=https:\/\/agent\.meta\.ai\/cb ua="MuseApp\/1\.0 \(connector\)"/);
+      assert.ok(!line!.includes('secret'), 'the redirect query is not logged');
+    });
+
+    it('logs which parameters /authorize was missing', async () => {
+      const lines = await captureErrors(() => request(app).get('/oauth/authorize').query({ client_id: 'x', state: 's' }));
+      assert.ok(lines.some(l => l.includes('rejected: missing_parameters missing=redirect_uri,code_challenge')), JSON.stringify(lines));
+    });
+
+    it('logs a redirect_uri that does not match the registration, with what was registered', async () => {
+      const reg = await request(app).post('/oauth/register').send({ client_name: 'Muse', redirect_uris: ['https://agent.meta.ai/cb'] });
+      const lines = await captureErrors(() => request(app).get('/oauth/authorize').query({
+        client_id: reg.body.client_id, redirect_uri: 'https://agent.meta.ai/other', code_challenge: 'c', state: 's',
+      }));
+      const line = lines.find(l => l.includes('rejected: redirect_uri_not_registered'));
+      assert.ok(line, JSON.stringify(lines));
+      assert.match(line!, /client_name=Muse redirect_uri=https:\/\/agent\.meta\.ai\/other registered=https:\/\/agent\.meta\.ai\/cb/);
+    });
+
+    it('answers a non-JSON registration with 400, logged, instead of a 500', async () => {
+      let status = 0;
+      const lines = await captureErrors(async () => {
+        const res = await request(app).post('/oauth/register').set('Content-Type', 'text/plain').send('{"redirect_uris":["https://x.example/cb"]}');
+        status = res.status;
+      });
+      assert.equal(status, 400);
+      assert.ok(lines.some(l => l.includes('/register rejected: missing_redirect_uris') && l.includes('content_type=text/plain')), JSON.stringify(lines));
+    });
+
+    it('adds the redirect origin and user agent to the registration line', async () => {
+      const lines = await captureErrors(() => request(app).post('/oauth/register').set('User-Agent', UA)
+        .send({ client_name: 'Muse', redirect_uris: ['https://agent.meta.ai/cb?x=1'] }));
+      assert.ok(lines.some(l => /Client registered: Muse \(.+\) redirect=https:\/\/agent\.meta\.ai\/cb ua="MuseApp/.test(l)), JSON.stringify(lines));
+    });
+
+    it('logs the error Auth0 sent back to /callback', async () => {
+      const lines = await captureErrors(() => request(app).get('/oauth/callback').query({ error: 'access_denied', error_description: 'User cancelled' }));
+      assert.ok(lines.some(l => l.includes('/callback rejected: missing_code_or_state auth0_error=access_denied auth0_error_description=User cancelled')), JSON.stringify(lines));
+    });
+
+    it('logs a callback whose state this process does not know', async () => {
+      const lines = await captureErrors(() => request(app).get('/oauth/callback').query({ code: 'c', state: 'deadbeefcafe' }));
+      assert.ok(lines.some(l => l.includes('/callback rejected: unknown_or_expired_state state=deadbeef...')), JSON.stringify(lines));
+    });
+
+    it('logs the discovery 401 at /mcp without the instance id', async () => {
+      const lines = await captureErrors(() => request(app).post('/mcp/inst-secret-42').set('User-Agent', UA));
+      const line = lines.find(l => l.includes('[mcp-only-auth] rejected: missing_authorization'));
+      assert.ok(line, JSON.stringify(lines));
+      assert.match(line!, /method=POST path=\/mcp\/… ua="MuseApp/);
+      assert.ok(!lines.join('\n').includes('inst-secret-42'), 'the instance id is a credential');
+    });
+
+    it('logs an invalid bearer at /mcp without the token', async () => {
+      const lines = await captureErrors(() => request(app).post('/mcp').set('Authorization', 'Bearer leaked-token-value'));
+      assert.ok(lines.some(l => l.includes('[mcp-only-auth] rejected: invalid_token')), JSON.stringify(lines));
+      assert.ok(!lines.join('\n').includes('leaked-token-value'), 'tokens are never logged');
+    });
+  });
+
   // --- MCP-only apiKey middleware ---
 
   describe('MCP-only auth middleware (POST /mcp)', () => {

@@ -19,6 +19,10 @@
 - **`HIDE_GOOGLE_SIGNIN=true` hides the button, never `GET /auth/google`** — `sendSigninPage` strips the `<!-- google-signin:start/end -->` block from `public/login.html`/`dashboard.html` server-side (read-and-sent, not `sendFile`d). The route stays: Google-created accounts have no password. Presentation only (default: shown), reported as `googleSigninHidden` at `/api/config`; overlay focus falls back to `'.btn-google-login, .login-alt a'`. `public/index.html` copy ignores it.
 - **Gap: no password reset** — mail exists; needs a token store + two routes.
 
+### Connector flow (OAuth proxy)
+
+- **Every rejection in the connect flow logs one line via `logConnectRejection`** (`connectFlowLog.ts`): `/oauth/register`, `/oauth/authorize`, `/oauth/callback` and the `/mcp` 401 on per-service hosts, each with the user agent — without it a client that "fails on Connect" cannot be told apart from one that never reached us. Never log tokens, query strings or instance ids (`pathForLog`, `redirectUriForLog`). A new rejection path in that flow gets a line too.
+
 ### REST plane (HubSpot + Redmine)
 
 - **Refresh at call time** — `hubspotRestClient`/`redmineRestClient` run `maybeRefreshHubSpotToken`/`maybeRefreshRedmineToken` (single-flight; refresh tokens rotate) before `getXClient` (refresh mutates the session). Never `new XClient(token)`.
