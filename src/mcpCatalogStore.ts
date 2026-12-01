@@ -227,7 +227,8 @@ function mapRowToEntry(row: any): McpCatalogEntry {
     mcpUrl: row.mcp_url,
     scopes,
     googleClientId: row.google_client_id || null,
-    // Sealed at rest when TOKEN_ENCRYPTION_KEYS is set (src/util/secretBox.ts).
+    // Sealed at rest only with TOKEN_ENCRYPTION_KEYS set and TOKEN_ENCRYPTION_SEAL=true
+    // (src/util/secretBox.ts).
     googleClientSecret: openOptionalString(row.google_client_secret) || null,
     oauthScopes,
     isLocal: row.is_local,

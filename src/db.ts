@@ -146,7 +146,8 @@ ALTER TABLE mcp_catalog
 // creator-binding failure to their own digest rather than everyone's. The
 // shared_secret is issued per-webhook by ClickUp and only ever used HMAC-side
 // for verifying inbound POSTs; we don't send it back out to the caller. It is
-// sealed at rest when TOKEN_ENCRYPTION_KEYS is set (src/util/secretBox.ts).
+// sealed at rest when TOKEN_ENCRYPTION_KEYS is set and TOKEN_ENCRYPTION_SEAL=true
+// (src/util/secretBox.ts); with the keys alone, writes stay plaintext.
 const CREATE_CLICKUP_WEBHOOK_SUBSCRIPTIONS_TABLE = `
 CREATE TABLE IF NOT EXISTS clickup_webhook_subscriptions (
   id                   SERIAL PRIMARY KEY,

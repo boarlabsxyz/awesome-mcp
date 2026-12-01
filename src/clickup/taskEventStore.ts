@@ -59,7 +59,8 @@ function mapSubscriptionRow(row: any): ClickUpWebhookSubscription {
     userId: row.user_id,
     workspaceId: row.workspace_id,
     clickupWebhookId: row.clickup_webhook_id,
-    // Sealed at rest when TOKEN_ENCRYPTION_KEYS is set (src/util/secretBox.ts).
+    // Sealed at rest only with TOKEN_ENCRYPTION_KEYS set and TOKEN_ENCRYPTION_SEAL=true
+    // (src/util/secretBox.ts).
     sharedSecret: openString(row.shared_secret),
     events: Array.isArray(row.events) ? row.events : JSON.parse(row.events || '[]'),
     status: row.status,

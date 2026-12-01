@@ -189,5 +189,12 @@ export async function backfillStoredSecrets(db: Queryable, redis?: Redis): Promi
       console.error(`[secrets-backfill] ${r.table}: ${r.updated} updated, ${r.skippedConcurrent} changed meanwhile (next boot), ${r.failed} failed`);
     }
   }
+  // Always one total, so a key rotation can wait for an all-zero pass: it
+  // means no stored value still carries an old key id (secretBox.ts, rotation c).
+  const total = reports.reduce(
+    (t, r) => ({ updated: t.updated + r.updated, changed: t.changed + r.skippedConcurrent, failed: t.failed + r.failed }),
+    { updated: 0, changed: 0, failed: 0 },
+  );
+  console.error(`[secrets-backfill] total: ${total.updated} updated, ${total.changed} changed meanwhile, ${total.failed} failed`);
   return reports;
 }

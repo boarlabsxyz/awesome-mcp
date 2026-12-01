@@ -16,10 +16,19 @@
 //   1. deploy this code with neither variable (behaves like before);
 //   2. set TOKEN_ENCRYPTION_KEYS (decrypt-only: nothing is sealed yet);
 //   3. set TOKEN_ENCRYPTION_SEAL=true (writes and the boot backfill seal).
-// Rotation the same way: add the new key SECOND, then move it first (the boot
-// backfill re-seals to it), then drop the old one. Losing every key that sealed
-// a value loses the value, so users must reconnect: back the keys up outside
-// the database.
+// Rotation the same way, every step on every service before the next:
+//   a. add the new key SECOND (it opens values; nothing is sealed with it yet);
+//   b. move it FIRST (the boot backfill re-seals to it). Instances still on the
+//      old order keep sealing with the old key until they stop, after that
+//      backfill has run;
+//   c. once no instance runs the old order, restart every service once more:
+//      its backfill re-seals those stragglers. Go on only when a boot logs
+//      "[secrets-backfill] total: 0 updated, 0 changed meanwhile, 0 failed",
+//      which means no stored value still carries the old key id;
+//   d. only then drop the old key. A value it sealed cannot be opened, or
+//      re-sealed, without it.
+// Losing every key that sealed a value loses the value, so users must
+// reconnect: back the keys up outside the database.
 //
 // Unset means plaintext as before (a warning is logged at boot). Reading is
 // format-driven, not configuration-driven: a sealed value is always opened, a
