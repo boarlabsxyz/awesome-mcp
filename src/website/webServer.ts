@@ -9,6 +9,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { restUsageMiddleware } from '../usage/restUsageMiddleware.js';
 import { registerAdminUsageRoutes } from '../usage/adminUsageRoutes.js';
+import { registerAdminSettingsRoutes } from './adminSettingsRoutes.js';
 import { ADMIN_ONLY_MCPS, isAdminEmail } from '../auth/admin.js';
 import { COMPENSATION_RESTRICTED_MESSAGE, mayViewCompensation } from '../auth/compensationAccess.js';
 import { listUsersWithConnections } from '../usage/adminUsers.js';
@@ -19,6 +20,7 @@ import { resourceServerMiddleware, createResourceServerMiddleware, stripTrustedI
 import { ALL_SCOPES, getScopesForSlug } from '../auth/scopeMap.js';
 import { validateJwt, validateOpaqueToken, hasScope } from '../auth/jwtValidator.js';
 import { mapJwtToUser } from '../auth/userMapping.js';
+import { isSignupAllowed, SIGNUP_NOT_ALLOWED_MESSAGE } from '../auth/signupPolicy.js';
 import { decideGoogleSignIn } from '../auth/googleSignIn.js';
 import { looksLikeJwt } from '../auth/resourceServerMiddleware.js';
 import { buildMeetConferenceData, hasExistingConference } from '../google-calendar/conferenceFormatter.js';
@@ -56,9 +58,10 @@ function registerInstanceResourceMetadata(app: express.Express, baseUrl: string,
   });
 }
 
-/** mapJwtToUser refused the identity (an unverified email): final, never retryable. */
+/** mapJwtToUser refused the identity (sign-up domain, unverified email): final, never retryable. */
 function isIdentityRefusal(err: unknown): err is Error {
-  return (err as any)?.name === 'UnverifiedEmailError';
+  const name = (err as any)?.name;
+  return name === 'SignupNotAllowedError' || name === 'UnverifiedEmailError';
 }
 
 /** Register OAuth discovery + proxy endpoints (RFC 9728 + RFC 8414 + /authorize, /token, /register). */
@@ -1646,12 +1649,15 @@ function registerSharedRoutes(app: express.Express): void {
       const existingUser = await getUserByGoogleId(profile.id);
 
       // createOrUpdateUser links by email and creates when nothing matches, so
-      // the verified-email rule must run before it.
+      // the verified-email and sign-up-domain rules must run before it.
       const decision = decideGoogleSignIn({
         email: profile.email,
         emailVerified: profile.verified_email,
         byGoogleId: existingUser,
         byEmail: existingUser ? undefined : await getUserByEmail(profile.email),
+        // exemptAdmins is safe: decideGoogleSignIn consults this only for a
+        // verified address with no account yet.
+        signupAllowed: await isSignupAllowed(profile.email, { exemptAdmins: true }),
       });
       if (!decision.allowed) {
         console.error(`[auth/callback] Google sign-in refused: ${decision.reason}`);
@@ -1789,6 +1795,12 @@ function registerSharedRoutes(app: express.Express): void {
         res.status(400).json({ error: policyError });
         return;
       }
+      // Decided by the domain alone, before any lookup, so the answer says
+      // nothing about whether the address already has an account.
+      if (!(await isSignupAllowed(email))) {
+        res.status(403).json({ error: SIGNUP_NOT_ALLOWED_MESSAGE, code: 'signup_domain_not_allowed' });
+        return;
+      }
 
       const gate = await guardAttempt(req, email);
       if (!gate.allowed) {
@@ -1896,6 +1908,13 @@ function registerSharedRoutes(app: express.Express): void {
         // Unknown, already used, and expired are deliberately one answer:
         // distinguishing them tells a probe which tokens once existed.
         failure('invalid');
+        return;
+      }
+
+      // Checked again here: the list may have changed while the link waited.
+      // The record stays consumed; the link can never succeed now.
+      if (!(await isSignupAllowed(pending.email))) {
+        failure('domain');
         return;
       }
 
@@ -3889,6 +3908,7 @@ function registerSharedRoutes(app: express.Express): void {
         name: user.name,
         apiKey: user.apiKey,
         authMethod: user.authMethod,
+        isAdmin: isAdminEmail(user.email),
         connections: connections.map(c => ({
           mcpSlug: c.mcpSlug,
           instanceId: c.instanceId,
@@ -4220,6 +4240,8 @@ function registerSharedRoutes(app: express.Express): void {
       res.status(403).json({ error: 'Access denied' });
       return;
     }
+    // Who made a change, for the routes that record it (adminSettingsRoutes).
+    res.locals.adminEmail = user.email;
     next();
   }
 
@@ -4239,6 +4261,7 @@ function registerSharedRoutes(app: express.Express): void {
 
   // Usage analytics for the Usage tab (src/usage/adminUsageRoutes.ts).
   registerAdminUsageRoutes(app, requireAdmin);
+  registerAdminSettingsRoutes(app, requireAdmin);
 
   // === Internal API (GitHub Actions → app server) ===
 
@@ -4864,7 +4887,8 @@ function registerRestApiRoutes(app: express.Express): void {
         // would tell the client its token is bad and send it round a
         // re-authentication loop (root CLAUDE.md: a REST 401 means a bad bearer).
         if (isIdentityRefusal(err)) {
-          res.status(403).json({ error: 'email_not_verified', message: err.message });
+          const error = err.name === 'SignupNotAllowedError' ? 'signup_domain_not_allowed' : 'email_not_verified';
+          res.status(403).json({ error, message: err.message });
           return;
         }
         console.error(`[${primarySlug}] REST API auth error:`, err.message);

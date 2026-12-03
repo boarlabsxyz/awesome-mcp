@@ -26,6 +26,7 @@ const { isValidEmail, verifyPassword, hashPassword, MAX_PASSWORD_BYTES } = await
 const { createPasswordUser, DuplicateEmailError } = await import('../userStore.js');
 const { __memoryKeyCountForTests, consumeLoginAttempt } = await import('../website/loginRateLimit.js');
 const { validatePassword } = await import('../auth/password.js');
+const { setSetting, __resetInstanceSettingsForTests } = await import('../instanceSettings.js');
 const { sendMail, isMailConfigured, MailNotConfiguredError, MailDeliveryError } =
   await import('../website/mailer.js');
 const { createPendingRegistration, deletePendingRegistration, restorePendingRegistration } =
@@ -835,6 +836,88 @@ describe('Email + password authentication', () => {
       const size = __pendingCountForTests();
       assert.ok(size <= cap, `map holds ${size}, past the ${cap} cap`);
       assert.ok(size < cap, 'expected eviction to have reclaimed space');
+    });
+  });
+
+  describe('sign-up domain list (the signup instance setting)', () => {
+    const savedAdmins = process.env.ADMIN_EMAILS;
+    const restore = () => {
+      __resetInstanceSettingsForTests();
+      if (savedAdmins === undefined) delete process.env.ADMIN_EMAILS;
+      else process.env.ADMIN_EMAILS = savedAdmins;
+    };
+    const restrictTo = async (domains: string[]) => {
+      const r = await setSetting('signup', { mode: 'domains', domains }, 'admin@test');
+      assert.ok(r.ok, 'setting saved');
+    };
+
+    it('refuses a sign-up outside the list with 403, before sending any mail', async () => {
+      await restrictTo(['allowed.test']);
+      try {
+        const email = freshEmail(); // @example.com
+        const res = await request(app).post('/api/auth/register').send({ email, password: GOOD_PASSWORD });
+        assert.equal(res.status, 403);
+        assert.equal(res.body.code, 'signup_domain_not_allowed');
+        assert.equal(lastVerificationToken(email), undefined, 'no link mailed');
+      } finally { restore(); }
+    });
+
+    it('answers by domain alone, the same for an address that already has an account', async () => {
+      const email = freshEmail();
+      await registerAndVerify(email);
+      await restrictTo(['allowed.test']);
+      try {
+        const res = await request(app).post('/api/auth/register').send({ email, password: GOOD_PASSWORD });
+        assert.equal(res.status, 403, 'not the 202 that would differ from a new address');
+        assert.equal(res.body.code, 'signup_domain_not_allowed');
+      } finally { restore(); }
+    });
+
+    it('accepts a sign-up inside the list', async () => {
+      await restrictTo(['@Example.com', 'other.test']);
+      try {
+        const res = await registerAndVerify(freshEmail());
+        assert.equal(res.headers.location, '/dashboard');
+      } finally { restore(); }
+    });
+
+    it('answers an admin address outside the list exactly like any other, so register reveals no admins', async () => {
+      const admin = freshEmail();
+      await restrictTo(['allowed.test']);
+      process.env.ADMIN_EMAILS = admin;
+      try {
+        const asAdmin = await request(app).post('/api/auth/register').send({ email: admin, password: GOOD_PASSWORD });
+        const asOther = await request(app).post('/api/auth/register').send({ email: freshEmail(), password: GOOD_PASSWORD });
+        assert.equal(asAdmin.status, 403);
+        assert.deepEqual(asAdmin.body, asOther.body);
+      } finally { restore(); }
+    });
+
+    it('refuses a pending link when the list changed after it was sent', async () => {
+      const email = freshEmail();
+      await request(app).post('/api/auth/register').send({ email, password: GOOD_PASSWORD });
+      const token = lastVerificationToken(email)!;
+      await restrictTo(['allowed.test']);
+      try {
+        const res = await redeem(token);
+        assert.equal(res.headers.location, '/login?verify=domain');
+        assert.equal(await getUserByEmail(email), undefined, 'no account created');
+      } finally { restore(); }
+    });
+
+    it('still signs in an existing account outside the list', async () => {
+      const email = freshEmail();
+      await registerAndVerify(email);
+      await restrictTo(['allowed.test']);
+      try {
+        const res = await request(app).post('/api/auth/login').send({ email, password: GOOD_PASSWORD });
+        assert.equal(res.status, 200);
+      } finally { restore(); }
+    });
+
+    it('has a login-page message for verify=domain', () => {
+      const html = fs.readFileSync(path.resolve('public/login.html'), 'utf8');
+      assert.match(html, /\n\s*domain: '/);
     });
   });
 
