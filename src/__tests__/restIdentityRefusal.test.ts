@@ -1,5 +1,5 @@
-// A valid Auth0 token whose identity mapJwtToUser refuses (a new account
-// outside ALLOWED_SIGNUP_DOMAINS) must get a 403 on the REST plane, not
+// A valid Auth0 token whose identity mapJwtToUser refuses (an unverified email
+// that matches an existing account) must get a 403 on the REST plane, not
 // "401 Invalid token": a REST 401 tells the client its bearer is bad and sends
 // it round a re-authentication loop (root CLAUDE.md).
 
@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import request from 'supertest';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rest-signup-refusal-'));
-const saved = { domain: process.env.AUTH0_DOMAIN, list: process.env.ALLOWED_SIGNUP_DOMAINS };
+const saved = { domain: process.env.AUTH0_DOMAIN };
 process.env.AUTH0_DOMAIN = 'https://refusal-test.auth0.example';
 if (!process.env.GOOGLE_CREDENTIALS) {
   process.env.GOOGLE_CREDENTIALS = JSON.stringify({
@@ -20,6 +20,7 @@ if (!process.env.GOOGLE_CREDENTIALS) {
 }
 
 const { createMcpOnlyApp } = await import('../website/webServer.js');
+const { createUser } = await import('../userStore.js');
 
 describe('REST plane: refused identities', () => {
   const realFetch = globalThis.fetch;
@@ -42,14 +43,14 @@ describe('REST plane: refused identities', () => {
     globalThis.fetch = realFetch;
     fs.rmSync(process.env.DATA_DIR!, { recursive: true, force: true });
     if (saved.domain === undefined) delete process.env.AUTH0_DOMAIN; else process.env.AUTH0_DOMAIN = saved.domain;
-    if (saved.list === undefined) delete process.env.ALLOWED_SIGNUP_DOMAINS; else process.env.ALLOWED_SIGNUP_DOMAINS = saved.list;
   });
 
-  it('answers a new account outside the sign-up list with 403 signup_domain_not_allowed', async () => {
-    process.env.ALLOWED_SIGNUP_DOMAINS = 'corp.test';
-    const res = await request(app).get('/api/v1/calendars').set('Authorization', 'Bearer opaque-token-aaaaaaaaaaaa');
+  it('answers an unverified email that matches an existing account with 403 email_not_verified', async () => {
+    // The mocked /userinfo derives the identity from the token's last 12 chars.
+    await createUser({ email: 'new-bbbbbbbbbbbb@outside.test', name: 'Existing' });
+    const res = await request(app).get('/api/v1/calendars').set('Authorization', 'Bearer unverified-bbbbbbbbbbbb');
     assert.equal(res.status, 403);
-    assert.equal(res.body.error, 'signup_domain_not_allowed');
+    assert.equal(res.body.error, 'email_not_verified');
   });
 
   it('still answers a token nobody recognises with 401', async () => {
