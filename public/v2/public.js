@@ -7,3 +7,21 @@
     note.hidden = true;
   });
 })();
+
+(() => {
+  const header = document.querySelector('.cl-header');
+  if (!header) return;
+  // Skip while the phone menu is open: anchor jumps from the menu must use the closed height.
+  const set = () => { if (header.querySelector('.cl-nav.is-open')) return; document.documentElement.style.setProperty('--header-h', `${header.offsetHeight}px`); };
+  set();
+  if ('ResizeObserver' in window) new ResizeObserver(set).observe(header); else window.addEventListener('resize', set);
+})();
+
+(() => {
+  // A tap outside the open phone menu closes it.
+  document.addEventListener('click', (e) => {
+    const menu = document.querySelector('.cl-menu');
+    if (!menu || menu.getAttribute('aria-expanded') !== 'true' || e.target.closest('.cl-header')) return;
+    menu.click();
+  });
+})();

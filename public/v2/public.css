@@ -41,3 +41,11 @@
 /* Compact cookie notice in the corner, so it never sits on a primary button */
 .cookie-note{left:auto;right:16px;bottom:16px;max-width:360px;padding:.6rem .8rem;font-size:.8rem;gap:.6rem}
 @media(max-width:640px){.cookie-note{left:8px;right:8px;bottom:8px;max-width:none;padding:.5rem .7rem;font-size:.75rem}}
+/* Sticky header: the menu stays on screen while you scroll, on phones too.
+   public.js keeps --header-h equal to the header's real height, so anchor
+   jumps and sticky table headers land below it. */
+.cl-header { position:sticky !important; top:0; z-index:100; background:var(--paper); }
+html { scroll-padding-top:calc(var(--header-h, 96px) + 12px) !important; }
+.ct thead th { top:var(--header-h, 96px); }
+/* Phones: the cookie note sits at the end of the page instead of over buttons. */
+@media(max-width:640px){ .cookie-note{ position:static; margin:0 12px 16px; max-width:none; } }
