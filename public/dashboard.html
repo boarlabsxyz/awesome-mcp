@@ -1003,6 +1003,7 @@
         <nav class="header-nav" aria-label="Primary">
           <a href="/integrations" class="nav-link">Integrations</a>
           <a href="/updates" class="nav-link">Updates</a>
+          <a href="/admin" class="nav-link" id="adminLink" hidden>Admin</a>
         </nav>
         <span class="nav-separator" aria-hidden="true"></span>
         <span class="user-info">
@@ -3534,6 +3535,8 @@
         instances = user.connections || [];
 
         document.getElementById('userInfo').textContent = user.email;
+        // Only a hint: /admin and its API enforce ADMIN_EMAILS themselves.
+        document.getElementById('adminLink').hidden = !user.isAdmin;
 
         renderInstances();
 

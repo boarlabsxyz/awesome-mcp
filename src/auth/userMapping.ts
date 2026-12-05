@@ -3,6 +3,7 @@
 
 import { getUserByAuth0Sub, setAuth0Sub, getUserByEmail, createUser, type UserRecord } from '../userStore.js';
 import type { JwtPayload } from './jwtValidator.js';
+import { isSignupAllowed, SignupNotAllowedError } from './signupPolicy.js';
 
 /** Dependencies for user mapping, injectable for testing. */
 export interface UserMappingDeps {
@@ -10,9 +11,11 @@ export interface UserMappingDeps {
   setAuth0Sub: (userId: number, sub: string) => Promise<void>;
   getUserByEmail: (email: string) => Promise<UserRecord | undefined>;
   createUser: (profile: { email: string; name: string; auth0Sub?: string }) => Promise<UserRecord>;
+  /** The sign-up setting, read only for a brand-new identity (step 3). */
+  isSignupAllowed: (email: string, opts: { exemptAdmins?: boolean }) => Promise<boolean>;
 }
 
-const defaultDeps: UserMappingDeps = { getUserByAuth0Sub, setAuth0Sub, getUserByEmail, createUser };
+const defaultDeps: UserMappingDeps = { getUserByAuth0Sub, setAuth0Sub, getUserByEmail, createUser, isSignupAllowed };
 
 /** Check if an error is a unique constraint violation (Postgres code 23505). */
 export function isUniqueViolation(err: unknown): boolean {
@@ -81,7 +84,14 @@ export async function mapJwtToUser(payload: JwtPayload, deps: UserMappingDeps = 
   }
 
   // 3. Brand-new user — create with minimal profile (no Google tokens). An
-  //    unverified address is not used as the account email.
+  //    unverified address is not used as the account email. The sign-up
+  //    domain list applies to the address the account would get, so with a
+  //    list set, an identity with no verified email (the `${sub}@auth0`
+  //    fallback) is refused too.
+  if (!(await deps.isSignupAllowed(verifiedEmail ?? `${payload.sub}@auth0`, { exemptAdmins: !!verifiedEmail }))) {
+    console.error(`[user-mapping] Refusing to create an account for sub=${payload.sub}: sign-up domain not allowed`);
+    throw new SignupNotAllowedError();
+  }
   console.error(`[user-mapping] Creating new user for sub=${payload.sub}, email=${verifiedEmail ?? '(none verified)'}`);
   try {
     const newUser = await deps.createUser({

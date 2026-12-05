@@ -1,0 +1,6 @@
+{
+  "signup": {
+    "mode": "domains",
+    "domains": ["example.com"]
+  }
+}
