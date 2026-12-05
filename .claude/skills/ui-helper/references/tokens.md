@@ -4,7 +4,7 @@ The project has two distinct visual systems. Pick by **purpose**, not by persona
 
 ## Variant: Marketing
 
-> **Superseded for the public site (Dec 2026).** `public/index.html`, `public/integrations.html` and `public/login.html` now share one dark public style that continues the dashboard: the App palette below plus `--text-2: #a1a1a1`, Inter, `.container` max-width 1200px with 40px side padding (16px under 640px), a 64px sticky `.site-header` with the brand mark, and 88px section rhythm. Copy tokens from the `:root` block of `public/index.html`. The light values below remain only on `public/success.html` (legacy, unrouted) and the inline error pages in `webServer.ts`.
+> **Superseded for the public site (Dec 2026).** Every public page (landing, integrations, sign-in, verify, updates, privacy, terms, the inline Account Not Found page) uses the Common Line design: paper `#F8F6F0`, brown ink `#302723`, forest `#244C3E`, Georgia display with Public Sans text. `public/v2/brand.md` is the reference, with shared CSS/JS in `public/v2/public.css` and `public.js`. The light values below are historical.
 
 Use for public-facing, unauthenticated pages — landing, registration success, error pages served from `webServer.ts`. Files: `public/index.html`, `public/success.html`, the inline `Account Not Found` page at `src/website/webServer.ts:242`.
 

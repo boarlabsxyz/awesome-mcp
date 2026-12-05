@@ -307,14 +307,26 @@ function registerOAuthProxy(app: express.Express, resource: string, scopes: stri
       const user = allUsers.find(u => u.email === userinfo.email);
 
       if (!user) {
+        // Common Line palette (public/v2/brand.md), inline because this page
+        // is built here rather than served from public/. The email comes from
+        // the identity provider, so it is escaped like any other input.
         res.status(403).send(`
           <!DOCTYPE html>
-          <html><head><title>Account Not Found</title>
-          <style>body { font-family: system-ui, sans-serif; max-width: 600px; margin: 50px auto; padding: 20px; } h1 { color: #c53030; } a { color: #2563eb; }</style>
-          </head><body>
+          <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="theme-color" content="#F8F6F0"><title>Account Not Found - Awesome MCP</title>
+          <style>
+            body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1.5rem; box-sizing: border-box; background: #F8F6F0; color: #302723; font: 400 1rem/1.65 'Public Sans', Arial, sans-serif; }
+            main { max-width: 34rem; background: #FFFEFA; border: 1px solid #A99A8D; padding: 2.5rem; }
+            h1 { font: 400 2.25rem/1.12 Georgia, serif; margin: 0 0 1rem; }
+            p { margin: 0; color: #665C55; }
+            strong { color: #302723; font-weight: 600; word-break: break-all; }
+            a { color: #244C3E; }
+            a:focus-visible { outline: 3px solid #244C3E; outline-offset: 5px; }
+          </style>
+          </head><body><main>
           <h1>Account Not Found</h1>
-          <p>No account found for <strong>${userinfo.email}</strong>. Please register on the <a href="${resource}/dashboard">dashboard</a> first.</p>
-          </body></html>
+          <p>No account found for <strong>${escapeHtml(userinfo.email)}</strong>. Please register on the <a href="${escapeHtml(`${resource}/dashboard`)}">dashboard</a> first.</p>
+          </main></body></html>
         `);
         return;
       }
@@ -374,7 +386,7 @@ import { instanceIdFromPath, instancePathToQuery, instanceResourceMetadataRoute,
 import { createSession, getSession, deleteSession, Session } from './sessionStore.js';
 import { consumeLoginAttempt, resetLoginAttempts, RateLimitVerdict, LOGIN_RATE_LIMIT } from './loginRateLimit.js';
 import { sendMail, isMailConfigured, MailNotConfiguredError } from './mailer.js';
-import { verificationEmail, alreadyRegisteredEmail } from './authEmails.js';
+import { verificationEmail, alreadyRegisteredEmail, escapeHtml } from './authEmails.js';
 import { parseContactRequest, contactEmail, contactRecipient, CONTACT_ACCEPTED, CONTACT_LIMITS } from './contactForm.js';
 import { createPendingRegistration, consumePendingRegistration, deletePendingRegistration, restorePendingRegistration, PENDING_REGISTRATION } from './pendingRegistrationStore.js';
 import { lookupRestToken, lookupRestTokenRecord } from './restTokenStore.js';

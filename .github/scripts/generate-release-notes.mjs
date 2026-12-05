@@ -454,7 +454,7 @@ function generateHtmlBlock(summary, unlinked) {
   let html = '';
   html += `    <div class="release">\n`;
   html += `      <div class="release-header">\n`;
-  html += `        <span class="release-version">${escapeHtml(tag)}</span>\n`;
+  html += `        <h2 class="release-version">${escapeHtml(tag)}</h2>\n`;
   html += `        <span class="release-date">${date}</span>\n`;
   html += `        <span class="release-tag ${tagClass}">${tagLabel}</span>\n`;
   html += `      </div>\n`;
