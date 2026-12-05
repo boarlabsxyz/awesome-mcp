@@ -375,6 +375,7 @@ import { createSession, getSession, deleteSession, Session } from './sessionStor
 import { consumeLoginAttempt, resetLoginAttempts, RateLimitVerdict, LOGIN_RATE_LIMIT } from './loginRateLimit.js';
 import { sendMail, isMailConfigured, MailNotConfiguredError } from './mailer.js';
 import { verificationEmail, alreadyRegisteredEmail } from './authEmails.js';
+import { parseContactRequest, contactEmail, contactRecipient, CONTACT_ACCEPTED, CONTACT_LIMITS } from './contactForm.js';
 import { createPendingRegistration, consumePendingRegistration, deletePendingRegistration, restorePendingRegistration, PENDING_REGISTRATION } from './pendingRegistrationStore.js';
 import { lookupRestToken, lookupRestTokenRecord } from './restTokenStore.js';
 import { mapSlackErrorToHttpStatus, slackWriteErrorStatus } from './slackErrorMapper.js';
@@ -1528,6 +1529,61 @@ function registerSharedRoutes(app: express.Express): void {
     });
   });
 
+  // "Ask a question" form on the public pages (src/website/contactForm.ts).
+  // The question is mailed to CONTACT_EMAIL and kept nowhere: no table, and
+  // the only log line says that a question went out, never what it said.
+  app.post('/api/contact', express.json({ limit: '16kb' }), async (req: Request, res: Response) => {
+    const parsed = parseContactRequest(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+
+    // Its own buckets, so a busy form never eats into anyone's sign-in budget.
+    const verdicts = await Promise.all([
+      consumeLoginAttempt(`contact:ip:${rateLimitClientAddress(req)}`, CONTACT_LIMITS.PER_IP),
+      consumeLoginAttempt('contact:global', CONTACT_LIMITS.GLOBAL),
+    ]);
+    const blocked = verdicts.find(v => !v.allowed);
+    if (blocked) {
+      res.set('Retry-After', String(blocked.retryAfter));
+      res.status(429).json({ error: 'Too many questions from here. Please try again later.' });
+      return;
+    }
+
+    // A filled-in honeypot gets the same answer as a real question.
+    if (parsed.spam) {
+      res.status(202).json(CONTACT_ACCEPTED);
+      return;
+    }
+
+    const to = contactRecipient();
+    if (!to) {
+      if (process.env.NODE_ENV === 'production') {
+        res.status(503).json({ error: "The question form isn't set up yet. Please open an issue on GitHub instead." });
+        return;
+      }
+      console.error(`[contact] CONTACT_EMAIL unset — not sending (dev).\n${contactEmail('nobody', parsed.question).text}`);
+      res.status(202).json(CONTACT_ACCEPTED);
+      return;
+    }
+
+    try {
+      await sendMail(contactEmail(to, parsed.question));
+    } catch (err: any) {
+      const notConfigured = err instanceof MailNotConfiguredError;
+      console.error(`[contact] question not sent: ${notConfigured ? 'mail not configured' : 'delivery failed'}`);
+      res.status(notConfigured ? 503 : 502).json({
+        error: notConfigured
+          ? "The question form isn't set up yet. Please open an issue on GitHub instead."
+          : "We couldn't send your question. Please try again in a few minutes.",
+      });
+      return;
+    }
+    console.error('[contact] question sent');
+    res.status(202).json(CONTACT_ACCEPTED);
+  });
+
   // Redirect to landing page on Vercel
   app.get('/', (_req, res) => {
     res.redirect('/dashboard');
@@ -1553,6 +1609,14 @@ function registerSharedRoutes(app: express.Express): void {
   // Public integrations directory
   app.get('/integrations', (_req, res) => {
     res.sendFile(path.join(publicDir, 'integrations.html'));
+  });
+
+  // Legal pages for the public beta
+  app.get('/privacy', (_req, res) => {
+    res.sendFile(path.join(publicDir, 'privacy.html'));
+  });
+  app.get('/terms', (_req, res) => {
+    res.sendFile(path.join(publicDir, 'terms.html'));
   });
 
   // Serve static files

@@ -18,6 +18,12 @@
 - **`HIDE_GOOGLE_SIGNIN=true` hides the button, never `GET /auth/google`** — `sendSigninPage` strips the `<!-- google-signin:start/end -->` block from `public/login.html`/`dashboard.html` server-side (read-and-sent, not `sendFile`d). The route stays: Google-created accounts have no password. Presentation only (default: shown), reported as `googleSigninHidden` at `/api/config`; overlay focus falls back to `'.btn-google-login, .login-alt a'`. `public/index.html` copy ignores it.
 - **Gap: no password reset** — mail exists; needs a token store + two routes.
 
+### "Ask a question" form (`POST /api/contact`, `contactForm.ts`)
+
+- **Keeps nothing** — the question is mailed to `CONTACT_EMAIL` (Reply-To = the asker) and dropped; the route logs only "question sent", never the text, because the site promises visitors we don't keep their data. Production without `CONTACT_EMAIL` answers 503; development prints the question instead.
+- **Own rate-limit buckets** (`contact:ip:*` 5, `contact:global` 200 per 15 min through `consumeLoginAttempt`) so a busy form never eats into sign-in attempts.
+- **Honeypot `website` gets the same 202** as a real question, so a bot can't tell it was trapped.
+
 ### Connector flow (OAuth proxy)
 
 - **Every rejection in the connect flow logs one line via `logConnectRejection`** (`connectFlowLog.ts`): `/oauth/register`, `/oauth/authorize`, `/oauth/callback` and the `/mcp` 401 on per-service hosts, each with the user agent — without it a client that "fails on Connect" cannot be told apart from one that never reached us. Never log tokens, query strings or instance ids (`pathForLog`, `redirectUriForLog`). A new rejection path in that flow gets a line too.

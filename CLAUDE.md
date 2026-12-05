@@ -82,6 +82,7 @@ Per-provider files are listed in each provider's `CLAUDE.md`.
 | `src/website/oauthTokenStore.ts` | OAuth access/refresh tokens for our token endpoint: hashed, per client, rotating, revocable (Postgres, memory fallback) |
 | `src/util/oauthTokenGrant.ts` | `postTokenGrant` — shared OAuth token-endpoint POST (HubSpot, Redmine) |
 | `src/website/webServer.ts` | Express app, proxy routes, registration/OAuth pages, REST routes |
+| `src/website/contactForm.ts` | The public "Ask a question" form: validation, honeypot, the mail to `CONTACT_EMAIL`; keeps nothing |
 | `src/website/connectFlowLog.ts` | `logConnectRejection` — one log line per request the OAuth connect flow turns away; never tokens, queries or instance ids |
 | `src/website/restUpstreamError.ts` | `sendUpstreamError` — the shared 404/403/500 mapper for REST handlers |
 | `src/website/oauthServer.ts` | MCP OAuth 2.1 authorization server logic: auth codes, client registry, `handleTokenRequest` (routes in `registerOAuthProxy`) |
