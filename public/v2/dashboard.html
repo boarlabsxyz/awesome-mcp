@@ -2576,6 +2576,23 @@ html { scroll-padding-top:7rem; }
     });
 
     /**
+     * Fold the org and "public only" checkboxes into rulesState before the
+     * form is rebuilt from it. Orgs with no checkbox in this render stay as
+     * they are, for the reason saveAccessRules keeps them.
+     */
+    function captureAccessRulesCheckboxes() {
+      const boxes = Array.from(document.querySelectorAll('#accessRulesContent input[data-org-id]'));
+      if (boxes.length) {
+        const rendered = new Set(boxes.map(cb => cb.getAttribute('data-org-id')));
+        const ticked = boxes.filter(cb => cb.checked).map(cb => cb.getAttribute('data-org-id'));
+        const unrendered = (rulesState.allowedOrgs || []).filter(id => !rendered.has(id) && !ticked.includes(id));
+        rulesState.allowedOrgs = [...ticked, ...unrendered];
+      }
+      const publicOnly = document.getElementById('allowPublicOnly');
+      if (publicOnly) rulesState.allowPublicOnly = publicOnly.checked;
+    }
+
+    /**
      * Allow an organisation discovery did not offer a checkbox for.
      *
      * Slack workspace IDs start with T; an Enterprise Grid org ID starts with E.
@@ -2598,6 +2615,7 @@ html { scroll-padding-top:7rem; }
       input.value = '';
 
       if (val === rulesCurrentOrg.id) return; // the current workspace is always allowed
+      captureAccessRulesCheckboxes();
       if (!rulesState.allowedOrgs.includes(val)) rulesState.allowedOrgs.push(val);
       if (!rulesConnectedOrgs.some(o => o.id === val)) {
         rulesConnectedOrgs = rulesConnectedOrgs.concat([{ id: val, name: val, nameResolved: false, manual: true }]);
@@ -2712,8 +2730,16 @@ html { scroll-padding-top:7rem; }
     // renderer. Two small self-contained flows beat one branching on provider.
     let domainRulesInstanceId = null;
     let domainRulesState = { allowedDomains: [], blockedDomains: [] };
+    // Bumped on every open and close: a load or save answers only the opening
+    // that started it, as for Browserbase.
+    let domainRulesOpening = 0;
 
     async function openDomainRules(instanceId) {
+      const opening = ++domainRulesOpening;
+      // Nothing to save until this connection's rules have loaded.
+      const saveBtn = document.getElementById('saveDomainRulesBtn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Save Rules';
       domainRulesInstanceId = instanceId;
       const modal = document.getElementById('domainRulesModal');
       const helpToggle = modal.querySelector('.rules-help-toggle');
@@ -2726,12 +2752,15 @@ html { scroll-padding-top:7rem; }
         const response = await fetch(`/api/instances/${instanceId}/domain-rules`, { credentials: 'include' });
         if (!response.ok) throw new Error('Failed to load');
         const data = await response.json();
+        if (opening !== domainRulesOpening) return;
         domainRulesState = {
           allowedDomains: (data.currentRules && data.currentRules.allowedDomains) || [],
           blockedDomains: (data.currentRules && data.currentRules.blockedDomains) || [],
         };
         renderDomainRulesForm();
+        saveBtn.disabled = false;
       } catch (err) {
+        if (opening !== domainRulesOpening) return;
         document.getElementById('domainRulesContent').innerHTML =
           `<p style="color: #dc3545;" role="alert">Error: ${escapeHtml(err.message)}</p>`;
       }
@@ -2814,6 +2843,7 @@ html { scroll-padding-top:7rem; }
     }
 
     function closeDomainRules() {
+      domainRulesOpening++;
       closeModal(document.getElementById('domainRulesModal'));
       domainRulesInstanceId = null;
     }
@@ -2825,6 +2855,7 @@ html { scroll-padding-top:7rem; }
       }
       const btn = document.getElementById('saveDomainRulesBtn');
       const original = btn.textContent;
+      const opening = domainRulesOpening;
       btn.disabled = true;
       btn.textContent = 'Saving…';
       try {
@@ -2838,15 +2869,19 @@ html { scroll-padding-top:7rem; }
           body: JSON.stringify({ accessRules: domainRulesState }),
         });
         const data = await response.json().catch(() => ({}));
+        // Closed, or reopened for another connection, while saving.
+        if (opening !== domainRulesOpening) return;
         if (!response.ok) throw new Error(data.error || 'Failed to save domain rules');
         closeDomainRules();
         await loadUserData();
         renderInstances();
       } catch (err) {
-        alert(err.message);
+        if (opening === domainRulesOpening) alert(err.message);
       } finally {
-        btn.disabled = false;
-        btn.textContent = original;
+        if (opening === domainRulesOpening) {
+          btn.disabled = false;
+          btn.textContent = original;
+        }
       }
     }
 
@@ -2963,6 +2998,10 @@ html { scroll-padding-top:7rem; }
 
     async function openSupabaseSettings(instanceId) {
       const requestId = ++supabaseSettingsRequestId;
+      // Nothing to save until this connection's settings have loaded.
+      const saveBtn = document.getElementById('saveSupabaseSettingsBtn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Save Settings';
       supabaseSettingsInstanceId = instanceId;
       openModal(document.getElementById('supabaseSettingsModal'));
       const content = document.getElementById('supabaseSettingsContent');
@@ -2988,6 +3027,7 @@ html { scroll-padding-top:7rem; }
             <legend style="font-weight:600; margin-bottom:6px;">Feature groups</legend>
             ${groups.map(g => `<label style="display:block;"><input type="checkbox" class="supabase-feature" value="${escapeHtml(g)}" ${(s.features || []).includes(g) ? 'checked' : ''} /> ${escapeHtml(SUPABASE_GROUP_LABELS[g] || g)}</label>`).join('')}
           </fieldset>`;
+        saveBtn.disabled = false;
       } catch (err) {
         if (requestId !== supabaseSettingsRequestId) return;
         content.innerHTML = `<p style="color: #dc3545;" role="alert">Error: ${escapeHtml(err.message)}</p>`;
@@ -3004,6 +3044,7 @@ html { scroll-padding-top:7rem; }
       if (!supabaseSettingsInstanceId) return;
       const btn = document.getElementById('saveSupabaseSettingsBtn');
       const original = btn.textContent;
+      const requestId = supabaseSettingsRequestId;
       btn.disabled = true;
       btn.textContent = 'Saving…';
       try {
@@ -3019,13 +3060,17 @@ html { scroll-padding-top:7rem; }
           body: JSON.stringify({ settings }),
         });
         const data = await response.json().catch(() => ({}));
+        // Closed, or reopened for another connection, while saving.
+        if (requestId !== supabaseSettingsRequestId) return;
         if (!response.ok) throw new Error(data.error || 'Failed to save Supabase settings');
         closeSupabaseSettings();
       } catch (err) {
-        alert(err.message);
+        if (requestId === supabaseSettingsRequestId) alert(err.message);
       } finally {
-        btn.disabled = false;
-        btn.textContent = original;
+        if (requestId === supabaseSettingsRequestId) {
+          btn.disabled = false;
+          btn.textContent = original;
+        }
       }
     }
 
@@ -3042,6 +3087,9 @@ html { scroll-padding-top:7rem; }
     // any other entry. The server's toNamespaceList preserves it; the generic
     // blank-dropping normaliser the domain rules use would delete it on save.
     let pineconeRulesInstanceId = null;
+    // Bumped on every open and close: a load or save answers only the opening
+    // that started it, as for Browserbase.
+    let pineconeRulesOpening = 0;
     let pineconeRulesState = {
       allowedIndexes: [], blockedIndexes: [],
       allowedNamespaces: [], blockedNamespaces: [], readOnly: false,
@@ -3055,6 +3103,11 @@ html { scroll-padding-top:7rem; }
     };
 
     async function openPineconeRules(instanceId) {
+      const opening = ++pineconeRulesOpening;
+      // Nothing to save until this connection's rules have loaded.
+      const saveBtn = document.getElementById('savePineconeRulesBtn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Save Rules';
       pineconeRulesInstanceId = instanceId;
       const modal = document.getElementById('pineconeRulesModal');
       const helpToggle = modal.querySelector('.rules-help-toggle');
@@ -3067,6 +3120,7 @@ html { scroll-padding-top:7rem; }
         const response = await fetch(`/api/instances/${instanceId}/pinecone-rules`, { credentials: 'include' });
         if (!response.ok) throw new Error('Failed to load');
         const data = await response.json();
+        if (opening !== pineconeRulesOpening) return;
         const current = data.currentRules || {};
         pineconeRulesState = {
           allowedIndexes: current.allowedIndexes || [],
@@ -3076,7 +3130,9 @@ html { scroll-padding-top:7rem; }
           readOnly: Boolean(current.readOnly),
         };
         renderPineconeRulesForm();
+        saveBtn.disabled = false;
       } catch (err) {
+        if (opening !== pineconeRulesOpening) return;
         document.getElementById('pineconeRulesContent').innerHTML =
           `<p style="color: #dc3545;" role="alert">Error: ${escapeHtml(err.message)}</p>`;
       }
@@ -3186,6 +3242,7 @@ html { scroll-padding-top:7rem; }
     }
 
     function closePineconeRules() {
+      pineconeRulesOpening++;
       closeModal(document.getElementById('pineconeRulesModal'));
       pineconeRulesInstanceId = null;
     }
@@ -3197,6 +3254,7 @@ html { scroll-padding-top:7rem; }
       }
       const btn = document.getElementById('savePineconeRulesBtn');
       const original = btn.textContent;
+      const opening = pineconeRulesOpening;
       btn.disabled = true;
       btn.textContent = 'Saving…';
       try {
@@ -3210,15 +3268,19 @@ html { scroll-padding-top:7rem; }
           body: JSON.stringify({ accessRules: pineconeRulesState }),
         });
         const data = await response.json().catch(() => ({}));
+        // Closed, or reopened for another connection, while saving.
+        if (opening !== pineconeRulesOpening) return;
         if (!response.ok) throw new Error(data.error || 'Failed to save access rules');
         closePineconeRules();
         await loadUserData();
         renderInstances();
       } catch (err) {
-        alert(err.message);
+        if (opening === pineconeRulesOpening) alert(err.message);
       } finally {
-        btn.disabled = false;
-        btn.textContent = original;
+        if (opening === pineconeRulesOpening) {
+          btn.disabled = false;
+          btn.textContent = original;
+        }
       }
     }
 
@@ -3228,10 +3290,18 @@ html { scroll-padding-top:7rem; }
     // an org nobody had unticked. The server returns every saved owner, so
     // every saved owner has a row.
     let githubRulesInstanceId = null;
+    // Bumped on every open and close: a load or save answers only the opening
+    // that started it, as for Browserbase.
+    let githubRulesOpening = 0;
     let githubRules = { restricted: false, allowed: [], self: '', owners: [], truncated: false, notes: [], approvalUrl: null };
     const GITHUB_LOGIN_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
 
     async function openGithubRules(instanceId) {
+      const opening = ++githubRulesOpening;
+      // Nothing to save until this connection's rules have loaded.
+      const saveBtn = document.getElementById('saveGithubRulesBtn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Save Rules';
       githubRulesInstanceId = instanceId;
       const modal = document.getElementById('githubRulesModal');
       document.getElementById('githubRulesHelp').classList.add('hidden');
@@ -3240,6 +3310,7 @@ html { scroll-padding-top:7rem; }
       try {
         const response = await fetch(`/api/instances/${instanceId}/github-access-rules`, { credentials: 'include' });
         const data = await response.json().catch(() => ({}));
+        if (opening !== githubRulesOpening) return;
         if (!response.ok) throw new Error(data.error || 'Failed to load');
         const self = (data.self || '').toLowerCase();
         githubRules = {
@@ -3253,7 +3324,9 @@ html { scroll-padding-top:7rem; }
           approvalUrl: data.approvalUrl || null,
         };
         renderGithubRulesForm();
+        saveBtn.disabled = false;
       } catch (err) {
+        if (opening !== githubRulesOpening) return;
         document.getElementById('githubRulesContent').innerHTML =
           `<p style="color: #dc3545;" role="alert">Error: ${escapeHtml(err.message)}</p>`;
       }
@@ -3311,10 +3384,11 @@ html { scroll-padding-top:7rem; }
           ${warning}
           ${approval}
           <div style="display: flex; gap: 6px; margin-top: 8px;">
-            <input type="text" id="githubOwnerInput" placeholder="Or add an organization by name, e.g. acme-inc" autocomplete="off" spellcheck="false" class="rules-input" aria-label="Allow an organization by name"
+            <input type="text" id="githubOwnerInput" placeholder="Or add an organization by name, e.g. acme-inc" autocomplete="off" spellcheck="false" class="rules-input" aria-label="Allow an organization by name" ${disabled}
                    onkeydown="if(event.key==='Enter'){event.preventDefault();addGithubOwner();}" />
-            <button type="button" onclick="addGithubOwner()" class="rules-add-btn">Add</button>
+            <button type="button" onclick="addGithubOwner()" class="rules-add-btn" ${disabled}>Add</button>
           </div>
+          ${r.restricted ? '' : '<p style="color: #9ca3af; font-size: 11px; margin: 4px 0 0;">To add one by name, choose “Only the ticked ones” first. Only the ticked organizations stay reachable, and any missing from this list are not carried over.</p>'}
           <p id="githubOwnerError" role="alert" style="color: #f87171; font-size: 11px; margin: 4px 0 0; display: none;"></p>
           <p id="githubOwnerStatus" role="status" style="color: #6ee7b7; font-size: 11px; margin: 4px 0 0; display: none;"></p>
         </div>`;
@@ -3365,10 +3439,15 @@ html { scroll-padding-top:7rem; }
         error.style.display = '';
         return;
       }
+      // Adding a name only means something under a restriction, and switching
+      // to one silently would cut off any owner this scan missed.
+      if (!githubRules.restricted) {
+        error.textContent = 'Choose “Only the ticked ones” first. Organizations missing from this list are not carried over.';
+        error.style.display = '';
+        return;
+      }
       error.style.display = 'none';
       syncGithubRulesFromDom();
-      // Adding a name only means something under a restriction.
-      restrictGithubRules();
       const key = value.toLowerCase();
       if (key !== githubRules.self.toLowerCase()) {
         if (!githubRules.owners.some(o => o.login.toLowerCase() === key)) {
@@ -3381,11 +3460,12 @@ html { scroll-padding-top:7rem; }
       // Say what happened, and what it does NOT do: the list switched to
       // "Only the ticked ones" and nothing is stored until Save.
       const status = document.getElementById('githubOwnerStatus');
-      status.textContent = `Added ${value}. Only ticked organizations are reachable now \u2014 untick any you want excluded, then Save Rules.`;
+      status.textContent = `Added ${value}. Only ticked organizations are reachable \u2014 untick any you want excluded, then Save Rules.`;
       status.style.display = '';
     }
 
     function closeGithubRules() {
+      githubRulesOpening++;
       closeModal(document.getElementById('githubRulesModal'));
       githubRulesInstanceId = null;
     }
@@ -3395,6 +3475,7 @@ html { scroll-padding-top:7rem; }
       syncGithubRulesFromDom();
       const btn = document.getElementById('saveGithubRulesBtn');
       const original = btn.textContent;
+      const opening = githubRulesOpening;
       btn.disabled = true;
       btn.textContent = 'Saving…';
       try {
@@ -3408,16 +3489,21 @@ html { scroll-padding-top:7rem; }
           body: JSON.stringify(body),
         });
         const data = await response.json().catch(() => ({}));
+        // Closed, or reopened for another connection, while saving.
+        if (opening !== githubRulesOpening) return;
         if (!response.ok) throw new Error(data.error || 'Failed to save access rules');
         closeGithubRules();
         await loadUserData();
         renderInstances();
       } catch (err) {
+        if (opening !== githubRulesOpening) return;
         const error = document.getElementById('githubOwnerError');
         if (error) { error.textContent = err.message; error.style.display = ''; }
       } finally {
-        btn.disabled = false;
-        btn.textContent = original;
+        if (opening === githubRulesOpening) {
+          btn.disabled = false;
+          btn.textContent = original;
+        }
       }
     }
 
@@ -3700,11 +3786,11 @@ html { scroll-padding-top:7rem; }
 
         // Show success/error message based on redirect params
         if (connectedInstance) {
-          showSuccess(`Successfully connected "${decodeURIComponent(connectedInstance)}"!`);
+          showSuccess(`Successfully connected "${connectedInstance}"!`);
         } else if (reconnectedInstance) {
-          showSuccess(`Successfully reconnected "${decodeURIComponent(reconnectedInstance)}"!`);
+          showSuccess(`Successfully reconnected "${reconnectedInstance}"!`);
         } else if (alreadyExists) {
-          showError(`"${decodeURIComponent(alreadyExists)}" is already connected.`);
+          showError(`"${alreadyExists}" is already connected.`);
         }
 
         // Auto-open access rules if redirected from Slack OAuth

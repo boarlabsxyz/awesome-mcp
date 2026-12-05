@@ -1,9 +1,10 @@
 (() => {
   const note = document.getElementById('cookie-note');
-  try { if (localStorage.getItem('cookie-notice-ok') === '1') return; } catch (e) {}
+  // Storage can be blocked (private mode, site settings); then the note just shows again.
+  try { if (localStorage.getItem('cookie-notice-ok') === '1') return; } catch { /* storage unavailable */ }
   note.hidden = false;
   document.getElementById('cookie-ok').addEventListener('click', () => {
-    try { localStorage.setItem('cookie-notice-ok', '1'); } catch (e) {}
+    try { localStorage.setItem('cookie-notice-ok', '1'); } catch { /* storage unavailable */ }
     note.hidden = true;
   });
 })();

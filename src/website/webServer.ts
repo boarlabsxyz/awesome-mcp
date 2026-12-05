@@ -1540,12 +1540,11 @@ function registerSharedRoutes(app: express.Express): void {
     }
 
     // Its own buckets, so a busy form never eats into anyone's sign-in budget.
-    const verdicts = await Promise.all([
-      consumeLoginAttempt(`contact:ip:${rateLimitClientAddress(req)}`, CONTACT_LIMITS.PER_IP),
-      consumeLoginAttempt('contact:global', CONTACT_LIMITS.GLOBAL),
-    ]);
-    const blocked = verdicts.find(v => !v.allowed);
-    if (blocked) {
+    // Per-IP first, and only an allowed request spends the global allowance:
+    // otherwise one address could exhaust `contact:global` for everyone.
+    const perIp = await consumeLoginAttempt(`contact:ip:${rateLimitClientAddress(req)}`, CONTACT_LIMITS.PER_IP);
+    const blocked = perIp.allowed ? await consumeLoginAttempt('contact:global', CONTACT_LIMITS.GLOBAL) : perIp;
+    if (!blocked.allowed) {
       res.set('Retry-After', String(blocked.retryAfter));
       res.status(429).json({ error: 'Too many questions from here. Please try again later.' });
       return;

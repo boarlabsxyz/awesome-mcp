@@ -171,6 +171,17 @@ describe('POST /api/contact', () => {
     assert.ok(Number(res.headers['retry-after']) > 0);
   });
 
+  it('does not let one blocked address spend the global allowance', async () => {
+    // Before the fix both buckets counted every request, so one address
+    // hammering past its own limit drained `contact:global` for everyone.
+    process.env.CONTACT_EMAIL = 'team@example.com';
+    for (let i = 0; i < CONTACT_LIMITS.GLOBAL; i++) {
+      await request(app).post('/api/contact').set('X-Forwarded-For', '203.0.113.7').send(GOOD);
+    }
+    const other = await request(app).post('/api/contact').set('X-Forwarded-For', '198.51.100.9').send(GOOD);
+    assert.equal(other.status, 202);
+  });
+
   it('answers 503 in production when no recipient is configured', async () => {
     process.env.NODE_ENV = 'production';
     const res = await request(app).post('/api/contact').send(GOOD);
