@@ -346,6 +346,11 @@
     }
     .btn-primary:disabled { opacity: 0.5; cursor: default; }
     .settings-meta { font-size: 0.8rem; color: #888; }
+    .mcp-list { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.25rem 1rem; }
+    .mcp-list label { display: flex; gap: 0.6rem; align-items: flex-start; font-size: 0.9rem; padding: 0.35rem 0; cursor: pointer; }
+    .mcp-list input { margin-top: 0.2rem; }
+    .mcp-list small { display: block; color: #888; font-size: 0.75rem; }
+    .mcp-list input:disabled + span { opacity: 0.55; }
     .settings-status { font-size: 0.85rem; }
     .settings-status.ok { color: #3ecf8e; }
     .settings-status.bad { color: #dc3545; }
@@ -486,6 +491,17 @@
             <span id="signup-status" class="settings-status" role="status" aria-live="polite"></span>
           </div>
           <p id="signup-meta" class="settings-meta"></p>
+        </form>
+
+        <form id="mcps-form" class="settings-card" novalidate>
+          <h2>MCP servers</h2>
+          <p class="section-note">Unticked servers disappear from the dashboard and refuse every call, including from people already connected. Their connections are kept and work again when you tick the server back on.</p>
+          <ul id="mcp-list" class="mcp-list" aria-label="MCP servers available on this server"></ul>
+          <div class="settings-actions">
+            <button type="submit" class="btn-primary" id="mcps-save" disabled>Save</button>
+            <span id="mcps-status" class="settings-status" role="status" aria-live="polite"></span>
+          </div>
+          <p id="mcps-meta" class="settings-meta"></p>
         </form>
       </section>
 
@@ -780,9 +796,11 @@
         const data = await res.json();
         propagationSeconds = data.propagationSeconds || propagationSeconds;
         renderSignup(data.signup);
+        renderMcps(data.mcps, data.connectors || []);
       } catch (err) {
         // Let the next visit to the tab try again instead of a page reload.
         settingsLoaded = false;
+        mcpsSave.disabled = true;
         settingsError((err.message || 'Failed to load settings') + ' Open the Settings tab again to retry.');
       }
     }
@@ -799,6 +817,71 @@
       }
     }
     signupDomains.addEventListener('input', () => markDomainsInvalid(false));
+
+    // ── MCP servers ─────────────────────────────────────────────────────
+    const mcpsForm = document.getElementById('mcps-form');
+    const mcpList = document.getElementById('mcp-list');
+    const mcpsStatus = document.getElementById('mcps-status');
+    const mcpsSave = document.getElementById('mcps-save');
+
+    // Saved "off" entries for connectors the server configuration has off: the
+    // tab cannot switch those, so a save carries them over unchanged.
+    let savedOffUnconfigured = [];
+
+    function renderMcps(entry, connectors) {
+      const off = new Set(entry.value.disabled);
+      savedOffUnconfigured = connectors.filter((c) => !c.configured && off.has(c.slug)).map((c) => c.slug);
+      mcpList.innerHTML = connectors.map((c) => {
+        const id = 'mcp-' + c.slug;
+        // Off in the server configuration: shown unticked, because it is off
+        // whatever this tab says, and not switchable here.
+        const note = c.configured ? '' : '<small>Off in the server configuration</small>';
+        const checked = c.configured && !off.has(c.slug);
+        return `<li><label for="${escapeHtml(id)}">` +
+          `<input type="checkbox" id="${escapeHtml(id)}" data-slug="${escapeHtml(c.slug)}"${checked ? ' checked' : ''}${c.configured ? '' : ' disabled'}>` +
+          `<span>${escapeHtml(c.name)}${note}</span></label></li>`;
+      }).join('');
+      document.getElementById('mcps-meta').textContent = describeSource(entry);
+      // Only now: the PUT sends the whole list, so a save before the list
+      // loaded would send none turned off and switch every server back on.
+      mcpsSave.disabled = false;
+    }
+
+    mcpsForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const disabled = [...mcpList.querySelectorAll('input[type="checkbox"]:not(:disabled)')]
+        .filter((box) => !box.checked)
+        .map((box) => box.dataset.slug)
+        .concat(savedOffUnconfigured);
+      mcpsSave.disabled = true;
+      mcpsStatus.textContent = 'Saving…';
+      mcpsStatus.className = 'settings-status';
+      try {
+        const res = await settingsFetch('/api/admin/settings/mcps', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ disabled }),
+        });
+        if (!res) return;
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 400) {
+          const issues = data.issues || {};
+          const msgs = [...(issues.formErrors || []), ...Object.values(issues.fieldErrors || {}).flat()];
+          mcpsStatus.textContent = msgs.join(' ') || 'That setting is not valid.';
+          mcpsStatus.className = 'settings-status bad';
+          return;
+        }
+        if (!res.ok) throw new Error(data.error || 'Saving failed');
+        document.getElementById('mcps-meta').textContent = describeSource(data.mcps);
+        mcpsStatus.textContent = `Saved. Every service applies it within ${propagationSeconds} seconds.`;
+        mcpsStatus.className = 'settings-status ok';
+      } catch (err) {
+        mcpsStatus.textContent = err.message || 'Saving failed';
+        mcpsStatus.className = 'settings-status bad';
+      } finally {
+        mcpsSave.disabled = false;
+      }
+    });
 
     signupForm.addEventListener('change', (e) => {
       if (e.target.name === 'signup-mode') {

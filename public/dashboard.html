@@ -1465,6 +1465,11 @@
     }
 
     function getTokenStatusHtml(instance) {
+      // Before the token checks: whatever its token, a turned-off MCP refuses
+      // every call until the admin turns it back on.
+      if (instance.disabledByAdmin) {
+        return '<span class="token-status expired" title="Your administrator has turned this MCP off on this server. The connection is kept and works again when it is turned back on.">Turned off by admin</span>';
+      }
       const ts = instance.tokenStatus;
       if (!ts) return '';
       // Non-Google providers (e.g. ClickUp) use long-lived tokens — no refresh needed

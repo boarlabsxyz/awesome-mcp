@@ -81,6 +81,11 @@ async function fileListMcpCatalogs(): Promise<McpCatalogEntry[]> {
   return catalog.filter(e => e.isActive);
 }
 
+async function fileListAllMcpCatalogs(): Promise<McpCatalogEntry[]> {
+  await fileLoadCatalog();
+  return [...catalog].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 async function fileGetMcpCatalog(slug: string): Promise<McpCatalogEntry | null> {
   await fileLoadCatalog();
   return catalog.find(e => e.slug === slug && e.isActive) || null;
@@ -145,6 +150,16 @@ async function dbListMcpCatalogs(): Promise<McpCatalogEntry[]> {
     `SELECT id, slug, name, description, icon_url, mcp_url, scopes, google_client_id, google_client_secret, oauth_scopes, is_local, is_active, created_at, updated_at, provider, oauth_authorization_url, oauth_token_url
      FROM mcp_catalog
      WHERE is_active = true
+     ORDER BY name`
+  );
+  return rows.map(mapRowToEntry);
+}
+
+async function dbListAllMcpCatalogs(): Promise<McpCatalogEntry[]> {
+  const pool = getPool();
+  const { rows } = await pool.query(
+    `SELECT id, slug, name, description, icon_url, mcp_url, scopes, google_client_id, google_client_secret, oauth_scopes, is_local, is_active, created_at, updated_at, provider, oauth_authorization_url, oauth_token_url
+     FROM mcp_catalog
      ORDER BY name`
   );
   return rows.map(mapRowToEntry);
@@ -248,6 +263,18 @@ export async function listMcpCatalogs(): Promise<McpCatalogEntry[]> {
     return dbListMcpCatalogs();
   }
   return fileListMcpCatalogs();
+}
+
+/**
+ * Every catalog row, including the ones the server configuration turned off
+ * (is_active false). Only for the admin Settings tab; everything users see
+ * goes through listMcpCatalogs.
+ */
+export async function listAllMcpCatalogs(): Promise<McpCatalogEntry[]> {
+  if (isDatabaseAvailable()) {
+    return dbListAllMcpCatalogs();
+  }
+  return fileListAllMcpCatalogs();
 }
 
 export async function getMcpCatalog(slug: string): Promise<McpCatalogEntry | null> {
