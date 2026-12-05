@@ -132,9 +132,23 @@ describe('turning an MCP off', () => {
       try {
         const host = createMcpOnlyApp(1);
         await turnOff('google-slides');
-        const off = await request(host).post('/mcp').send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+        const logged: string[] = [];
+        const realError = console.error;
+        console.error = (...args: unknown[]) => { logged.push(args.map(String).join(' ')); };
+        let off;
+        try {
+          off = await request(host).post('/mcp/inst-secret-id?apiKey=sk-secret').set('User-Agent', 'probe-client/1').send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+        } finally {
+          console.error = realError;
+        }
         assert.equal(off.status, 403);
         assert.equal(off.body.error, 'mcp_disabled');
+        // A Connect that fails here leaves a diagnostic, without the id or key.
+        const line = logged.find((l) => l.includes('[mcp-availability] rejected: mcp_disabled'));
+        assert.ok(line, 'the refusal is logged');
+        assert.match(line!, /slug=google-slides/);
+        assert.match(line!, /ua="probe-client\/1"/);
+        assert.ok(!line!.includes('inst-secret-id') && !line!.includes('sk-secret'), line);
         await turnOff();
         const on = await request(host).post('/mcp').send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
         assert.equal(on.status, 401, 'back to the normal auth challenge');

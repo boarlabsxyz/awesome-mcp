@@ -498,7 +498,7 @@
           <p class="section-note">Unticked servers disappear from the dashboard and refuse every call, including from people already connected. Their connections are kept and work again when you tick the server back on.</p>
           <ul id="mcp-list" class="mcp-list" aria-label="MCP servers available on this server"></ul>
           <div class="settings-actions">
-            <button type="submit" class="btn-primary" id="mcps-save">Save</button>
+            <button type="submit" class="btn-primary" id="mcps-save" disabled>Save</button>
             <span id="mcps-status" class="settings-status" role="status" aria-live="polite"></span>
           </div>
           <p id="mcps-meta" class="settings-meta"></p>
@@ -800,6 +800,7 @@
       } catch (err) {
         // Let the next visit to the tab try again instead of a page reload.
         settingsLoaded = false;
+        mcpsSave.disabled = true;
         settingsError((err.message || 'Failed to load settings') + ' Open the Settings tab again to retry.');
       }
     }
@@ -841,6 +842,9 @@
           `<span>${escapeHtml(c.name)}${note}</span></label></li>`;
       }).join('');
       document.getElementById('mcps-meta').textContent = describeSource(entry);
+      // Only now: the PUT sends the whole list, so a save before the list
+      // loaded would send none turned off and switch every server back on.
+      mcpsSave.disabled = false;
     }
 
     mcpsForm.addEventListener('submit', async (e) => {

@@ -10,6 +10,7 @@
 
 import type { NextFunction, Request, Response } from 'express';
 import { getSetting } from './instanceSettings.js';
+import { logConnectRejection, pathForLog } from './website/connectFlowLog.js';
 
 /**
  * True when the admin turned `slug` off. If the setting cannot be read, the
@@ -45,8 +46,12 @@ export function mcpDisabledBody(slug: string): { error: 'mcp_disabled'; message:
 
 /** Express gate: 403 `mcp_disabled` for every request while `slug` is turned off. */
 export function requireMcpEnabled(slug: string) {
-  return async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (await isMcpDisabled(slug)) {
+      // It answers before mcpOnlyMiddleware, which logs the other rejections
+      // in the connect flow; without this a client failing on Connect leaves
+      // no trace. pathForLog hides the instance id; no query, no token.
+      logConnectRejection('[mcp-availability]', req, 'mcp_disabled', { slug, method: req.method, path: pathForLog(req) });
       res.status(403).json(mcpDisabledBody(slug));
       return;
     }
