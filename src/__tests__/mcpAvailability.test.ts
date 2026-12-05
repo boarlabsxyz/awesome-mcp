@@ -115,6 +115,17 @@ describe('turning an MCP off', () => {
       assert.notEqual(on.status, 403, 'the same connection works again');
     });
 
+    it('refuses a turned-off connector reached through another route\'s fallback', async () => {
+      // Slack Bot routes fall back to any connection whose slug contains
+      // "slack": here only a Slack (user) connection, turned off.
+      await createMcpInstance(4242, 'slack', 'Slack', { access_token: 'xoxp-1' } as any, 'pat@avail.test');
+      await turnOff('slack');
+      const res = await request(app).get('/api/v1/slack/channels').set('Authorization', `Bearer ${apiKey}`);
+      assert.equal(res.status, 403);
+      assert.deepEqual(res.body, { error: 'mcp_disabled', message: res.body.message });
+      assert.match(res.body.message, /"slack"/);
+    });
+
     it('answers every request on that MCP\'s own host with 403, and lets it through when back on', async () => {
       const saved = process.env.MCP_SLUG;
       process.env.MCP_SLUG = 'google-slides';

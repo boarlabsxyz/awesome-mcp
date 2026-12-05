@@ -4825,6 +4825,14 @@ function registerRestApiRoutes(app: express.Express): void {
           const allConnections = await getUserConnectedMcps(user.id);
           connection = allConnections.find(c => c.mcpSlug.includes(fallbackSubstring)) || null;
         }
+        // The substring fallback can pick another connector's connection (a
+        // `slack` user connection on the `slack-bot` routes, `peopleforce-v4`
+        // on `peopleforce`). The gate above covered primarySlug only, so check
+        // the connector actually serving the call too.
+        if (connection && connection.mcpSlug !== primarySlug && (await isMcpDisabled(connection.mcpSlug))) {
+          res.status(403).json(mcpDisabledBody(connection.mcpSlug));
+          return;
+        }
 
         if (primarySlug === 'storage' && !isAdminEmail(user.email)) {
           // Admins only, like the Storage MCP itself (ADMIN_ONLY_MCPS).
