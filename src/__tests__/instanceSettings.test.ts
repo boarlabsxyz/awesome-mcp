@@ -12,6 +12,7 @@ import {
   CACHE_TTL_MS,
   __resetInstanceSettingsForTests,
   __setClockForTests,
+  __pauseNextReadForTests,
 } from '../instanceSettings.js';
 
 // No DATABASE_URL in tests: the file backend, in this worker's private DATA_DIR.
@@ -94,6 +95,35 @@ describe('instance settings', () => {
     assert.equal((await getSetting('signup')).mode, 'open', 'reread after the TTL');
   });
 
+  it('does not cache a read that a save overtook', async () => {
+    let t = 1_000_000;
+    __setClockForTests(() => t);
+    await setSetting('signup', { mode: 'open', domains: [] }, 'a@b.test');
+    t += CACHE_TTL_MS + 1; // the cached entry is stale: the next read goes to the store
+    let release!: () => void;
+    // A slow read: it has read the old row and resumes only after the save.
+    __pauseNextReadForTests(() => new Promise<void>((r) => { release = r; }));
+    const slow = getSettingEntry('signup');
+    await setSetting('signup', { mode: 'domains', domains: ['corp.test'] }, 'a@b.test');
+    release();
+    assert.equal((await slow).value.mode, 'open', 'the slow read saw the old row');
+    assert.equal((await getSetting('signup')).mode, 'domains', 'but did not cache it over the save');
+  });
+
+  it('refuses a settings file whose root is not an object, for reads and saves', async () => {
+    const file = path.join(process.env.DATA_DIR || './data', 'instance-settings.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    let t = 1_000_000;
+    __setClockForTests(() => t);
+    for (const root of ['[]', 'null', '42']) {
+      fs.writeFileSync(file, root);
+      t += CACHE_TTL_MS + 1;
+      await assert.rejects(() => getSettingEntry('signup'), /must hold a JSON object/, root);
+      await assert.rejects(() => setSetting('signup', { mode: 'open', domains: [] }, 'a@b.test'), /must hold a JSON object/, root);
+      assert.equal(fs.readFileSync(file, 'utf8'), root, 'left as it was');
+    }
+  });
+
   it('ignores an invalid stored row rather than refusing everyone', async () => {
     const file = path.join(process.env.DATA_DIR || './data', 'instance-settings.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -104,7 +134,15 @@ describe('instance settings', () => {
   describe('config file at boot', () => {
     it('accepts a missing default file', () => {
       delete process.env.INSTANCE_CONFIG;
-      assert.doesNotThrow(() => assertInstanceConfig());
+      // The default path is ./instance.config.json: look in an empty directory,
+      // not at whatever the developer has in the repo root.
+      const cwd = process.cwd();
+      process.chdir(fs.mkdtempSync(path.join(os.tmpdir(), 'instance-cwd-')));
+      try {
+        assert.doesNotThrow(() => assertInstanceConfig());
+      } finally {
+        process.chdir(cwd);
+      }
     });
 
     it('refuses a named file that is missing, invalid JSON, an unknown key or a bad value', () => {

@@ -26,7 +26,7 @@ const { isValidEmail, verifyPassword, hashPassword, MAX_PASSWORD_BYTES } = await
 const { createPasswordUser, DuplicateEmailError } = await import('../userStore.js');
 const { __memoryKeyCountForTests, consumeLoginAttempt } = await import('../website/loginRateLimit.js');
 const { validatePassword } = await import('../auth/password.js');
-const { setSetting, __resetInstanceSettingsForTests } = await import('../instanceSettings.js');
+const { setSetting, __resetInstanceSettingsForTests, __setClockForTests, CACHE_TTL_MS } = await import('../instanceSettings.js');
 const { sendMail, isMailConfigured, MailNotConfiguredError, MailDeliveryError } =
   await import('../website/mailer.js');
 const { createPendingRegistration, deletePendingRegistration, restorePendingRegistration } =
@@ -902,6 +902,39 @@ describe('Email + password authentication', () => {
         const res = await redeem(token);
         assert.equal(res.headers.location, '/login?verify=domain');
         assert.equal(await getUserByEmail(email), undefined, 'no account created');
+      } finally { restore(); }
+    });
+
+    it('counts a refused sign-up against the attempt limits', async () => {
+      await restrictTo(['allowed.test']);
+      try {
+        const email = freshEmail();
+        let last;
+        for (let i = 0; i < LOGIN_RATE_LIMIT.MAX_ATTEMPTS + 2; i++) {
+          last = await request(app).post('/api/auth/register').send({ email, password: GOOD_PASSWORD });
+        }
+        assert.equal(last!.status, 429, 'refusals spend the budget like any attempt');
+      } finally { restore(); }
+    });
+
+    it('keeps a valid link usable when the settings cannot be read at redemption', async () => {
+      const email = freshEmail();
+      await request(app).post('/api/auth/register').send({ email, password: GOOD_PASSWORD });
+      const token = lastVerificationToken(email)!;
+      // Break the settings file and let the cached value expire: the read throws.
+      const file = path.join(process.env.DATA_DIR!, 'instance-settings.json');
+      fs.writeFileSync(file, '[]');
+      let t = Date.now();
+      __setClockForTests(() => t);
+      t += CACHE_TTL_MS + 1;
+      try {
+        const failed = await redeem(token);
+        assert.equal(failed.headers.location, '/login?verify=failed');
+        assert.equal(await getUserByEmail(email), undefined, 'no account created');
+        fs.rmSync(file);
+        t += CACHE_TTL_MS + 1;
+        const ok = await redeem(token);
+        assert.equal(ok.headers.location, '/dashboard', 'the same link still works');
       } finally { restore(); }
     });
 

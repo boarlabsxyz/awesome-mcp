@@ -781,12 +781,30 @@
         propagationSeconds = data.propagationSeconds || propagationSeconds;
         renderSignup(data.signup);
       } catch (err) {
-        settingsError(err.message || 'Failed to load settings');
+        // Let the next visit to the tab try again instead of a page reload.
+        settingsLoaded = false;
+        settingsError((err.message || 'Failed to load settings') + ' Open the Settings tab again to retry.');
       }
     }
 
+    // The domain field carries its own error, so a screen reader announces it
+    // when focus returns there, not only in the live status message.
+    function markDomainsInvalid(invalid) {
+      if (invalid) {
+        signupDomains.setAttribute('aria-invalid', 'true');
+        signupDomains.setAttribute('aria-describedby', 'signup-status');
+      } else {
+        signupDomains.removeAttribute('aria-invalid');
+        signupDomains.removeAttribute('aria-describedby');
+      }
+    }
+    signupDomains.addEventListener('input', () => markDomainsInvalid(false));
+
     signupForm.addEventListener('change', (e) => {
-      if (e.target.name === 'signup-mode') syncDomainsEnabled();
+      if (e.target.name === 'signup-mode') {
+        syncDomainsEnabled();
+        markDomainsInvalid(false);
+      }
     });
 
     signupForm.addEventListener('submit', async (e) => {
@@ -810,10 +828,13 @@
           const msgs = [...(issues.formErrors || []), ...Object.values(issues.fieldErrors || {}).flat()];
           signupStatus.textContent = msgs.join(' ') || 'That setting is not valid.';
           signupStatus.className = 'settings-status bad';
+          markDomainsInvalid(!!(issues.fieldErrors && issues.fieldErrors.domains));
+          if (issues.fieldErrors && issues.fieldErrors.domains) signupDomains.focus();
           return;
         }
         if (!res.ok) throw new Error(data.error || 'Saving failed');
         renderSignup(data.signup);
+        markDomainsInvalid(false);
         signupStatus.textContent = `Saved. Every service applies it within ${propagationSeconds} seconds.`;
         signupStatus.className = 'settings-status ok';
       } catch (err) {

@@ -138,12 +138,19 @@ function settingsFile(): string {
 }
 
 function readFileRows(): Record<string, StoredRow> {
+  let parsed: unknown;
   try {
-    return JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
+    parsed = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
   } catch (err: any) {
     if (err?.code === 'ENOENT') return {};
     throw err;
   }
+  // Fail closed on any other root: a save into `[]` would set a property that
+  // JSON.stringify drops, and report success for a change it never stored.
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`${settingsFile()} must hold a JSON object; fix or delete it`);
+  }
+  return parsed as Record<string, StoredRow>;
 }
 
 async function readRow(key: SettingKey): Promise<StoredRow | null> {
@@ -182,13 +189,21 @@ async function writeRow(key: SettingKey, row: StoredRow): Promise<void> {
 export const CACHE_TTL_MS = 30_000;
 let now: () => number = () => Date.now();
 const cache = new Map<SettingKey, { at: number; entry: SettingEntry<any> }>();
+// Bumped by every save. A read that started before a save must not cache what
+// it read after the save cleared the key, or the old value would be served
+// for another CACHE_TTL_MS.
+const generations = new Map<SettingKey, number>();
 
 export async function getSettingEntry<K extends SettingKey>(key: K): Promise<SettingEntry<K>> {
   const hit = cache.get(key);
   if (hit && now() - hit.at < CACHE_TTL_MS) return hit.entry;
+  const generation = generations.get(key) ?? 0;
 
   let entry: SettingEntry<K> | null = null;
   const row = await readRow(key);
+  const hook = afterReadHook;
+  afterReadHook = null;
+  if (hook) await hook();
   if (row) {
     const parsed = SETTING_SCHEMAS[key].safeParse(row.value);
     if (parsed.success) {
@@ -205,7 +220,7 @@ export async function getSettingEntry<K extends SettingKey>(key: K): Promise<Set
       ? { value: fromConfig as SettingValue<K>, source: 'config file' }
       : { value: DEFAULTS[key], source: 'default' };
   }
-  cache.set(key, { at: now(), entry });
+  if ((generations.get(key) ?? 0) === generation) cache.set(key, { at: now(), entry });
   return entry;
 }
 
@@ -227,6 +242,7 @@ export async function setSetting<K extends SettingKey>(key: K, raw: unknown, adm
   if (!parsed.success) return { ok: false, error: parsed.error.flatten() };
   const row: StoredRow = { value: parsed.data, updatedAt: new Date(now()).toISOString(), updatedBy: adminEmail };
   await writeRow(key, row);
+  generations.set(key, (generations.get(key) ?? 0) + 1);
   cache.delete(key);
   console.error(`[instance-settings] ${adminEmail} changed "${key}"`);
   return { ok: true, entry: await getSettingEntry(key) };
@@ -236,6 +252,8 @@ export async function setSetting<K extends SettingKey>(key: K, raw: unknown, adm
 
 export function __resetInstanceSettingsForTests(): void {
   cache.clear();
+  generations.clear();
+  afterReadHook = null;
   configCache = null;
   now = () => Date.now();
   try { fs.rmSync(settingsFile(), { force: true }); } catch { /* nothing to remove */ }
@@ -243,4 +261,10 @@ export function __resetInstanceSettingsForTests(): void {
 
 export function __setClockForTests(clock: () => number): void {
   now = clock;
+}
+
+let afterReadHook: (() => Promise<void>) | null = null;
+/** Pause the next read after it has read its row: a slow database read. One-shot. */
+export function __pauseNextReadForTests(hook: () => Promise<void>): void {
+  afterReadHook = hook;
 }

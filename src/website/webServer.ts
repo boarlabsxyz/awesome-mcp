@@ -1650,14 +1650,16 @@ function registerSharedRoutes(app: express.Express): void {
 
       // createOrUpdateUser links by email and creates when nothing matches, so
       // the verified-email and sign-up-domain rules must run before it.
+      const byEmail = existingUser ? undefined : await getUserByEmail(profile.email);
       const decision = decideGoogleSignIn({
         email: profile.email,
         emailVerified: profile.verified_email,
         byGoogleId: existingUser,
-        byEmail: existingUser ? undefined : await getUserByEmail(profile.email),
-        // exemptAdmins is safe: decideGoogleSignIn consults this only for a
-        // verified address with no account yet.
-        signupAllowed: await isSignupAllowed(profile.email, { exemptAdmins: true }),
+        byEmail,
+        // Read only for a brand-new account, so an existing account's sign-in
+        // never depends on the settings store being readable. exemptAdmins is
+        // safe: decideGoogleSignIn consults this only for a verified address.
+        signupAllowed: existingUser || byEmail ? true : await isSignupAllowed(profile.email, { exemptAdmins: true }),
       });
       if (!decision.allowed) {
         console.error(`[auth/callback] Google sign-in refused: ${decision.reason}`);
@@ -1795,17 +1797,19 @@ function registerSharedRoutes(app: express.Express): void {
         res.status(400).json({ error: policyError });
         return;
       }
-      // Decided by the domain alone, before any lookup, so the answer says
-      // nothing about whether the address already has an account.
-      if (!(await isSignupAllowed(email))) {
-        res.status(403).json({ error: SIGNUP_NOT_ALLOWED_MESSAGE, code: 'signup_domain_not_allowed' });
-        return;
-      }
-
+      // Counted first, so refused addresses spend the IP, email and global
+      // budgets like any other attempt.
       const gate = await guardAttempt(req, email);
       if (!gate.allowed) {
         res.set('Retry-After', String(gate.retryAfter));
         res.status(429).json({ error: 'Too many attempts. Try again later.' });
+        return;
+      }
+
+      // Decided by the domain alone, before any account lookup, so the answer
+      // says nothing about whether the address already has an account.
+      if (!(await isSignupAllowed(email))) {
+        res.status(403).json({ error: SIGNUP_NOT_ALLOWED_MESSAGE, code: 'signup_domain_not_allowed' });
         return;
       }
 
@@ -1911,14 +1915,15 @@ function registerSharedRoutes(app: express.Express): void {
         return;
       }
 
-      // Checked again here: the list may have changed while the link waited.
-      // The record stays consumed; the link can never succeed now.
-      if (!(await isSignupAllowed(pending.email))) {
-        failure('domain');
-        return;
-      }
-
       try {
+        // Checked again here: the list may have changed while the link waited.
+        // A refusal keeps the record consumed: the link can never succeed now.
+        // Inside the try, so a failed settings read restores the record below.
+        if (!(await isSignupAllowed(pending.email))) {
+          failure('domain');
+          return;
+        }
+
         await loadUsers();
         const user = await createPasswordUser({
           email: pending.email,
