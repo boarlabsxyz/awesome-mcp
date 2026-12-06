@@ -14,6 +14,7 @@ import type { gmail_v1 } from 'googleapis';
 import type { ZodTypeAny } from 'zod';
 
 import * as schemas from './schemas.js';
+import { assertFoundLabelVisible, type GmailRuleView } from './accessRules.js';
 import {
   isMissingFilterScope, isSystemLabel, labelChanges, performBatchModifyEmails, performBatchTrashEmails,
   performCreateFilter, performCreateLabel, performDraftEmail, performGetOrCreateLabel, performModifyEmail,
@@ -37,7 +38,11 @@ export interface GmailWriteRoute {
   schema: ZodTypeAny;
   /** Path params, which override same-named body keys. */
   params: (req: GmailRestRequest) => Record<string, unknown>;
-  run: (gmail: gmail_v1.Gmail, args: any) => Promise<GmailWriteResult>;
+  /**
+   * `view` is what guardGmailWrite resolved for this call; the caller runs
+   * that gate (read-only, target visibility) before `run`.
+   */
+  run: (gmail: gmail_v1.Gmail, args: any, view?: GmailRuleView | null) => Promise<GmailWriteResult>;
   notFound?: string;
   fallback: string;
 }
@@ -162,8 +167,10 @@ export const GMAIL_WRITE_ROUTES: ReadonlyArray<GmailWriteRoute> = [
   {
     path: '/api/v1/gmail/labels/get-or-create', tool: 'getOrCreateLabel', schema: schemas.getOrCreateLabelSchema,
     params: () => ({}),
-    run: async (gmail, args) => {
-      const { label, created } = await performGetOrCreateLabel(gmail, args);
+    run: async (gmail, args, view) => {
+      const found = await performGetOrCreateLabel(gmail, args);
+      assertFoundLabelVisible(view ?? null, found);
+      const { label, created } = found;
       return { status: created ? 201 : 200, body: { label, created } };
     },
     fallback: 'Failed to get or create label',
