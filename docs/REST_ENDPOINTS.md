@@ -262,7 +262,6 @@ OpenAPI spec: `https://awesome-mcp.xyz/openapi.json`
 | `listDocumentComments` | `GET /api/v1/outline/documents/{documentId}/comments` | live | List comments on an Outline document — _Optional includeAnchorText returns the document text each comment refers to._ |
 | `listDocumentAttachments` | `GET /api/v1/outline/documents/{documentId}/attachments` | live | List attachments referenced in an Outline document — _Outline has no attachments-by-document endpoint, so this parses the document markdown for /api/attachments.redirect links. An attachment linked any other way is not found._ |
 | `getComment` | `GET /api/v1/outline/comments/{commentId}` | live | Get a single Outline comment |
-| `getAttachmentUrl` | `GET /api/v1/outline/attachments/{attachmentId}/url` | live | Resolve an Outline attachment ID to a signed download URL — _Follows the redirect to a pre-signed storage URL. That URL is time-limited and grants whoever holds it access to the file, so treat it as a credential._ |
 | `listCollections` | `GET /api/v1/outline/collections` | live | List Outline collections |
 | `getCollectionStructure` | `GET /api/v1/outline/collections/{collectionId}/structure` | live | Get the hierarchical document tree for an Outline collection |
 | `exportCollection` | `POST /api/v1/outline/collections/{collectionId}/export` | live | Start an async export of an Outline collection — _POST even though the MCP tool is annotated read-only: this QUEUES a server-side job and each call queues another. A GET would be retried by proxies and retry middleware after a timeout, queueing a second export nobody asked for. Returns a fileOperation id plus state, not the export itself -- poll Outline for completion._ |
@@ -554,4 +553,4 @@ OpenAPI spec: `https://awesome-mcp.xyz/openapi.json`
 - **live** — endpoint is currently wired and reachable.
 - **planned** — endpoint is in the catalog and on the roadmap; not yet served by the Express app. Calls return 404 until shipped.
 
-Catalog size: 430 endpoints.
+Catalog size: 429 endpoints.
