@@ -8345,6 +8345,22 @@ function registerRestApiRoutes(app: express.Express): void {
     return token;
   }
 
+  // Access rules (src/peopleforce/accessRules.ts): every route below runs its
+  // upstream call through pf.run(<the catalog's mcpToolName>, ...), the same
+  // policy the MCP tool runs under, on a client whose responses are already
+  // stripped of the keys the hide rules remove. A rule refusal answers 403
+  // with the rule's own message (pfFail), never the generic upstream text.
+  async function pfRest(req: ApiAuthenticatedRequest, res: Response) {
+    if (!peopleForceToken(req, res)) return null;
+    const { peopleForceRulesContext } = await import('../peopleforce/rulesOps.js');
+    return peopleForceRulesContext(req.userSession!);
+  }
+  async function pfFail(res: Response, err: unknown, opts: { notFound: string; fallback: string }): Promise<void> {
+    const { sendAccessDenied } = await import('../accessRules/core.js');
+    if (sendAccessDenied(res, err)) return;
+    sendUpstreamError(res, err, opts);
+  }
+
   // Bulk HRIS reads: the employee directory is ~260 records at 50/page, so a
   // full headcount pull through the LLM context is exactly what this plane
   // avoids. All four support ?format=text to get the same markdown the MCP
@@ -8355,7 +8371,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // PeopleForce has no "all". A full headcount is status=active + status=inactive.
   app.get('/api/v1/peopleforce/employees', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatEmployeeList, EMPLOYEE_STATUS_VALUES } = await import('../peopleforce/apiHelpers.js');
+      const { formatEmployeeList, EMPLOYEE_STATUS_VALUES } = await import('../peopleforce/apiHelpers.js');
       const status = qstr(req.query.status) || undefined;
       // Validate against the allowlist rather than passing through: PeopleForce
       // silently ignores an unknown status and returns the byte-identical
@@ -8364,51 +8380,51 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: `status must be one of: ${EMPLOYEE_STATUS_VALUES.join(', ')}` });
         return;
       }
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listEmployees({
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listEmployees', {}, () => client.listEmployees({
         page: qint(req.query.page, 1, { min: 1 }),
         status: status as any,
-      });
-      respondNegotiated(req, res, result, () => formatEmployeeList(result.data ?? [], result.metadata?.pagination));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatEmployeeList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce employees:', err);
-      sendUpstreamError(res, err, { notFound: 'Employees not found', fallback: 'Failed to list employees' });
+      await pfFail(res, err, { notFound: 'Employees not found', fallback: 'Failed to list employees' });
     }
   });
 
   // GET /api/v1/peopleforce/employees/:employeeId - Get a single employee
   app.get('/api/v1/peopleforce/employees/:employeeId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatEmployee } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getEmployee(req.params.employeeId as string);
+      const { formatEmployee } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getEmployee', { employeeId: req.params.employeeId }, () => client.getEmployee(req.params.employeeId as string));
       if (!result?.data) {
         res.status(404).json({ error: 'Employee not found' });
         return;
       }
-      respondNegotiated(req, res, result, () => formatEmployee(result.data));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatEmployee(result.data), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce employee:', err);
-      sendUpstreamError(res, err, { notFound: 'Employee not found', fallback: 'Failed to fetch employee' });
+      await pfFail(res, err, { notFound: 'Employee not found', fallback: 'Failed to fetch employee' });
     }
   });
 
   // GET /api/v1/peopleforce/departments - List departments
   app.get('/api/v1/peopleforce/departments', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatDepartmentList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listDepartments({ page: qint(req.query.page, 1, { min: 1 }) });
-      respondNegotiated(req, res, result, () => formatDepartmentList(result.data ?? [], result.metadata?.pagination));
+      const { formatDepartmentList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listDepartments', {}, () => client.listDepartments({ page: qint(req.query.page, 1, { min: 1 }) }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatDepartmentList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce departments:', err);
-      sendUpstreamError(res, err, { notFound: 'Departments not found', fallback: 'Failed to list departments' });
+      await pfFail(res, err, { notFound: 'Departments not found', fallback: 'Failed to list departments' });
     }
   });
 
@@ -8417,37 +8433,37 @@ function registerRestApiRoutes(app: express.Express): void {
   // employee or date range — page through and filter with jq.
   app.get('/api/v1/peopleforce/leave-requests', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatLeaveRequestList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listLeaveRequests({
+      const { formatLeaveRequestList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listLeaveRequests', {}, () => client.listLeaveRequests({
         page: qint(req.query.page, 1, { min: 1 }),
         state: qstr(req.query.state) || undefined,
-      });
-      respondNegotiated(req, res, result, () => formatLeaveRequestList(result.data ?? [], result.metadata?.pagination));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatLeaveRequestList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce leave requests:', err);
-      sendUpstreamError(res, err, { notFound: 'Leave requests not found', fallback: 'Failed to list leave requests' });
+      await pfFail(res, err, { notFound: 'Leave requests not found', fallback: 'Failed to list leave requests' });
     }
   });
 
   // GET /api/v1/peopleforce/leave-requests/:leaveRequestId - Get one leave request
   app.get('/api/v1/peopleforce/leave-requests/:leaveRequestId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatLeaveRequestList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getLeaveRequest(req.params.leaveRequestId as string);
+      const { formatLeaveRequestList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getLeaveRequest', {}, () => client.getLeaveRequest(req.params.leaveRequestId as string));
       if (!result?.data) {
         res.status(404).json({ error: 'Leave request not found' });
         return;
       }
-      respondNegotiated(req, res, result, () => formatLeaveRequestList([result.data]));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatLeaveRequestList([result.data]), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce leave request:', err);
-      sendUpstreamError(res, err, { notFound: 'Leave request not found', fallback: 'Failed to fetch leave request' });
+      await pfFail(res, err, { notFound: 'Leave request not found', fallback: 'Failed to fetch leave request' });
     }
   });
 
@@ -8458,6 +8474,8 @@ function registerRestApiRoutes(app: express.Express): void {
   // in one place — the same reason the MCP side has addPaginatedListTool.
   const PF_LOOKUP_ROUTES: ReadonlyArray<{
     path: string;
+    /** The catalog's mcpToolName: the access-rule policy this route runs under. */
+    tool: string;
     fetch: (client: any, page: number) => Promise<any>;
     format: (helpers: any, result: any) => string;
     notFound: string;
@@ -8465,6 +8483,7 @@ function registerRestApiRoutes(app: express.Express): void {
   }> = [
     {
       path: '/api/v1/peopleforce/holidays',
+      tool: 'listHolidays',
       fetch: (c, page) => c.listHolidays({ page }),
       format: (h, r) => h.formatHolidayList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Holidays not found',
@@ -8472,6 +8491,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/holiday-policies',
+      tool: 'listHolidayPolicies',
       fetch: (c, page) => c.listHolidayPolicies({ page }),
       format: (h, r) => h.formatHolidayPolicyList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Holiday policies not found',
@@ -8479,6 +8499,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/leave-types',
+      tool: 'listLeaveTypes',
       fetch: (c, page) => c.listLeaveTypes({ page }),
       format: (h, r) => h.formatLeaveTypeList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Leave types not found',
@@ -8486,6 +8507,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/positions',
+      tool: 'listPositions',
       fetch: (c, page) => c.listPositions({ page }),
       format: (h, r) => h.formatNamedList('Positions', r.data ?? [], r.metadata?.pagination),
       notFound: 'Positions not found',
@@ -8493,6 +8515,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/divisions',
+      tool: 'listDivisions',
       fetch: (c, page) => c.listDivisions({ page }),
       format: (h, r) => h.formatNamedList('Divisions', r.data ?? [], r.metadata?.pagination),
       notFound: 'Divisions not found',
@@ -8500,6 +8523,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/locations',
+      tool: 'listLocations',
       fetch: (c, page) => c.listLocations({ page }),
       format: (h, r) => h.formatLocationList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Locations not found',
@@ -8507,6 +8531,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/employment-types',
+      tool: 'listEmploymentTypes',
       fetch: (c, page) => c.listEmploymentTypes({ page }),
       format: (h, r) => h.formatNamedList('Employment Types', r.data ?? [], r.metadata?.pagination),
       notFound: 'Employment types not found',
@@ -8514,6 +8539,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/job-levels',
+      tool: 'listJobLevels',
       fetch: (c, page) => c.listJobLevels({ page }),
       format: (h, r) => h.formatNamedList('Job Levels', r.data ?? [], r.metadata?.pagination),
       notFound: 'Job levels not found',
@@ -8521,6 +8547,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/skills',
+      tool: 'listSkills',
       fetch: (c, page) => c.listSkills({ page }),
       format: (h, r) => h.formatNamedList('Skills', r.data ?? [], r.metadata?.pagination),
       notFound: 'Skills not found',
@@ -8528,6 +8555,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/competencies',
+      tool: 'listCompetencies',
       fetch: (c, page) => c.listCompetencies({ page }),
       format: (h, r) => h.formatNamedList('Competencies', r.data ?? [], r.metadata?.pagination),
       notFound: 'Competencies not found',
@@ -8535,6 +8563,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/tasks',
+      tool: 'listTasks',
       fetch: (c, page) => c.listTasks({ page }),
       format: (h, r) => h.formatTaskList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Tasks not found',
@@ -8542,6 +8571,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/objectives',
+      tool: 'listObjectives',
       fetch: (c, page) => c.listObjectives({ page }),
       format: (h, r) => h.formatObjectiveList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Objectives not found',
@@ -8549,6 +8579,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/kpis',
+      tool: 'listKeyPerformanceIndicators',
       fetch: (c, page) => c.listKeyPerformanceIndicators({ page }),
       format: (h, r) => h.formatKpiList(r.data ?? [], r.metadata?.pagination),
       notFound: 'KPIs not found',
@@ -8556,6 +8587,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/employee-tables',
+      tool: 'listEmployeeTables',
       fetch: (c, page) => c.listEmployeeTables({ page }),
       format: (h, r) => h.formatEmployeeTableList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Employee tables not found',
@@ -8563,6 +8595,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/knowledge-base/categories',
+      tool: 'listKnowledgeBaseCategories',
       fetch: (c, page) => c.listKnowledgeBaseCategories({ page }),
       format: (h, r) => h.formatKnowledgeCategoryList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Knowledge base categories not found',
@@ -8570,6 +8603,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/recruitment/pipelines',
+      tool: 'listRecruitmentPipelines',
       fetch: (c, page) => c.listRecruitmentPipelines({ page }),
       format: (h, r) => h.formatPipelineList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Recruitment pipelines not found',
@@ -8577,6 +8611,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/recruitment/candidate-movements',
+      tool: 'listCandidateMovements',
       fetch: (c, page) => c.listCandidateMovements({ page }),
       format: (h, r) => h.formatMovementList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Candidate movements not found',
@@ -8584,6 +8619,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/recruitment/disqualify-reasons',
+      tool: 'listDisqualifyReasons',
       fetch: (c, page) => c.listDisqualifyReasons({ page }),
       format: (h, r) => h.formatNamedList('Disqualify Reasons', r.data ?? [], r.metadata?.pagination),
       notFound: 'Disqualify reasons not found',
@@ -8591,6 +8627,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/recruitment/sources',
+      tool: 'listRecruitmentSources',
       fetch: (c, page) => c.listRecruitmentSources({ page }),
       format: (h, r) => h.formatNamedList('Recruitment Sources', r.data ?? [], r.metadata?.pagination),
       notFound: 'Recruitment sources not found',
@@ -8602,14 +8639,14 @@ function registerRestApiRoutes(app: express.Express): void {
     app.get(route.path, requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
         const helpers = await import('../peopleforce/apiHelpers.js');
-        const token = peopleForceToken(req, res);
-        if (!token) return;
-        const client = new helpers.PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-        const result = await route.fetch(client, qint(req.query.page, 1, { min: 1 }));
-        respondNegotiated(req, res, result, () => route.format(helpers, result));
+        const pf = await pfRest(req, res);
+        if (!pf) return;
+        const client = pf.client;
+        const { value: result, hidden } = await pf.run(route.tool, {}, () => route.fetch(client, qint(req.query.page, 1, { min: 1 })));
+        respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(route.format(helpers, result), hidden));
       } catch (err: any) {
         console.error(`Error on PeopleForce ${route.path}:`, err);
-        sendUpstreamError(res, err, { notFound: route.notFound, fallback: route.fallback });
+        await pfFail(res, err, { notFound: route.notFound, fallback: route.fallback });
       }
     });
   }
@@ -8618,6 +8655,8 @@ function registerRestApiRoutes(app: express.Express): void {
   // These endpoints don't paginate upstream — they always return the full list.
   const PF_EMPLOYEE_ROUTES: ReadonlyArray<{
     path: string;
+    /** The catalog's mcpToolName: the access-rule policy this route runs under. */
+    tool: string;
     fetch: (client: any, employeeId: string) => Promise<any>;
     format: (helpers: any, result: any) => string;
     notFound: string;
@@ -8625,6 +8664,7 @@ function registerRestApiRoutes(app: express.Express): void {
   }> = [
     {
       path: '/api/v1/peopleforce/employees/:employeeId/leave-balances',
+      tool: 'listEmployeeLeaveBalances',
       fetch: (c, id) => c.listEmployeeLeaveBalances(id),
       format: (h, r) => h.formatLeaveBalances(r.data ?? []),
       notFound: 'Leave balances not found',
@@ -8632,6 +8672,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/employees/:employeeId/skills',
+      tool: 'listEmployeeSkills',
       fetch: (c, id) => c.listEmployeeSkills(id),
       format: (h, r) => h.formatEmployeeSkills(r.data ?? []),
       notFound: 'Employee skills not found',
@@ -8639,6 +8680,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/employees/:employeeId/documents',
+      tool: 'listEmployeeDocuments',
       fetch: (c, id) => c.listEmployeeDocuments(id),
       format: (h, r) => h.formatUnknownItemList('Employee Documents', r.data ?? []),
       notFound: 'Employee documents not found',
@@ -8646,6 +8688,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/employees/:employeeId/notes',
+      tool: 'listEmployeeNotes',
       fetch: (c, id) => c.listEmployeeNotes(id),
       format: (h, r) => h.formatUnknownItemList('Employee Notes', r.data ?? []),
       notFound: 'Employee notes not found',
@@ -8653,6 +8696,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/employees/:employeeId/emergency-contacts',
+      tool: 'listEmployeeEmergencyContacts',
       fetch: (c, id) => c.listEmployeeEmergencyContacts(id),
       format: (h, r) => h.formatUnknownItemList('Emergency Contacts', r.data ?? []),
       notFound: 'Emergency contacts not found',
@@ -8664,14 +8708,14 @@ function registerRestApiRoutes(app: express.Express): void {
     app.get(route.path, requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
         const helpers = await import('../peopleforce/apiHelpers.js');
-        const token = peopleForceToken(req, res);
-        if (!token) return;
-        const client = new helpers.PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-        const result = await route.fetch(client, req.params.employeeId as string);
-        respondNegotiated(req, res, result, () => route.format(helpers, result));
+        const pf = await pfRest(req, res);
+        if (!pf) return;
+        const client = pf.client;
+        const { value: result, hidden } = await pf.run(route.tool, { employeeId: req.params.employeeId }, () => route.fetch(client, req.params.employeeId as string));
+        respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(route.format(helpers, result), hidden));
       } catch (err: any) {
         console.error(`Error on PeopleForce ${route.path}:`, err);
-        sendUpstreamError(res, err, { notFound: route.notFound, fallback: route.fallback });
+        await pfFail(res, err, { notFound: route.notFound, fallback: route.fallback });
       }
     });
   }
@@ -8686,13 +8730,16 @@ function registerRestApiRoutes(app: express.Express): void {
     }
     try {
       const helpers = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new helpers.PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listEmployeeSalaries(req.params.employeeId as string);
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result } = await pf.run('listEmployeeSalaries', { employeeId: req.params.employeeId }, () => client.listEmployeeSalaries(req.params.employeeId as string));
       respondNegotiated(req, res, { ...result, data: helpers.markCurrentSalaries(result.data ?? []) }, () => helpers.formatSalaries(result.data ?? []));
     } catch (err: any) {
       console.error('Error listing PeopleForce employee salaries:', err);
+      // A rule refusal also carries status 403; it must not read as the key's restriction.
+      const { sendAccessDenied } = await import('../accessRules/core.js');
+      if (sendAccessDenied(res, err)) return;
       if (err?.status === 403) {
         res.status(403).json({
           error: 'This PeopleForce API key may not view compensation data (403). An admin can allow it in PeopleForce Settings → API keys → the key restrictions (People → Compensation).',
@@ -8700,7 +8747,7 @@ function registerRestApiRoutes(app: express.Express): void {
         });
         return;
       }
-      sendUpstreamError(res, err, { notFound: 'Employee not found', fallback: 'Failed to list salaries' });
+      await pfFail(res, err, { notFound: 'Employee not found', fallback: 'Failed to list salaries' });
     }
   });
 
@@ -8708,14 +8755,14 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/peopleforce/employees/:employeeId/holidays', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const helpers = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new helpers.PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listEmployeeHolidays(req.params.employeeId as string, { page: qint(req.query.page, 1, { min: 1 }) });
-      respondNegotiated(req, res, result, () => helpers.formatHolidayList(result.data ?? [], result.metadata?.pagination));
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listEmployeeHolidays', { employeeId: req.params.employeeId }, () => client.listEmployeeHolidays(req.params.employeeId as string, { page: qint(req.query.page, 1, { min: 1 }) }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(helpers.formatHolidayList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce employee holidays:', err);
-      sendUpstreamError(res, err, { notFound: 'Employee not found', fallback: 'Failed to list employee holidays' });
+      await pfFail(res, err, { notFound: 'Employee not found', fallback: 'Failed to list employee holidays' });
     }
   });
 
@@ -8731,16 +8778,16 @@ function registerRestApiRoutes(app: express.Express): void {
         return;
       }
       const helpers = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new helpers.PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await helpers.collectEmployeeAbsences(client, {
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getEmployeeAbsences', { employeeId: req.params.employeeId }, () => helpers.collectEmployeeAbsences(client, {
         employeeId: req.params.employeeId as string, from, to, includePending: qflag(req.query.includePending),
-      });
-      respondNegotiated(req, res, result, () => helpers.formatEmployeeAbsences(result));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(helpers.formatEmployeeAbsences(result), hidden));
     } catch (err: any) {
       console.error('Error reading PeopleForce absences:', err);
-      sendUpstreamError(res, err, { notFound: 'Employee not found', fallback: 'Failed to read absences' });
+      await pfFail(res, err, { notFound: 'Employee not found', fallback: 'Failed to read absences' });
     }
   });
 
@@ -8750,11 +8797,17 @@ function registerRestApiRoutes(app: express.Express): void {
   // client — without that every table would read as empty.
   app.get('/api/v1/peopleforce/employees/:employeeId/tables/:tableInternalName', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatEmployeeTable } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getEmployeeTable(req.params.employeeId as string, req.params.tableInternalName as string);
+      const { formatEmployeeTable } = await import('../peopleforce/apiHelpers.js');
+      const { redactEmployeeTable } = await import('../peopleforce/rulesOps.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const tableName = req.params.tableInternalName as string;
+      const { value: result } = await pf.run('getEmployeeTable', { employeeId: req.params.employeeId }, async () => {
+        const table = await client.getEmployeeTable(req.params.employeeId as string, tableName);
+        // Cell keys are slugs; the hide rules act on the column display names.
+        return table && typeof table === 'object' ? redactEmployeeTable(client, pf.guard, tableName, table) : table;
+      });
       if (!result || typeof result !== 'object') {
         res.status(404).json({ error: 'Employee table not found' });
         return;
@@ -8762,7 +8815,7 @@ function registerRestApiRoutes(app: express.Express): void {
       respondNegotiated(req, res, result, () => formatEmployeeTable(result));
     } catch (err: any) {
       console.error('Error fetching PeopleForce employee table:', err);
-      sendUpstreamError(res, err, { notFound: 'Employee table not found', fallback: 'Failed to fetch employee table' });
+      await pfFail(res, err, { notFound: 'Employee table not found', fallback: 'Failed to fetch employee table' });
     }
   });
 
@@ -8772,7 +8825,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // differ in path depth so ordering is not load-bearing here.
   app.get('/api/v1/peopleforce/knowledge-base/articles', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatKnowledgeArticleList } = await import('../peopleforce/apiHelpers.js');
+      const { formatKnowledgeArticleList } = await import('../peopleforce/apiHelpers.js');
       // Upstream only exposes articles nested under a category — there is no
       // workspace-wide article list to fall back to.
       const categoryId = qstr(req.query.categoryId);
@@ -8780,33 +8833,33 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'categoryId query parameter is required' });
         return;
       }
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listKnowledgeBaseArticles({ categoryId, page: qint(req.query.page, 1, { min: 1 }) });
-      respondNegotiated(req, res, result, () => formatKnowledgeArticleList(result.data ?? [], result.metadata?.pagination));
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listKnowledgeBaseArticles', {}, () => client.listKnowledgeBaseArticles({ categoryId, page: qint(req.query.page, 1, { min: 1 }) }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatKnowledgeArticleList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce knowledge base articles:', err);
-      sendUpstreamError(res, err, { notFound: 'Knowledge base category not found', fallback: 'Failed to list knowledge base articles' });
+      await pfFail(res, err, { notFound: 'Knowledge base category not found', fallback: 'Failed to list knowledge base articles' });
     }
   });
 
   // GET /api/v1/peopleforce/knowledge-base/articles/:articleId - Get one article
   app.get('/api/v1/peopleforce/knowledge-base/articles/:articleId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatKnowledgeArticle } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getKnowledgeBaseArticle(req.params.articleId as string);
+      const { formatKnowledgeArticle } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getKnowledgeBaseArticle', {}, () => client.getKnowledgeBaseArticle(req.params.articleId as string));
       if (!result?.data) {
         res.status(404).json({ error: 'Knowledge base article not found' });
         return;
       }
-      respondNegotiated(req, res, result, () => formatKnowledgeArticle(result.data));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatKnowledgeArticle(result.data), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce knowledge base article:', err);
-      sendUpstreamError(res, err, { notFound: 'Knowledge base article not found', fallback: 'Failed to fetch knowledge base article' });
+      await pfFail(res, err, { notFound: 'Knowledge base article not found', fallback: 'Failed to fetch knowledge base article' });
     }
   });
 
@@ -8815,78 +8868,78 @@ function registerRestApiRoutes(app: express.Express): void {
   // ?status and ?tagIds are repeatable (?status=a&status=b) or comma-separated.
   app.get('/api/v1/peopleforce/recruitment/vacancies', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatVacancyList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listVacancies({
+      const { formatVacancyList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listVacancies', {}, () => client.listVacancies({
         page: qint(req.query.page, 1, { min: 1 }),
         status: qarr(req.query.status),
         tagIds: qarr(req.query.tagIds),
-      });
-      respondNegotiated(req, res, result, () => formatVacancyList(result.data ?? [], result.metadata?.pagination));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatVacancyList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce vacancies:', err);
-      sendUpstreamError(res, err, { notFound: 'Vacancies not found', fallback: 'Failed to list vacancies' });
+      await pfFail(res, err, { notFound: 'Vacancies not found', fallback: 'Failed to list vacancies' });
     }
   });
 
   // GET /api/v1/peopleforce/recruitment/vacancies/:vacancyId - Get one vacancy
   app.get('/api/v1/peopleforce/recruitment/vacancies/:vacancyId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatVacancy } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getVacancy(req.params.vacancyId as string);
+      const { formatVacancy } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getVacancy', {}, () => client.getVacancy(req.params.vacancyId as string));
       if (!result?.data) {
         res.status(404).json({ error: 'Vacancy not found' });
         return;
       }
-      respondNegotiated(req, res, result, () => formatVacancy(result.data));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatVacancy(result.data), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce vacancy:', err);
-      sendUpstreamError(res, err, { notFound: 'Vacancy not found', fallback: 'Failed to fetch vacancy' });
+      await pfFail(res, err, { notFound: 'Vacancy not found', fallback: 'Failed to fetch vacancy' });
     }
   });
 
   // GET /api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications - Pipeline excerpt
   app.get('/api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatApplicationList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listVacancyApplications({
+      const { formatApplicationList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listVacancyApplications', {}, () => client.listVacancyApplications({
         vacancyId: req.params.vacancyId as string,
         page: qint(req.query.page, 1, { min: 1 }),
-      });
-      respondNegotiated(req, res, result, () => formatApplicationList(result.data ?? [], result.metadata?.pagination));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatApplicationList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce vacancy applications:', err);
-      sendUpstreamError(res, err, { notFound: 'Vacancy not found', fallback: 'Failed to list vacancy applications' });
+      await pfFail(res, err, { notFound: 'Vacancy not found', fallback: 'Failed to list vacancy applications' });
     }
   });
 
   // GET /api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications/:applicationId
   app.get('/api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications/:applicationId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatApplicationList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getVacancyApplication({
+      const { formatApplicationList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getVacancyApplication', {}, () => client.getVacancyApplication({
         vacancyId: req.params.vacancyId as string,
         applicationId: req.params.applicationId as string,
-      });
+      }));
       if (!result?.data) {
         res.status(404).json({ error: 'Vacancy application not found' });
         return;
       }
-      respondNegotiated(req, res, result, () => formatApplicationList([result.data]));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatApplicationList([result.data]), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce vacancy application:', err);
-      sendUpstreamError(res, err, { notFound: 'Vacancy application not found', fallback: 'Failed to fetch vacancy application' });
+      await pfFail(res, err, { notFound: 'Vacancy application not found', fallback: 'Failed to fetch vacancy application' });
     }
   });
 
@@ -8895,15 +8948,15 @@ function registerRestApiRoutes(app: express.Express): void {
   // not-authorized error, fall back to getVacancy's internal description.
   app.get('/api/v1/peopleforce/recruitment/published-vacancies/:vacancyId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatPublishedVacancy } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getPublishedVacancy(req.params.vacancyId as string);
-      respondNegotiated(req, res, result, () => formatPublishedVacancy(result));
+      const { formatPublishedVacancy } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getPublishedJobDescription', {}, () => client.getPublishedVacancy(req.params.vacancyId as string));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatPublishedVacancy(result), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce published job description:', err);
-      sendUpstreamError(res, err, { notFound: 'Published vacancy not found', fallback: 'Failed to fetch published job description' });
+      await pfFail(res, err, { notFound: 'Published vacancy not found', fallback: 'Failed to fetch published job description' });
     }
   });
 
@@ -8912,11 +8965,11 @@ function registerRestApiRoutes(app: express.Express): void {
   // ?vacancyIds and ?skills are repeatable or comma-separated.
   app.get('/api/v1/peopleforce/recruitment/candidates', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatCandidateList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listCandidates({
+      const { formatCandidateList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listCandidates', {}, () => client.listCandidates({
         page: qint(req.query.page, 1, { min: 1 }),
         vacancyIds: qarr(req.query.vacancyIds),
         pipelineStageId: qstr(req.query.pipelineStageId) || undefined,
@@ -8926,30 +8979,30 @@ function registerRestApiRoutes(app: express.Express): void {
         createdAtLte: qstr(req.query.createdAtLte) || undefined,
         updatedAtGte: qstr(req.query.updatedAtGte) || undefined,
         updatedAtLte: qstr(req.query.updatedAtLte) || undefined,
-      });
-      respondNegotiated(req, res, result, () => formatCandidateList(result.data ?? [], result.metadata?.pagination));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatCandidateList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce candidates:', err);
-      sendUpstreamError(res, err, { notFound: 'Candidates not found', fallback: 'Failed to list candidates' });
+      await pfFail(res, err, { notFound: 'Candidates not found', fallback: 'Failed to list candidates' });
     }
   });
 
   // GET /api/v1/peopleforce/recruitment/candidates/:candidateId - Get one candidate
   app.get('/api/v1/peopleforce/recruitment/candidates/:candidateId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatCandidate } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getCandidate(req.params.candidateId as string);
+      const { formatCandidate } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getCandidate', {}, () => client.getCandidate(req.params.candidateId as string));
       if (!result?.data) {
         res.status(404).json({ error: 'Candidate not found' });
         return;
       }
-      respondNegotiated(req, res, result, () => formatCandidate(result.data));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatCandidate(result.data), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce candidate:', err);
-      sendUpstreamError(res, err, { notFound: 'Candidate not found', fallback: 'Failed to fetch candidate' });
+      await pfFail(res, err, { notFound: 'Candidate not found', fallback: 'Failed to fetch candidate' });
     }
   });
 
@@ -8959,24 +9012,26 @@ function registerRestApiRoutes(app: express.Express): void {
   // the payload rather than failing the request.
   app.get('/api/v1/peopleforce/recruitment/candidates/:candidateId/dossier', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatCandidateDossier } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getCandidateDossier({
+      const { formatCandidateDossier } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getCandidateDossier', {}, () => client.getCandidateDossier({
         candidateId: req.params.candidateId as string,
         vacancyId: qstr(req.query.vacancyId) || undefined,
-      });
-      respondNegotiated(req, res, result, () => formatCandidateDossier(result));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatCandidateDossier(result), hidden));
     } catch (err: any) {
       console.error('Error building PeopleForce candidate dossier:', err);
-      sendUpstreamError(res, err, { notFound: 'Candidate not found', fallback: 'Failed to build candidate dossier' });
+      await pfFail(res, err, { notFound: 'Candidate not found', fallback: 'Failed to build candidate dossier' });
     }
   });
 
   // --- Candidate-nested reads (no upstream pagination) ---
   const PF_CANDIDATE_ROUTES: ReadonlyArray<{
     path: string;
+    /** The catalog's mcpToolName: the access-rule policy this route runs under. */
+    tool: string;
     fetch: (client: any, candidateId: string) => Promise<any>;
     format: (helpers: any, result: any) => string;
     notFound: string;
@@ -8984,6 +9039,7 @@ function registerRestApiRoutes(app: express.Express): void {
   }> = [
     {
       path: '/api/v1/peopleforce/recruitment/candidates/:candidateId/notes',
+      tool: 'listCandidateNotes',
       fetch: (c, id) => c.listCandidateNotes(id),
       format: (h, r) => h.formatCandidateNotes(r.data ?? []),
       notFound: 'Candidate notes not found',
@@ -8991,6 +9047,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/recruitment/candidates/:candidateId/experiences',
+      tool: 'listCandidateExperiences',
       fetch: (c, id) => c.listCandidateExperiences(id),
       format: (h, r) => h.formatCandidateExperiences(r.data ?? []),
       notFound: 'Candidate experiences not found',
@@ -8998,6 +9055,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/recruitment/candidates/:candidateId/educations',
+      tool: 'listCandidateEducations',
       fetch: (c, id) => c.listCandidateEducations(id),
       format: (h, r) => h.formatCandidateEducations(r.data ?? []),
       notFound: 'Candidate educations not found',
@@ -9009,14 +9067,14 @@ function registerRestApiRoutes(app: express.Express): void {
     app.get(route.path, requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
         const helpers = await import('../peopleforce/apiHelpers.js');
-        const token = peopleForceToken(req, res);
-        if (!token) return;
-        const client = new helpers.PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-        const result = await route.fetch(client, req.params.candidateId as string);
-        respondNegotiated(req, res, result, () => route.format(helpers, result));
+        const pf = await pfRest(req, res);
+        if (!pf) return;
+        const client = pf.client;
+        const { value: result, hidden } = await pf.run(route.tool, {}, () => route.fetch(client, req.params.candidateId as string));
+        respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(route.format(helpers, result), hidden));
       } catch (err: any) {
         console.error(`Error on PeopleForce ${route.path}:`, err);
-        sendUpstreamError(res, err, { notFound: route.notFound, fallback: route.fallback });
+        await pfFail(res, err, { notFound: route.notFound, fallback: route.fallback });
       }
     });
   }
@@ -9035,17 +9093,16 @@ function registerRestApiRoutes(app: express.Express): void {
   // POST /api/v1/peopleforce/leave-requests - Create a leave request
   app.post('/api/v1/peopleforce/leave-requests', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const token = peopleForceToken(req, res);
-      if (!token) return;
+      const pf = await pfRest(req, res);
+      if (!pf) return;
       const { createLeaveRequestSchema } = await import('../peopleforce/server.js');
       const parsed = createLeaveRequestSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
-      const { PeopleForceClient } = await import('../peopleforce/apiHelpers.js');
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.createLeaveRequest(parsed.data);
+      const client = pf.client;
+      const { value: result } = await pf.run('createLeaveRequest', parsed.data, () => client.createLeaveRequest(parsed.data));
       if (!result?.data) {
         res.status(502).json({ error: 'PeopleForce accepted the request but returned no leave request' });
         return;
@@ -9053,40 +9110,42 @@ function registerRestApiRoutes(app: express.Express): void {
       res.status(201).json(result);
     } catch (err: any) {
       console.error('Error creating PeopleForce leave request:', err);
-      sendUpstreamError(res, err, { notFound: 'Employee or leave type not found', fallback: 'Failed to create leave request' });
+      await pfFail(res, err, { notFound: 'Employee or leave type not found', fallback: 'Failed to create leave request' });
     }
   });
 
   // POST /api/v1/peopleforce/recruitment/candidates/:candidateId/notes - Add a note
   app.post('/api/v1/peopleforce/recruitment/candidates/:candidateId/notes', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const token = peopleForceToken(req, res);
-      if (!token) return;
+      const pf = await pfRest(req, res);
+      if (!pf) return;
       const { addCandidateNoteSchema } = await import('../peopleforce/server.js');
       const parsed = addCandidateNoteSchema.safeParse({ ...req.body, candidateId: req.params.candidateId });
       if (!parsed.success) {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
-      const { PeopleForceClient, formatCandidateNotes } = await import('../peopleforce/apiHelpers.js');
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      await client.addCandidateNote(parsed.data);
-      // The add call returns no usable body, so re-read: a caller chaining curls
-      // needs the created note's id, and a bare {ok:true} would force them to
-      // issue the follow-up GET themselves.
-      const notes = await client.listCandidateNotes(parsed.data.candidateId);
+      const { formatCandidateNotes } = await import('../peopleforce/apiHelpers.js');
+      const client = pf.client;
+      const { value: notes } = await pf.run('addCandidateNote', parsed.data, async () => {
+        await client.addCandidateNote(parsed.data);
+        // The add call returns no usable body, so re-read: a caller chaining curls
+        // needs the created note's id, and a bare {ok:true} would force them to
+        // issue the follow-up GET themselves.
+        return client.listCandidateNotes(parsed.data.candidateId);
+      });
       respondNegotiated(req, res.status(201), notes, () => formatCandidateNotes(notes.data ?? []));
     } catch (err: any) {
       console.error('Error adding PeopleForce candidate note:', err);
-      sendUpstreamError(res, err, { notFound: 'Candidate not found', fallback: 'Failed to add candidate note' });
+      await pfFail(res, err, { notFound: 'Candidate not found', fallback: 'Failed to add candidate note' });
     }
   });
 
   // POST /api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications/:applicationId/move
   app.post('/api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications/:applicationId/move', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const token = peopleForceToken(req, res);
-      if (!token) return;
+      const pf = await pfRest(req, res);
+      if (!pf) return;
       const { moveVacancyApplicationSchema } = await import('../peopleforce/server.js');
       const parsed = moveVacancyApplicationSchema.safeParse({
         ...req.body,
@@ -9097,19 +9156,20 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
-      const { PeopleForceClient } = await import('../peopleforce/apiHelpers.js');
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      await client.moveVacancyApplication(parsed.data);
-      // Re-read so the response is the application as it now stands, not the
-      // move payload echoed back.
-      const result = await client.getVacancyApplication({
-        vacancyId: parsed.data.vacancyId,
-        applicationId: parsed.data.applicationId,
+      const client = pf.client;
+      const { value: result } = await pf.run('moveVacancyApplication', parsed.data, async () => {
+        await client.moveVacancyApplication(parsed.data);
+        // Re-read so the response is the application as it now stands, not the
+        // move payload echoed back.
+        return client.getVacancyApplication({
+          vacancyId: parsed.data.vacancyId,
+          applicationId: parsed.data.applicationId,
+        });
       });
       res.json(result);
     } catch (err: any) {
       console.error('Error moving PeopleForce vacancy application:', err);
-      sendUpstreamError(res, err, { notFound: 'Vacancy, application or pipeline stage not found', fallback: 'Failed to move vacancy application' });
+      await pfFail(res, err, { notFound: 'Vacancy, application or pipeline stage not found', fallback: 'Failed to move vacancy application' });
     }
   });
 
@@ -9118,8 +9178,8 @@ function registerRestApiRoutes(app: express.Express): void {
   // confirmation affordance behind a curl, hence the explicit catalog note.
   app.post('/api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications/:applicationId/disqualify', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const token = peopleForceToken(req, res);
-      if (!token) return;
+      const pf = await pfRest(req, res);
+      if (!pf) return;
       const { disqualifyVacancyApplicationSchema } = await import('../peopleforce/server.js');
       const parsed = disqualifyVacancyApplicationSchema.safeParse({
         ...req.body,
@@ -9130,17 +9190,18 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
-      const { PeopleForceClient } = await import('../peopleforce/apiHelpers.js');
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      await client.disqualifyVacancyApplication(parsed.data);
-      const result = await client.getVacancyApplication({
-        vacancyId: parsed.data.vacancyId,
-        applicationId: parsed.data.applicationId,
+      const client = pf.client;
+      const { value: result } = await pf.run('disqualifyVacancyApplication', parsed.data, async () => {
+        await client.disqualifyVacancyApplication(parsed.data);
+        return client.getVacancyApplication({
+          vacancyId: parsed.data.vacancyId,
+          applicationId: parsed.data.applicationId,
+        });
       });
       res.json(result);
     } catch (err: any) {
       console.error('Error disqualifying PeopleForce vacancy application:', err);
-      sendUpstreamError(res, err, { notFound: 'Vacancy, application or disqualify reason not found', fallback: 'Failed to disqualify vacancy application' });
+      await pfFail(res, err, { notFound: 'Vacancy, application or disqualify reason not found', fallback: 'Failed to disqualify vacancy application' });
     }
   });
 
