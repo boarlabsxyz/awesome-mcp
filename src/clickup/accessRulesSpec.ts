@@ -6,13 +6,16 @@ import { READ_ONLY_FIELD, type ConnectorRulesSpec } from '../accessRules/spec.js
 export const clickupRulesSpec: ConnectorRulesSpec = {
   slug: 'clickup',
   label: 'ClickUp',
-  intro: 'Rules bind every ClickUp tool and REST endpoint of this connection. A space or folder rule covers everything inside it.',
+  intro: 'Rules bind every ClickUp tool and REST endpoint of this connection. The three lists form one allowlist: '
+    + 'an item is reachable when its list, its folder or its space is allowed, and a space or folder rule covers '
+    + 'everything inside it. While any of them is set, attachment links and docs outside an allowed space, folder '
+    + 'or list are refused, and new spaces cannot be created.',
   fields: [
     {
       kind: 'list',
       key: 'allowedSpaces',
       label: 'Allowed spaces',
-      help: 'While any allowed list below is set, only items in these spaces, folders or lists can be reached. Use the space ID or name.',
+      help: 'Space ID or exact name. An entry that matches no space this connection can see makes every call refuse until it is fixed.',
       placeholder: 'Operations',
       tone: 'allow',
     },
@@ -20,7 +23,7 @@ export const clickupRulesSpec: ConnectorRulesSpec = {
       kind: 'list',
       key: 'allowedFolders',
       label: 'Allowed folders',
-      help: 'Folder ID or name.',
+      help: 'Folder ID or exact name. Its space is listed so it can be reached, but nothing else in that space.',
       placeholder: 'Q4 projects',
       tone: 'allow',
     },
@@ -28,7 +31,7 @@ export const clickupRulesSpec: ConnectorRulesSpec = {
       kind: 'list',
       key: 'allowedLists',
       label: 'Allowed lists',
-      help: 'List ID or name.',
+      help: 'List ID or exact name. IDs are cheaper to check than names; archived lists match by ID only.',
       placeholder: 'Backlog',
       tone: 'allow',
     },
