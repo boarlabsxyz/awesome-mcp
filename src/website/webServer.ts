@@ -6158,6 +6158,8 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/sheets - List spreadsheets
   app.get('/api/v1/sheets', requireSheetsApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      const { enforceSheetsRest, filterSpreadsheetListing } = await import('../google-sheets/accessRules.js');
+      const rules = await enforceSheetsRest(req.userSession, 'listGoogleSheets', {});
       const drive = req.userSession!.googleDrive;
       // Shared with the listGoogleSheets MCP tool — see
       // src/google-sheets/listHandlers.ts. Do not inline a Drive query here.
@@ -6169,8 +6171,11 @@ function registerRestApiRoutes(app: express.Express): void {
         corpora: (req.query.corpora as any) || undefined,
         driveId: (req.query.driveId as string) || undefined,
       });
-      res.json({ spreadsheets: files });
+      const { kept, hidden } = await filterSpreadsheetListing(rules, files);
+      res.json({ spreadsheets: kept, hiddenByRules: hidden });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       // 502, never Google's own status. On this endpoint 401/403 mean the
       // caller's REST bearer was rejected by requireSheetsApiKey; reusing them
       // for an upstream Google failure would tell a client to re-mint its
@@ -6186,12 +6191,14 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/sheets/:spreadsheetId - Get spreadsheet info
   app.get('/api/v1/sheets/:spreadsheetId', requireSheetsApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'getSpreadsheetInfo', { spreadsheetId: req.params.spreadsheetId });
       const sheets = req.userSession!.googleSheets;
       const result = await sheets.spreadsheets.get({
         spreadsheetId: req.params.spreadsheetId as string, includeGridData: false,
       });
       res.json(result.data);
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to get spreadsheet' });
     }
   });
@@ -6209,6 +6216,8 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: `valueRenderOption must be one of ${SHEETS_VALUE_RENDER_OPTIONS.join(', ')}` });
         return;
       }
+      // Uncatalogued ChatGPT-compat sibling of GET .../ranges: the same tool's rule.
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'readSpreadsheet', { spreadsheetId: req.params.spreadsheetId });
       const sheets = req.userSession!.googleSheets;
       const result = await sheets.spreadsheets.values.get({
         spreadsheetId: req.params.spreadsheetId as string, range,
@@ -6216,6 +6225,8 @@ function registerRestApiRoutes(app: express.Express): void {
       });
       res.json({ range: result.data.range, values: result.data.values || [] });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to read range' });
     }
   });
@@ -6244,6 +6255,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'createSpreadsheet', parsed.data);
       const result = await performCreateSpreadsheet(
         req.userSession!.googleDrive,
         req.userSession!.googleSheets,
@@ -6261,6 +6273,7 @@ function registerRestApiRoutes(app: express.Express): void {
         ...(result.initialDataError ? { initialDataError: result.initialDataError } : {}),
       });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error creating spreadsheet:', err);
       sendUpstreamError(res, err, { notFound: 'Parent folder not found', fallback: 'Failed to create spreadsheet' });
     }
@@ -6275,6 +6288,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'writeSpreadsheet', parsed.data);
       const SheetsHelpers = await import('../google-sheets/apiHelpers.js');
       const result = await SheetsHelpers.writeRange(
         req.userSession!.googleSheets,
@@ -6291,6 +6305,7 @@ function registerRestApiRoutes(app: express.Express): void {
         updatedRange: result.updatedRange,
       });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error writing range:', err);
       // A Google 400 on this path describes the request, not an upstream fault,
       // and the common one is "exceeds grid limits" — whose message (see
@@ -6315,6 +6330,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'appendSpreadsheetRows', parsed.data);
       const SheetsHelpers = await import('../google-sheets/apiHelpers.js');
       const result = await SheetsHelpers.appendValues(
         req.userSession!.googleSheets,
@@ -6325,6 +6341,7 @@ function registerRestApiRoutes(app: express.Express): void {
       );
       res.json({ updates: result.updates });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error appending rows:', err);
       sendUpstreamError(res, err, { notFound: 'Spreadsheet not found', fallback: 'Failed to append rows' });
     }
@@ -6346,6 +6363,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'batchUpdateSpreadsheet', parsed.data);
       const result = await performBatchUpdateSpreadsheet(req.userSession!.googleSheets, parsed.data);
       res.json({
         spreadsheetId: parsed.data.spreadsheetId,
@@ -6358,6 +6376,7 @@ function registerRestApiRoutes(app: express.Express): void {
         chartIds: result.chartIds,
       });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error applying batch update:', err);
       // A per-operation rejection (an unknown sheet name, a malformed range)
       // arrives as a FastMCP UserError naming the operation's index and type. It
@@ -6393,9 +6412,11 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'addSpreadsheetSheet', parsed.data);
       const sheet = await performAddSpreadsheetSheet(req.userSession!.googleSheets, parsed.data);
       res.status(201).json({ spreadsheetId: parsed.data.spreadsheetId, ...sheet });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error adding sheet:', err);
       // Google's 400 here is the request (a tab of that name already exists);
       // 502 is a reply with no sheet in it.
@@ -6419,6 +6440,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'updateCellByFieldName', parsed.data);
       const result = await performUpdateCellByFieldName(req.userSession!.googleSheets, parsed.data);
       if (!result.success) {
         const body: Record<string, unknown> = { ...result };
@@ -6429,6 +6451,7 @@ function registerRestApiRoutes(app: express.Express): void {
       }
       res.json(result);
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error updating cell by field name:', err);
       // A refusal the op made (searchColumn not column letters) carries no
       // upstream status; Google's own 400 does. Both are the caller's to fix.
@@ -6452,6 +6475,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'clearSpreadsheetRange', parsed.data);
       const SheetsHelpers = await import('../google-sheets/apiHelpers.js');
       const result = await SheetsHelpers.clearRange(
         req.userSession!.googleSheets,
@@ -6463,6 +6487,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // extent) — report its answer, not the request.
       res.json({ clearedRange: result.clearedRange || parsed.data.range });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error clearing range:', err);
       sendUpstreamError(res, err, { notFound: 'Spreadsheet not found', fallback: 'Failed to clear range' });
     }
@@ -6489,8 +6514,14 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid query', issues: parsed.error.flatten() });
         return;
       }
-      res.json(await performSearchDriveFiles(req.userSession!.googleDrive, parsed.data));
+      const { enforceDriveRest, filterDriveListing } = await import('../google-drive/accessRules.js');
+      const rules = await enforceDriveRest(req.userSession, 'searchDriveFiles', parsed.data);
+      const found = await performSearchDriveFiles(req.userSession!.googleDrive, parsed.data);
+      // A filtered page says how many results the access rules took out.
+      const { kept, hidden } = await filterDriveListing(rules, found.files);
+      res.json({ ...found, files: kept, hiddenByRules: hidden });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       const mapped = (await import('../google-drive/filesOps.js')).driveRestErrorResponse(err);
       if (mapped) { res.status(mapped.status).json(mapped.body); return; }
       sendUpstreamError(res, err, { notFound: 'Not found', fallback: 'Failed to search Drive' });
@@ -6511,8 +6542,14 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid query', issues: parsed.error.flatten() });
         return;
       }
-      res.json(await performListDriveChanges(req.userSession!.googleDrive, parsed.data));
+      const { enforceDriveRest, filterDriveChanges } = await import('../google-drive/accessRules.js');
+      const rules = await enforceDriveRest(req.userSession, 'listDriveChanges', parsed.data);
+      const feed = await performListDriveChanges(req.userSession!.googleDrive, parsed.data);
+      const { kept, hidden } = await filterDriveChanges(rules, feed.changes);
+      res.json({ ...feed, changes: kept, hiddenByRules: hidden });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       const mapped = (await import('../google-drive/filesOps.js')).driveRestErrorResponse(err);
       if (mapped) { res.status(mapped.status).json(mapped.body); return; }
       sendUpstreamError(res, err, { notFound: 'Not found', fallback: 'Failed to read the change feed' });
@@ -6528,9 +6565,12 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'uploadDriveFile', parsed.data);
       const result = await performUploadDriveFile(req.userSession!.googleDrive, parsed.data);
       res.status(201).json(result);
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       // Refusals the caller can fix (both or neither content field, too big, a
       // conversion Drive cannot do) carry no upstream status; Drive's own 400 is
       // the caller's too.
@@ -6549,8 +6589,11 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'createDriveUploadSession', parsed.data);
       res.status(201).json(await performCreateDriveUploadSession(req.userSession!.googleDrive, parsed.data));
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       const mapped = (await import('../google-drive/filesOps.js')).driveRestErrorResponse(err);
       if (mapped) { res.status(mapped.status).json(mapped.body); return; }
       sendUpstreamError(res, err, { notFound: 'Parent folder not found', fallback: 'Failed to open upload session' });
@@ -6560,6 +6603,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/drive/files/:fileId - Get file info
   app.get('/api/v1/drive/files/:fileId', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'getDocumentInfo', { documentId: req.params.fileId });
       const drive = req.userSession!.googleDrive;
       const result = await drive.files.get({
         fileId: req.params.fileId as string, supportsAllDrives: true,
@@ -6567,6 +6611,8 @@ function registerRestApiRoutes(app: express.Express): void {
       });
       res.json(result.data);
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to get file info' });
     }
   });
@@ -6574,6 +6620,8 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/drive/folders/:folderId/contents - List folder contents
   app.get('/api/v1/drive/folders/:folderId/contents', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      const { enforceDriveRest, filterDriveListing } = await import('../google-drive/accessRules.js');
+      const rules = await enforceDriveRest(req.userSession, 'listFolderContents', { folderId: req.params.folderId });
       const drive = req.userSession!.googleDrive;
       // Same 1-100 bound as the MCP tool; the folder id is escaped like every
       // other value in a Drive query.
@@ -6588,8 +6636,11 @@ function registerRestApiRoutes(app: express.Express): void {
         supportsAllDrives: true, includeItemsFromAllDrives: true,
       });
       // nextPageToken is non-null when the folder has more items than this page.
-      res.json({ items: result.data.files || [], nextPageToken: result.data.nextPageToken ?? null });
+      const { kept, hidden } = await filterDriveListing(rules, result.data.files || []);
+      res.json({ items: kept, nextPageToken: result.data.nextPageToken ?? null, hiddenByRules: hidden });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       res.status(500).json({ error: err.message || 'Failed to list folder contents' });
     }
   });
@@ -6603,9 +6654,11 @@ function registerRestApiRoutes(app: express.Express): void {
           res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
           return;
         }
+        await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, route.tool, parsed.data);
         const result = await route.run(req.userSession!, parsed.data);
         res.status(result.status).json(result.body);
       } catch (err: any) {
+        if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
         // A local refusal (a share missing its emailAddress) and Drive's own 400
         // are the caller's to fix.
         const mapped = (await import('../google-drive/filesOps.js')).driveRestErrorResponse(err);
@@ -6620,8 +6673,9 @@ function registerRestApiRoutes(app: express.Express): void {
   // skips the trash. The catalogued, signed-off way is POST .../:fileId/trash.
   app.delete('/api/v1/drive/files/:fileId', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const drive = req.userSession!.googleDrive;
       const permanent = req.query.permanent === 'true';
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'deleteFile', { fileId: req.params.fileId, skipTrash: permanent });
+      const drive = req.userSession!.googleDrive;
       if (permanent) {
         await drive.files.delete({ fileId: req.params.fileId as string, supportsAllDrives: true });
       } else {
@@ -6629,6 +6683,7 @@ function registerRestApiRoutes(app: express.Express): void {
       }
       res.json({ success: true });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to delete file' });
     }
   });
@@ -6748,9 +6803,11 @@ function registerRestApiRoutes(app: express.Express): void {
           return;
         }
         args = parsed.data;
+        await (await import('../google-slides/accessRules.js')).enforceSlidesRest(req.userSession, route.tool, args);
         const result = await route.run(req.userSession!.googleSlides, args);
         res.status(result.status).json(result.body);
       } catch (err: any) {
+        if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
         const mapped = route.errorResponse?.(err, args);
         if (mapped) { res.status(mapped.status).json(mapped.body); return; }
         sendUpstreamError(res, err, { notFound: route.notFound, fallback: route.fallback });
@@ -6761,10 +6818,12 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/slides/:presentationId - Get presentation
   app.get('/api/v1/slides/:presentationId', requireSlidesApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-slides/accessRules.js')).enforceSlidesRest(req.userSession, 'getPresentation', { presentationId: req.params.presentationId });
       const slides = req.userSession!.googleSlides;
       const result = await slides.presentations.get({ presentationId: req.params.presentationId as string });
       res.json(result.data);
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to get presentation' });
     }
   });
@@ -6772,6 +6831,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/slides/:presentationId/pages/:pageObjectId - Get page details
   app.get('/api/v1/slides/:presentationId/pages/:pageObjectId', requireSlidesApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-slides/accessRules.js')).enforceSlidesRest(req.userSession, 'getPage', { presentationId: req.params.presentationId });
       const slides = req.userSession!.googleSlides;
       const result = await slides.presentations.pages.get({
         presentationId: req.params.presentationId as string,
@@ -6779,6 +6839,7 @@ function registerRestApiRoutes(app: express.Express): void {
       });
       res.json(result.data);
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to get page' });
     }
   });
@@ -7687,6 +7748,8 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/drive/shared-drives - List shared drives
   app.get('/api/v1/drive/shared-drives', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      const { enforceDriveRest, filterSharedDrives } = await import('../google-drive/accessRules.js');
+      const rules = await enforceDriveRest(req.userSession, 'listSharedDrives', {});
       const drive = req.userSession!.googleDrive;
       const maxResults = qint(req.query.maxResults, 50, { max: 100 });
       const q = qstr(req.query.q);
@@ -7695,8 +7758,11 @@ function registerRestApiRoutes(app: express.Express): void {
         q: q ? `name contains '${q.replace(/'/g, "\\'")}'` : undefined,
         fields: 'nextPageToken,drives(id,name,createdTime,capabilities)',
       });
-      res.json({ drives: response.data.drives || [], nextPageToken: response.data.nextPageToken });
+      const { kept, hidden } = filterSharedDrives(rules, response.data.drives || []);
+      res.json({ drives: kept, nextPageToken: response.data.nextPageToken, hiddenByRules: hidden });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       sendUpstreamError(res, err, { fallback: 'Failed to list shared drives' });
     }
   });
@@ -7704,6 +7770,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/drive/folders/:folderId - Get folder metadata
   app.get('/api/v1/drive/folders/:folderId', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'getFolderInfo', { folderId: req.params.folderId });
       const drive = req.userSession!.googleDrive;
       const response = await drive.files.get({
         fileId: req.params.folderId as string,
@@ -7716,6 +7783,7 @@ function registerRestApiRoutes(app: express.Express): void {
       }
       res.json(response.data);
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Folder not found', fallback: 'Failed to get folder info' });
     }
   });
@@ -7723,6 +7791,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/drive/files/:fileId/permissions - List permissions on a file
   app.get('/api/v1/drive/files/:fileId/permissions', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'getFilePermissions', { fileId: req.params.fileId });
       const drive = req.userSession!.googleDrive;
       const response = await drive.permissions.list({
         fileId: req.params.fileId as string,
@@ -7731,6 +7800,7 @@ function registerRestApiRoutes(app: express.Express): void {
       });
       res.json({ fileId: req.params.fileId, permissions: response.data.permissions || [] });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'File not found', fallback: 'Failed to list permissions' });
     }
   });
@@ -7738,6 +7808,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/drive/files/:fileId/public - Check public accessibility
   app.get('/api/v1/drive/files/:fileId/public', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'checkPublicAccess', { fileId: req.params.fileId });
       const drive = req.userSession!.googleDrive;
       const [meta, perms] = await Promise.all([
         drive.files.get({
@@ -7764,6 +7835,7 @@ function registerRestApiRoutes(app: express.Express): void {
         domainAccess: domain ? { domain: domain.domain, role: domain.role } : null,
       });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'File not found', fallback: 'Failed to check public access' });
     }
   });
@@ -7805,6 +7877,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/slides/:presentationId/pages/:pageObjectId/thumbnail - Slide thumbnail URL
   app.get('/api/v1/slides/:presentationId/pages/:pageObjectId/thumbnail', requireSlidesApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-slides/accessRules.js')).enforceSlidesRest(req.userSession, 'getPageThumbnail', { presentationId: req.params.presentationId });
       const slides = req.userSession!.googleSlides;
       const thumbnailSize = qstr(req.query.size, 'MEDIUM').toUpperCase();
       const response = await slides.presentations.pages.getThumbnail({
@@ -7821,6 +7894,7 @@ function registerRestApiRoutes(app: express.Express): void {
         height: response.data.height,
       });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Page or presentation not found', fallback: 'Failed to get thumbnail' });
     }
   });
@@ -7828,6 +7902,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/slides/:presentationId/comments - List comments on a presentation
   app.get('/api/v1/slides/:presentationId/comments', requireSlidesApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-slides/accessRules.js')).enforceSlidesRest(req.userSession, 'listPresentationComments', { presentationId: req.params.presentationId });
       const drive = req.userSession!.googleDrive;
       const response = await drive.comments.list({
         fileId: req.params.presentationId as string,
@@ -7839,6 +7914,7 @@ function registerRestApiRoutes(app: express.Express): void {
         comments: response.data.comments || [],
       });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Presentation not found', fallback: 'Failed to list comments' });
     }
   });
@@ -7856,6 +7932,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: `valueRenderOption must be one of ${SHEETS_VALUE_RENDER_OPTIONS.join(', ')}` });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'readSpreadsheet', { spreadsheetId: req.params.spreadsheetId });
       const sheets = req.userSession!.googleSheets;
       const response = await sheets.spreadsheets.values.get({
         spreadsheetId: req.params.spreadsheetId as string,
@@ -7882,6 +7959,7 @@ function registerRestApiRoutes(app: express.Express): void {
         values,
       });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Spreadsheet not found', fallback: 'Failed to read range' });
     }
   });
@@ -7900,9 +7978,11 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid query', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'inspectSpreadsheetCells', parsed.data);
       const result = await performInspectSpreadsheetCells(req.userSession!.googleSheets, parsed.data);
       res.json({ spreadsheetId: parsed.data.spreadsheetId, ...result });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       // A range Google cannot parse ("Nope!A1") is the caller's error, not a 500.
       if (err?.code === 400) { res.status(400).json({ error: err.message || 'Invalid range' }); return; }
       sendUpstreamError(res, err, { notFound: 'Spreadsheet not found', fallback: 'Failed to inspect cells' });
@@ -7917,6 +7997,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'rowNumber must be a positive 1-based integer' });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'readRowByField', { spreadsheetId: req.params.spreadsheetId });
       const sheetName = qstr(req.query.sheet);
       const sheets = req.userSession!.googleSheets;
       const range = sheetName ? `${sheetName}!${rowNumber}:${rowNumber}` : `${rowNumber}:${rowNumber}`;
@@ -7945,6 +8026,7 @@ function registerRestApiRoutes(app: express.Express): void {
         ...(asObject ? { asObject } : {}),
       });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Spreadsheet not found', fallback: 'Failed to read row' });
     }
   });
@@ -7965,6 +8047,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Query param `col` must be A1 column letters (e.g. A, B, AA).' });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'findRowByValue', { spreadsheetId: req.params.spreadsheetId });
       const sheets = req.userSession!.googleSheets;
       // Cap the search window so an unbounded column read can't be triggered
       // by a sparse value at row ~1M. Callers that need a different window
@@ -8000,6 +8083,7 @@ function registerRestApiRoutes(app: express.Express): void {
         found: rowNumber !== null,
       });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Spreadsheet not found', fallback: 'Failed to search' });
     }
   });
@@ -9254,6 +9338,11 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       const drive = req.userSession!.googleDrive;
       const fileId = req.params.fileId as string;
+      // The file's scope only: unlike the MCP tool, this streams the export
+      // back and saves nothing to Drive, so read-only does not refuse it.
+      const { loadRuleContext } = await import('../google-drive/fileRules.js');
+      const { assertDriveTarget, DRIVE_RULES_LABEL } = await import('../google-drive/accessRules.js');
+      await assertDriveTarget(await loadRuleContext(req.userSession, DRIVE_RULES_LABEL), fileId);
       const meta = await drive.files.get({
         fileId,
         supportsAllDrives: true,
@@ -9312,6 +9401,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.destroy(err);
         return;
       }
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       if (err.code === 404) res.status(404).json({ error: 'File not found' });
       else if (err.code === 403) res.status(403).json({ error: 'Permission denied' });
       else res.status(500).json({ error: err.message || 'Failed to download file' });

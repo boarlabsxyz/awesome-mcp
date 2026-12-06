@@ -18,12 +18,25 @@ import {
 } from './listHandlers.js';
 import { registerMintRestBearerForCurl } from '../sharedTools/mintRestBearerForCurl.js';
 import { registerListRestEndpoints } from '../sharedTools/listRestEndpoints.js';
+import { enforceRulesOnServer, ruleContextOf } from '../google-drive/fileRules.js';
+import { hiddenByRulesNote } from '../accessRules/driveScope.js';
+import { AccessRuleDenied } from '../accessRules/core.js';
+import {
+  SHEETS_RULES_LABEL,
+  SHEETS_TOOL_ACCESS,
+  filterSpreadsheetListing,
+  type SheetsAccessRules,
+} from './accessRules.js';
 
 const sheetsServer = instrumentServer(new FastMCP<UserSession>({
   name: 'Google Sheets MCP Server',
   version: '1.0.0',
   authenticate: createMcpAuthenticateHandler(process.env.MCP_SLUG || 'google-sheets'),
 }), 'google-sheets');
+
+// Access rules bind every tool registered below: the table in accessRules.ts
+// classifies each one, and a tool missing from it throws here at registration.
+enforceRulesOnServer(sheetsServer, SHEETS_TOOL_ACCESS, SHEETS_RULES_LABEL);
 
 registerMintRestBearerForCurl(sheetsServer);
 registerListRestEndpoints(sheetsServer);
@@ -684,16 +697,21 @@ sheetsServer.addTool({
     searchContent: z.boolean().optional().default(false).describe('Also match text inside the spreadsheets, not just their names. Slower, and unavailable on some Drive configurations.'),
     orderBy: z.enum(['name', 'modifiedTime', 'createdTime']).optional().default('modifiedTime').describe('Sort order for results.'),
   }).merge(SharedDriveParameters),
-  execute: async (args, { log, session }) => {
+  execute: async (args, context) => {
+    const { log, session } = context;
     const drive = getDriveClient(session);
     log.info(`Listing Google Sheets. Query: ${args.query || 'none'}, Max: ${args.maxResults}, Order: ${args.orderBy}`);
 
     try {
       // Shared with GET /api/v1/sheets — see listHandlers.ts. Do not inline a
       // Drive query here; that divergence is the bug this replaced.
-      const files = await listSpreadsheetFiles(drive, args);
-      return formatSpreadsheetList(files);
+      const listed = await listSpreadsheetFiles(drive, args);
+      const { kept, hidden } = await filterSpreadsheetListing(ruleContextOf<SheetsAccessRules>(context), listed);
+      // Never "none found" when the access rules hid what was found.
+      if (kept.length === 0 && hidden > 0) return `No spreadsheets shown. ${hiddenByRulesNote(hidden)}`;
+      return formatSpreadsheetList(kept) + (hidden ? `\n${hiddenByRulesNote(hidden)}` : '');
     } catch (error: any) {
+      if (error instanceof AccessRuleDenied) throw error;
       log.error(`Error listing Google Sheets: ${error.message || error}`);
       throw new UserError(
         describeDriveError(error, 'list spreadsheets', LIST_SPREADSHEETS_SCOPE),

@@ -21,7 +21,7 @@ export const sheetsRulesSpec: ConnectorRulesSpec = {
       kind: 'list',
       key: 'allowedSpreadsheets',
       label: 'Allowed spreadsheets',
-      help: 'These spreadsheets can be reached wherever they live. Paste a spreadsheet link or ID.',
+      help: 'These spreadsheets can be reached wherever they live. New spreadsheets can only be created inside an allowed folder, so with this list alone none can be created. Paste a spreadsheet link or ID.',
       placeholder: 'https://docs.google.com/spreadsheets/d/…',
       tone: 'allow',
       canonical: canonicalDriveId,

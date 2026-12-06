@@ -50,12 +50,26 @@ import { UserError } from 'fastmcp';
 import type { drive_v3 } from 'googleapis';
 import { registerMintRestBearerForCurl } from '../sharedTools/mintRestBearerForCurl.js';
 import { registerListRestEndpoints } from '../sharedTools/listRestEndpoints.js';
+import { enforceRulesOnServer, ruleContextOf } from './fileRules.js';
+import {
+  DRIVE_RULES_LABEL,
+  DRIVE_TOOL_ACCESS,
+  filterDriveChanges,
+  filterDriveListing,
+  filterSharedDrives,
+  type DriveAccessRules,
+} from './accessRules.js';
+import { hiddenByRulesNote } from '../accessRules/driveScope.js';
 
 const driveServer = instrumentServer(new FastMCP<UserSession>({
   name: 'Google Drive MCP Server',
   version: '1.0.0',
   authenticate: createMcpAuthenticateHandler(process.env.MCP_SLUG || 'google-drive'),
 }), 'google-drive');
+
+// Access rules bind every tool registered below: the table in accessRules.ts
+// classifies each one, and a tool missing from it throws here at registration.
+enforceRulesOnServer(driveServer, DRIVE_TOOL_ACCESS, DRIVE_RULES_LABEL);
 
 registerMintRestBearerForCurl(driveServer);
 registerListRestEndpoints(driveServer);
@@ -87,7 +101,10 @@ driveServer.addTool({
     maxResults: z.number().int().min(1).max(100).optional().default(50).describe('Maximum number of items to return.'),
     pageToken: z.string().optional().describe('Token from a previous call, to list the next page.'),
   }).merge(SharedDriveParameters),
-  execute: async (args, { log, session }) => handleListFolderContents(getDriveClient(session), args, log),
+  execute: async (args, context) => {
+    const rules = ruleContextOf<DriveAccessRules>(context);
+    return handleListFolderContents(getDriveClient(context.session), args, context.log, (items) => filterDriveListing(rules, items));
+  },
 });
 
 driveServer.addTool({
@@ -158,7 +175,10 @@ driveServer.addTool({
     maxResults: z.number().int().min(1).max(100).optional().default(20).describe('Maximum number of shared drives to return (1-100).'),
     query: z.string().optional().describe('Filter shared drives by name (case insensitive partial match).'),
   }),
-  execute: async (args, { log, session }) => handleListSharedDrives(getDriveClient(session), args, log),
+  execute: async (args, context) => {
+    const rules = ruleContextOf<DriveAccessRules>(context);
+    return handleListSharedDrives(getDriveClient(context.session), args, context.log, (drives) => filterSharedDrives(rules, drives));
+  },
 });
 
 driveServer.addTool({
@@ -219,14 +239,17 @@ driveServer.addTool({
   annotations: { readOnlyHint: true },
   description: 'Searches all of Drive (any file type, any folder) by name or content, or lists recently modified files when no query is given. Paginated.',
   parameters: searchDriveFilesSchema,
-  execute: async (args, { log, session }) => {
+  execute: async (args, context) => {
+    const { log, session } = context;
     log.info(`searchDriveFiles: ${args.query ?? '(recent)'} type=${args.mimeType ?? 'any'}`);
     let r: Awaited<ReturnType<typeof performSearchDriveFiles>>;
     try { r = await performSearchDriveFiles(getDriveClient(session), args); } catch (e) { driveFailure(e, 'search Drive'); }
+    const { kept: files, hidden } = await filterDriveListing(ruleContextOf<DriveAccessRules>(context), r.files);
     const more = r.nextPageToken ? `\nMORE results: call again with pageToken "${r.nextPageToken}".` : '';
     const partial = r.incompleteSearch ? '\nDrive could not search every location (incompleteSearch), so files may be missing even without more pages.' : '';
-    if (r.files.length === 0) return `No files found.${partial}`;
-    return `${r.files.length} file(s), sorted by ${r.sortedBy}:\n\n${r.files.map((f, i) => `${i + 1}. ${fileLine(f)}`).join('\n\n')}${more}${partial}`;
+    const hiddenNote = hidden ? `\n${hiddenByRulesNote(hidden)}` : '';
+    if (files.length === 0) return `No files ${hidden ? 'shown' : 'found'}.${hiddenNote}${more}${partial}`;
+    return `${files.length} file(s), sorted by ${r.sortedBy}:\n\n${files.map((f, i) => `${i + 1}. ${fileLine(f)}`).join('\n\n')}${hiddenNote}${more}${partial}`;
   },
 });
 
@@ -235,14 +258,17 @@ driveServer.addTool({
   annotations: { readOnlyHint: true },
   description: 'Follows the Drive change feed: what was created, edited, trashed or removed since a token. First call (no pageToken) returns the token to poll with.',
   parameters: listDriveChangesSchema,
-  execute: async (args, { log, session }) => {
+  execute: async (args, context) => {
+    const { log, session } = context;
     log.info(`listDriveChanges: ${args.pageToken ? 'from token' : 'start'}`);
     let r: Awaited<ReturnType<typeof performListDriveChanges>>;
     try { r = await performListDriveChanges(getDriveClient(session), args); } catch (e) { driveFailure(e, 'read the change feed'); }
     if (r.startPageToken) {
       return `Change feed started. Nothing is listed yet: Drive records changes from now on. Call again later with pageToken "${r.startPageToken}".`;
     }
-    const lines = r.changes.map((c, i) => {
+    const { kept: changes, hidden } = await filterDriveChanges(ruleContextOf<DriveAccessRules>(context), r.changes);
+    const hiddenNote = hidden ? `\n${hiddenByRulesNote(hidden)}` : '';
+    const lines = changes.map((c, i) => {
       const when = c.time ?? 'unknown time';
       if (c.removed || !c.file) return `${i + 1}. ${when} — file ${c.fileId} removed or no longer visible to you`;
       return `${i + 1}. ${when} — ${c.file.trashed ? 'TRASHED ' : ''}${fileLine(c.file)}`;
@@ -250,7 +276,7 @@ driveServer.addTool({
     const next = r.nextPageToken
       ? `\nMORE changes are waiting: call again now with pageToken "${r.nextPageToken}".`
       : `\nEnd of feed. Poll later with pageToken "${r.newStartPageToken}".`;
-    return `${r.changes.length} change(s):\n\n${lines.join('\n') || '(none)'}${next}`;
+    return `${changes.length} change(s):\n\n${lines.join('\n') || '(none)'}${hiddenNote}${next}`;
   },
 });
 
