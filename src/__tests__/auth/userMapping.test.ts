@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
-import { describe, it, mock, beforeEach } from 'node:test';
+import { describe, it, mock, beforeEach, afterEach } from 'node:test';
 import { mapJwtToUser, isUniqueViolation, UnverifiedEmailError, type UserMappingDeps } from '../../auth/userMapping.js';
+import { SignupNotAllowedError, signupAllowedBy } from '../../auth/signupPolicy.js';
+import type { SignupPolicy } from '../../instanceSettings.js';
+
+// The sign-up setting the injected dep reads; tests that need a list set it.
+let policy: SignupPolicy = { mode: 'open', domains: [] };
 import type { UserRecord } from '../../userStore.js';
 import type { JwtPayload } from '../../auth/jwtValidator.js';
 
@@ -27,6 +32,7 @@ function makeDeps(overrides: Partial<UserMappingDeps> = {}): UserMappingDeps {
     createUser: mock.fn(async (profile: any) => ({
       ...fakeUser, email: profile.email, name: profile.name, auth0Sub: profile.auth0Sub,
     })),
+    isSignupAllowed: async (email, opts) => signupAllowedBy(policy, email, opts),
     ...overrides,
   };
 }
@@ -207,5 +213,54 @@ describe('mapJwtToUser with an unverified email', () => {
   it('still returns an already-linked account by subject, whatever the email says', async () => {
     const deps = makeDeps({ getUserByAuth0Sub: mock.fn(async () => fakeUser) });
     assert.equal(await mapJwtToUser(unverified, deps), fakeUser);
+  });
+});
+
+// The sign-up setting limits only step 3, account creation: an identity
+// that already has an account, by subject or by verified email, still signs in.
+describe('mapJwtToUser with a sign-up domain list', () => {
+  afterEach(() => { policy = { mode: 'open', domains: [] }; });
+
+  it('refuses to create an account outside the list', async () => {
+    policy = { mode: 'domains', domains: ['corp.test'] };
+    const deps = makeDeps();
+    await assert.rejects(() => mapJwtToUser(payload, deps), SignupNotAllowedError);
+    assert.equal((deps.createUser as any).mock.callCount(), 0);
+  });
+
+  it('refuses the no-verified-email fallback account once a list is set', async () => {
+    policy = { mode: 'domains', domains: ['corp.test'] };
+    const deps = makeDeps();
+    const noEmail: JwtPayload = { sub: 'auth0|456', scope: 'mcp:docs', iss: 'iss', aud: 'aud' };
+    await assert.rejects(() => mapJwtToUser(noEmail, deps), SignupNotAllowedError);
+  });
+
+  it('lets a verified ADMIN_EMAILS address through, but not an unverified one', async () => {
+    policy = { mode: 'domains', domains: ['corp.test'] };
+    const savedAdmins = process.env.ADMIN_EMAILS;
+    process.env.ADMIN_EMAILS = 'user@test.com';
+    try {
+      const deps = makeDeps();
+      await mapJwtToUser(payload, deps); // payload: user@test.com, verified
+      assert.equal((deps.createUser as any).mock.callCount(), 1);
+      await assert.rejects(() => mapJwtToUser({ ...payload, sub: 'auth0|u', emailVerified: false }, makeDeps()), SignupNotAllowedError);
+    } finally {
+      if (savedAdmins === undefined) delete process.env.ADMIN_EMAILS; else process.env.ADMIN_EMAILS = savedAdmins;
+    }
+  });
+
+  it('creates an account inside the list', async () => {
+    policy = { mode: 'domains', domains: ['test.com'] };
+    const deps = makeDeps();
+    await mapJwtToUser(payload, deps);
+    assert.equal((deps.createUser as any).mock.callCount(), 1);
+  });
+
+  it('still signs in existing accounts outside the list, by subject and by verified email', async () => {
+    policy = { mode: 'domains', domains: ['corp.test'] };
+    const bySub = makeDeps({ getUserByAuth0Sub: mock.fn(async () => fakeUser) });
+    assert.equal(await mapJwtToUser(payload, bySub), fakeUser);
+    const byEmail = makeDeps({ getUserByEmail: mock.fn(async () => fakeEmailUser) });
+    assert.equal(await mapJwtToUser(payload, byEmail), fakeEmailUser);
   });
 });

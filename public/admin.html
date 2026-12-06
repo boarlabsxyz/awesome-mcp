@@ -303,6 +303,57 @@
       border-radius: 12px;
       border: 2px dashed rgba(255,255,255,0.15);
     }
+    .settings-card {
+      background: #0a0a0a;
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px;
+      padding: 1.25rem 1.5rem;
+      margin-bottom: 1.5rem;
+      max-width: 44rem;
+    }
+    .settings-card h2 { font-size: 1rem; margin: 0 0 0.25rem; }
+    .settings-card fieldset { border: 0; padding: 0; margin: 1rem 0; }
+    .settings-card legend { font-size: 0.85rem; color: #888; margin-bottom: 0.5rem; }
+    .settings-card .choice { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0.5rem 0; font-size: 0.9rem; cursor: pointer; }
+    .settings-card .choice input { margin-top: 0.2rem; }
+    .settings-card .choice small { display: block; color: #888; font-size: 0.8rem; }
+    .settings-card label.field { display: block; font-size: 0.85rem; color: #888; margin: 0.75rem 0 0.35rem; }
+    .settings-card textarea {
+      width: 100%;
+      min-height: 5.5rem;
+      padding: 0.6rem 0.7rem;
+      background: #000;
+      color: #ededed;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 6px;
+      font: inherit;
+      font-size: 0.85rem;
+      box-sizing: border-box;
+    }
+    .settings-card textarea:disabled { opacity: 0.5; }
+    .settings-actions { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-top: 1rem; }
+    .btn-primary {
+      padding: 0.5rem 1.1rem;
+      background: #ededed;
+      color: #000;
+      border: 0;
+      border-radius: 6px;
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .btn-primary:disabled { opacity: 0.5; cursor: default; }
+    .settings-meta { font-size: 0.8rem; color: #888; }
+    .mcp-list { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.25rem 1rem; }
+    .mcp-list label { display: flex; gap: 0.6rem; align-items: flex-start; font-size: 0.9rem; padding: 0.35rem 0; cursor: pointer; }
+    .mcp-list input { margin-top: 0.2rem; }
+    .mcp-list small { display: block; color: #888; font-size: 0.75rem; }
+    .mcp-list input:disabled + span { opacity: 0.55; }
+    .settings-status { font-size: 0.85rem; }
+    .settings-status.ok { color: #3ecf8e; }
+    .settings-status.bad { color: #dc3545; }
     .notice {
       padding: 1rem 1.25rem;
       margin-bottom: 1.5rem;
@@ -397,6 +448,7 @@
       <div class="tabs" role="tablist" aria-label="Admin sections">
         <button class="tab" role="tab" id="tab-users" aria-controls="panel-users" aria-selected="true" type="button">Users</button>
         <button class="tab" role="tab" id="tab-usage" aria-controls="panel-usage" aria-selected="false" type="button">Usage</button>
+        <button class="tab" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" type="button">Settings</button>
       </div>
 
       <section id="panel-users" role="tabpanel" aria-labelledby="tab-users">
@@ -418,6 +470,39 @@
           <tbody id="usersBody"></tbody>
         </table>
       </div>
+      </section>
+
+      <section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="hidden">
+        <div id="settings-error" class="error hidden" role="alert" aria-live="polite"></div>
+        <form id="signup-form" class="settings-card" novalidate>
+          <h2>Sign-up</h2>
+          <p class="section-note">Who may create a new account. Accounts that already exist are never affected.</p>
+          <fieldset>
+            <legend>New accounts</legend>
+            <label class="choice"><input type="radio" name="signup-mode" value="open">
+              <span>Open<small>Anyone with an email address their provider has verified.</small></span></label>
+            <label class="choice"><input type="radio" name="signup-mode" value="domains">
+              <span>Restricted to email domains<small>Only addresses in the domains below. Addresses in ADMIN_EMAILS can always sign in with a verified Google or Auth0 account.</small></span></label>
+          </fieldset>
+          <label class="field" for="signup-domains">Allowed domains, one per line or comma-separated</label>
+          <textarea id="signup-domains" spellcheck="false" autocomplete="off" placeholder="example.com"></textarea>
+          <div class="settings-actions">
+            <button type="submit" class="btn-primary" id="signup-save">Save</button>
+            <span id="signup-status" class="settings-status" role="status" aria-live="polite"></span>
+          </div>
+          <p id="signup-meta" class="settings-meta"></p>
+        </form>
+
+        <form id="mcps-form" class="settings-card" novalidate>
+          <h2>MCP servers</h2>
+          <p class="section-note">Unticked servers disappear from the dashboard and refuse every call, including from people already connected. Their connections are kept and work again when you tick the server back on.</p>
+          <ul id="mcp-list" class="mcp-list" aria-label="MCP servers available on this server"></ul>
+          <div class="settings-actions">
+            <button type="submit" class="btn-primary" id="mcps-save" disabled>Save</button>
+            <span id="mcps-status" class="settings-status" role="status" aria-live="polite"></span>
+          </div>
+          <p id="mcps-meta" class="settings-meta"></p>
+        </form>
       </section>
 
       <section id="panel-usage" role="tabpanel" aria-labelledby="tab-usage" class="hidden">
@@ -572,6 +657,7 @@
     }
 
     const DATE_FMT = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    const DATE_TIME_FMT = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
     async function init() {
       try {
@@ -625,9 +711,11 @@
     init();
 
     // ── Tabs ────────────────────────────────────────────────────────────
-    const tabs = { users: document.getElementById('tab-users'), usage: document.getElementById('tab-usage') };
-    const panels = { users: document.getElementById('panel-users'), usage: document.getElementById('panel-usage') };
+    const TAB_ORDER = ['users', 'usage', 'settings'];
+    const tabs = Object.fromEntries(TAB_ORDER.map((k) => [k, document.getElementById('tab-' + k)]));
+    const panels = Object.fromEntries(TAB_ORDER.map((k) => [k, document.getElementById('panel-' + k)]));
     let usageLoaded = false;
+    let settingsLoaded = false;
 
     function showTab(name) {
       for (const key of Object.keys(tabs)) {
@@ -636,19 +724,208 @@
         tabs[key].tabIndex = active ? 0 : -1;
         panels[key].classList.toggle('hidden', !active);
       }
-      if (history.replaceState) history.replaceState(null, '', name === 'usage' ? '#usage' : '#');
+      if (history.replaceState) history.replaceState(null, '', name === 'users' ? '#' : '#' + name);
       if (name === 'usage' && !usageLoaded) {
         usageLoaded = true;
         loadUsage();
       }
+      if (name === 'settings' && !settingsLoaded) {
+        settingsLoaded = true;
+        loadSettings();
+      }
     }
-    tabs.users.addEventListener('click', () => showTab('users'));
-    tabs.usage.addEventListener('click', () => showTab('usage'));
+    for (const key of TAB_ORDER) tabs[key].addEventListener('click', () => showTab(key));
     document.querySelector('.tabs').addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-      const next = tabs.users.getAttribute('aria-selected') === 'true' ? 'usage' : 'users';
+      const current = TAB_ORDER.findIndex((k) => tabs[k].getAttribute('aria-selected') === 'true');
+      const step = e.key === 'ArrowRight' ? 1 : -1;
+      const next = TAB_ORDER[(current + step + TAB_ORDER.length) % TAB_ORDER.length];
       showTab(next);
       tabs[next].focus();
+    });
+
+    // ── Settings ────────────────────────────────────────────────────────
+    const signupForm = document.getElementById('signup-form');
+    const signupDomains = document.getElementById('signup-domains');
+    const signupStatus = document.getElementById('signup-status');
+    const signupSave = document.getElementById('signup-save');
+    let propagationSeconds = 30;
+
+    function settingsError(msg) {
+      const el = document.getElementById('settings-error');
+      el.textContent = msg;
+      el.classList.toggle('hidden', !msg);
+    }
+
+    function describeSource(entry) {
+      if (entry.source === 'admin') {
+        const when = entry.updatedAt ? DATE_TIME_FMT.format(new Date(entry.updatedAt)) : '';
+        return `Last changed by ${entry.updatedBy || 'an admin'}${when ? ' on ' + when : ''}.`;
+      }
+      if (entry.source === 'config file') return 'Set by instance.config.json; nobody has changed it here yet.';
+      return 'Built-in default; nobody has changed it yet.';
+    }
+
+    function syncDomainsEnabled() {
+      const mode = signupForm.querySelector('input[name="signup-mode"]:checked');
+      signupDomains.disabled = !mode || mode.value !== 'domains';
+    }
+
+    function renderSignup(entry) {
+      for (const input of signupForm.querySelectorAll('input[name="signup-mode"]')) {
+        input.checked = input.value === entry.value.mode;
+      }
+      signupDomains.value = entry.value.domains.join('\n');
+      document.getElementById('signup-meta').textContent = describeSource(entry);
+      syncDomainsEnabled();
+    }
+
+    async function settingsFetch(url, init) {
+      const res = await fetch(url, { credentials: 'same-origin', ...init });
+      if (res.status === 401) { window.location.href = '/login'; return null; }
+      if (res.status === 403) { settingsError('Access denied. You are not an admin.'); return null; }
+      return res;
+    }
+
+    async function loadSettings() {
+      settingsError('');
+      try {
+        const res = await settingsFetch('/api/admin/settings');
+        if (!res) return;
+        if (!res.ok) throw new Error('Failed to load settings');
+        const data = await res.json();
+        propagationSeconds = data.propagationSeconds || propagationSeconds;
+        renderSignup(data.signup);
+        renderMcps(data.mcps, data.connectors || []);
+      } catch (err) {
+        // Let the next visit to the tab try again instead of a page reload.
+        settingsLoaded = false;
+        mcpsSave.disabled = true;
+        settingsError((err.message || 'Failed to load settings') + ' Open the Settings tab again to retry.');
+      }
+    }
+
+    // The domain field carries its own error, so a screen reader announces it
+    // when focus returns there, not only in the live status message.
+    function markDomainsInvalid(invalid) {
+      if (invalid) {
+        signupDomains.setAttribute('aria-invalid', 'true');
+        signupDomains.setAttribute('aria-describedby', 'signup-status');
+      } else {
+        signupDomains.removeAttribute('aria-invalid');
+        signupDomains.removeAttribute('aria-describedby');
+      }
+    }
+    signupDomains.addEventListener('input', () => markDomainsInvalid(false));
+
+    // ── MCP servers ─────────────────────────────────────────────────────
+    const mcpsForm = document.getElementById('mcps-form');
+    const mcpList = document.getElementById('mcp-list');
+    const mcpsStatus = document.getElementById('mcps-status');
+    const mcpsSave = document.getElementById('mcps-save');
+
+    // Saved "off" entries for connectors the server configuration has off: the
+    // tab cannot switch those, so a save carries them over unchanged.
+    let savedOffUnconfigured = [];
+
+    function renderMcps(entry, connectors) {
+      const off = new Set(entry.value.disabled);
+      savedOffUnconfigured = connectors.filter((c) => !c.configured && off.has(c.slug)).map((c) => c.slug);
+      mcpList.innerHTML = connectors.map((c) => {
+        const id = 'mcp-' + c.slug;
+        // Off in the server configuration: shown unticked, because it is off
+        // whatever this tab says, and not switchable here.
+        const note = c.configured ? '' : '<small>Off in the server configuration</small>';
+        const checked = c.configured && !off.has(c.slug);
+        return `<li><label for="${escapeHtml(id)}">` +
+          `<input type="checkbox" id="${escapeHtml(id)}" data-slug="${escapeHtml(c.slug)}"${checked ? ' checked' : ''}${c.configured ? '' : ' disabled'}>` +
+          `<span>${escapeHtml(c.name)}${note}</span></label></li>`;
+      }).join('');
+      document.getElementById('mcps-meta').textContent = describeSource(entry);
+      // Only now: the PUT sends the whole list, so a save before the list
+      // loaded would send none turned off and switch every server back on.
+      mcpsSave.disabled = false;
+    }
+
+    mcpsForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const disabled = [...mcpList.querySelectorAll('input[type="checkbox"]:not(:disabled)')]
+        .filter((box) => !box.checked)
+        .map((box) => box.dataset.slug)
+        .concat(savedOffUnconfigured);
+      mcpsSave.disabled = true;
+      mcpsStatus.textContent = 'Saving…';
+      mcpsStatus.className = 'settings-status';
+      try {
+        const res = await settingsFetch('/api/admin/settings/mcps', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ disabled }),
+        });
+        if (!res) return;
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 400) {
+          const issues = data.issues || {};
+          const msgs = [...(issues.formErrors || []), ...Object.values(issues.fieldErrors || {}).flat()];
+          mcpsStatus.textContent = msgs.join(' ') || 'That setting is not valid.';
+          mcpsStatus.className = 'settings-status bad';
+          return;
+        }
+        if (!res.ok) throw new Error(data.error || 'Saving failed');
+        document.getElementById('mcps-meta').textContent = describeSource(data.mcps);
+        mcpsStatus.textContent = `Saved. Every service applies it within ${propagationSeconds} seconds.`;
+        mcpsStatus.className = 'settings-status ok';
+      } catch (err) {
+        mcpsStatus.textContent = err.message || 'Saving failed';
+        mcpsStatus.className = 'settings-status bad';
+      } finally {
+        mcpsSave.disabled = false;
+      }
+    });
+
+    signupForm.addEventListener('change', (e) => {
+      if (e.target.name === 'signup-mode') {
+        syncDomainsEnabled();
+        markDomainsInvalid(false);
+      }
+    });
+
+    signupForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const mode = signupForm.querySelector('input[name="signup-mode"]:checked');
+      if (!mode) { signupStatus.textContent = 'Choose open or restricted.'; signupStatus.className = 'settings-status bad'; return; }
+      const domains = signupDomains.value.split(/[\s,]+/).map((d) => d.trim()).filter(Boolean);
+      signupSave.disabled = true;
+      signupStatus.textContent = 'Saving…';
+      signupStatus.className = 'settings-status';
+      try {
+        const res = await settingsFetch('/api/admin/settings/signup', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: mode.value, domains: mode.value === 'domains' ? domains : [] }),
+        });
+        if (!res) return;
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 400) {
+          const issues = data.issues || {};
+          const msgs = [...(issues.formErrors || []), ...Object.values(issues.fieldErrors || {}).flat()];
+          signupStatus.textContent = msgs.join(' ') || 'That setting is not valid.';
+          signupStatus.className = 'settings-status bad';
+          markDomainsInvalid(!!(issues.fieldErrors && issues.fieldErrors.domains));
+          if (issues.fieldErrors && issues.fieldErrors.domains) signupDomains.focus();
+          return;
+        }
+        if (!res.ok) throw new Error(data.error || 'Saving failed');
+        renderSignup(data.signup);
+        markDomainsInvalid(false);
+        signupStatus.textContent = `Saved. Every service applies it within ${propagationSeconds} seconds.`;
+        signupStatus.className = 'settings-status ok';
+      } catch (err) {
+        signupStatus.textContent = err.message || 'Saving failed';
+        signupStatus.className = 'settings-status bad';
+      } finally {
+        signupSave.disabled = false;
+      }
     });
 
     // ── Formatting ──────────────────────────────────────────────────────
@@ -1041,6 +1318,7 @@
     }
 
     if (location.hash === '#usage') showTab('usage');
+    if (location.hash === '#settings') showTab('settings');
   </script>
 </body>
 </html>

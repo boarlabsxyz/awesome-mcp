@@ -1,5 +1,6 @@
 // Preloaded into every `node --test` worker (see the `test` scripts in
-// package.json). Each worker gets a private DATA_DIR, removed when it exits.
+// package.json). Each worker gets a private DATA_DIR, removed when it exits,
+// and an empty INSTANCE_CONFIG inside it.
 // A test file that needs a particular directory sets DATA_DIR itself; its code
 // runs after this preload, so it wins.
 //
@@ -8,7 +9,7 @@
 // other's JSON, a torn write leaves "Unexpected non-whitespace character after
 // JSON", and unrelated suites fail. Tests also wrote into the developer's own
 // data/ folder.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -19,6 +20,13 @@ import { join } from 'node:path';
 if (process.env.NODE_TEST_CONTEXT) {
   const dir = mkdtempSync(join(tmpdir(), 'amcp-test-data-'));
   process.env.DATA_DIR = dir;
+  // Likewise the instance config: a developer's ./instance.config.json, or an
+  // inherited INSTANCE_CONFIG, would change the "default" settings every test
+  // expects. An empty object, not a missing path: a named file that is
+  // missing is a boot error (src/instanceSettings.ts).
+  const config = join(dir, 'instance.config.json');
+  writeFileSync(config, '{}');
+  process.env.INSTANCE_CONFIG = config;
   const cleanup = () => {
     try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
   };
