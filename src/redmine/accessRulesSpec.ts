@@ -12,7 +12,7 @@ export const redmineRulesSpec: ConnectorRulesSpec = {
       kind: 'list',
       key: 'allowedProjects',
       label: 'Allowed projects',
-      help: 'While set, only these projects (and their issues, time entries, wiki pages and versions) can be reached. Use the project identifier, name or ID. Subprojects are not included unless listed.',
+      help: 'While set, only these projects (and their issues, time entries, wiki pages, versions, categories and memberships) can be reached. Use the project identifier, name or ID; an entry that matches no project refuses every call until it is fixed. Subprojects are not included unless listed, and creating a new project is refused while set.',
       placeholder: 'platform',
       tone: 'allow',
     },

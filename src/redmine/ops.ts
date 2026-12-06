@@ -10,6 +10,7 @@
 import { UserError } from 'fastmcp';
 
 import { RedirectRefusedError } from '../util/jsonApiRequest.js';
+import { AccessRuleDenied } from '../accessRules/core.js';
 import { z } from 'zod';
 
 import {
@@ -403,26 +404,33 @@ async function scanAllTimeEntries(
    */
   fetchPage: (query: RedmineQueryParams) => Promise<RedmineList<RedmineTimeEntry>> =
     (query) => client.listTimeEntries(query),
-): Promise<{ items: RedmineTimeEntry[]; total?: number; truncated: boolean }> {
+): Promise<{ items: RedmineTimeEntry[]; total?: number; truncated: boolean; hidden: number }> {
   const items: RedmineTimeEntry[] = [];
   let offset = 0;
   let total: number | undefined;
+  // Rows the access rules removed. They still came back from Redmine, so they
+  // count towards "was this page full" and "have we read everything" — judging
+  // by the visible rows alone would stop a scan early and under-report hours.
+  let hidden = 0;
   for (;;) {
     const page = await fetchPage(timeEntryListQuery({ ...args, offset, limit: REDMINE_MAX_LIMIT }));
+    const pageHidden = page.page.hiddenByRules ?? 0;
     items.push(...page.items);
+    hidden += pageHidden;
+    const returned = page.items.length + pageHidden;
     total = page.page.total_count ?? total;
     offset += REDMINE_MAX_LIMIT;
     // Stop on a short page as well as on the reported total: a plugin that
     // omits total_count would otherwise loop to the 5000 ceiling, spending 50
     // requests to re-read nothing.
-    if (page.items.length === 0 || page.items.length < REDMINE_MAX_LIMIT) break;
-    if (typeof total === 'number' && items.length >= total) break;
-    if (items.length >= TIME_ENTRY_SCAN_MAX) {
+    if (returned === 0 || returned < REDMINE_MAX_LIMIT) break;
+    if (typeof total === 'number' && items.length + hidden >= total) break;
+    if (items.length + hidden >= TIME_ENTRY_SCAN_MAX) {
       log.info(`Time-entry scan stopped at the ${TIME_ENTRY_SCAN_MAX}-entry ceiling`);
-      return { items, total, truncated: true };
+      return { items, total, truncated: true, hidden };
     }
   }
-  return { items, total, truncated: false };
+  return { items, total, truncated: false, hidden };
 }
 
 /**
@@ -454,6 +462,8 @@ async function scanTimeEntriesPerProject(
   attempted: number;
   /** Of those, how many Redmine REFUSED (401/403) rather than failed otherwise. */
   denied: number;
+  /** Entries the access rules removed (subprojects outside the allowlist). */
+  hidden: number;
 }> {
   const projects = await client.listProjects({ offset: 0, limit: REDMINE_MAX_LIMIT });
   // Deduplicated by entry id, which is not a belt-and-braces measure: Redmine
@@ -473,6 +483,7 @@ async function scanTimeEntriesPerProject(
   let deniedInARow = 0;
   let attempted = 0;
   let denied = 0;
+  let hidden = 0;
   const collected = () => byId.size + unidentified.length;
 
   for (const project of projects.items) {
@@ -504,8 +515,11 @@ async function scanTimeEntriesPerProject(
         else byId.set(String(entry.id), entry);
       }
       if (scoped.truncated) truncated = true;
+      hidden += scoped.hidden;
       scanned += 1;
     } catch (projectErr: any) {
+      // The connection's own rules are an answer, not a broken route to sweep past.
+      if (projectErr instanceof AccessRuleDenied) throw projectErr;
       // One project failing (archived, module disabled, no permission) must not
       // lose the projects that answered — but it does mean the total is a floor,
       // which is why the names are collected rather than swallowed.
@@ -534,12 +548,17 @@ async function scanTimeEntriesPerProject(
   return {
     items: [...byId.values(), ...unidentified],
     projectsScanned: scanned,
-    projectsTotal: projects.page.total_count,
+    // Projects the access rules removed were left out on purpose, not "not
+    // scanned": they do not make the total a floor.
+    projectsTotal: projects.page.total_count !== undefined
+      ? projects.page.total_count - (projects.page.hiddenByRules ?? 0)
+      : undefined,
     failed,
     truncated,
     listed: projects.items.length,
     attempted,
     denied,
+    hidden,
   };
 }
 
@@ -596,7 +615,10 @@ export async function scanTimeEntries(
     const scan = await scanAllTimeEntries(client, args, log);
     return {
       items: scan.items,
-      scan: { scanned: { total: scan.total, truncated: scan.truncated, ceiling: TIME_ENTRY_SCAN_MAX } },
+      scan: {
+        scanned: { total: scan.total, truncated: scan.truncated, ceiling: TIME_ENTRY_SCAN_MAX },
+        ...(scan.hidden ? { hiddenByRules: scan.hidden } : {}),
+      },
     };
   } catch (err: any) {
     if (!isGlobalRouteWorthRetrying(err)) throw err;
@@ -621,6 +643,7 @@ export async function scanTimeEntries(
           scan: {
             scanned: { total: scoped.total, truncated: scoped.truncated, ceiling: TIME_ENTRY_SCAN_MAX },
             projectRoute: { projectId, reason: err?.message ?? 'the workspace-wide route failed' },
+            ...(scoped.hidden ? { hiddenByRules: scoped.hidden } : {}),
           },
         };
       } catch (projectErr: any) {
@@ -653,6 +676,7 @@ export async function scanTimeEntries(
           failed: perProject.failed,
           reason: err?.message ?? 'the workspace-wide time-entry list failed',
         },
+        ...(perProject.hidden ? { hiddenByRules: perProject.hidden } : {}),
       },
     };
   }
@@ -712,6 +736,9 @@ export async function opListTimeEntries(client: RedmineClient, args: z.infer<typ
  * rate limit are answers the other route would repeat verbatim.
  */
 function isGlobalRouteWorthRetrying(err: any): boolean {
+  // A refusal by the connection's own access rules carries status 403 too, but
+  // it is a final answer: another route would be refused the same way.
+  if (err instanceof AccessRuleDenied) return false;
   if (err instanceof RedirectRefusedError) return true;
   const status = typeof err?.status === 'number' ? err.status : undefined;
   if (status === undefined) return false;

@@ -12,7 +12,7 @@ export const outlineRulesSpec: ConnectorRulesSpec = {
       kind: 'list',
       key: 'allowedCollections',
       label: 'Allowed collections',
-      help: 'While set, only documents in these collections can be searched, read or changed. Use the collection name or ID.',
+      help: 'While set, only documents in these collections can be searched, read or changed. Use the collection name, URL id or ID; an entry that matches no collection refuses every call until it is fixed. Drafts outside a collection, workspace-wide templates, new collections and whole-workspace exports are refused while set.',
       placeholder: 'Engineering',
       tone: 'allow',
     },

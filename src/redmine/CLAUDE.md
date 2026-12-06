@@ -42,6 +42,17 @@ REST-plane handlers for this service: see src/website/CLAUDE.md.
 ### Deletes
 - **Permanent, no recycle bin** — `deleteProject` cascades to subprojects' issues, wiki, versions and time entries; `archiveProject` is the reversible option. Every `delete*` tool (and `removeIssueWatcher`) carries `destructiveHint: true`.
 
+### Access rules
+Fields in `accessRulesSpec.ts` (`allowedProjects`, `readOnly`), stored under `providerTokens.accessRules`, enforced in `accessRules.ts`.
+- **Enforced in the client, not per tool** — `ruleRedmineClient` wraps `RedmineClient` in a Proxy; tools get it from `withRuledRedmineClient(tool, …)`, every REST route (reads, the hand-written writes and `REDMINE_WRITE_ROUTES`) from `redmineRestClient(req, res, tool?)`. A client method the wrapper does not list fails closed while rules are set; `src/__tests__/redmine/accessRules.test.ts` fails on an unclassified client method, tool (`REDMINE_TOOL_ACCESS`), REST catalog entry or write route. Never call `withRedmineClient` from a tool (a test greps for it).
+- **Fails closed** — unreadable rules (403 `rules-unavailable`), an entry that matches no project (refused, naming it — archived projects are not listed, so an entry for one refuses until it is removed), a record that cannot be read to check, or an unknown client method all refuse. `AccessRuleDenied` carries status 403, so `isGlobalRouteWorthRetrying` and the per-project sweep treat it as final, never as a broken route.
+- **Matching** — an entry matches a project's identifier, name or numeric id, case-insensitively, resolved through `/projects.json` (paged), cached 5 min per connection and re-read once on a miss. A `projectId` argument must be an allowed project's id or identifier. Subprojects are NOT included unless listed.
+- **Items are checked by their own project**: issues, time entries, versions (owner, not sharing), categories and memberships (read by id before a delete), relations (both issues). Moving an issue or time entry checks the target too; `updateProject` checks a new parent. `createProject` is refused under an allowlist. `getUser`/`getCurrentUser` drop memberships in other projects.
+- **Lists are filtered by each row's project** (a project query folds in subprojects), narrowed to the project when exactly one is allowed, and carry `page.hiddenByRules`: `renderPageLine` prints it, counts hidden rows in the next offset, and an all-hidden page never reads "No X found". The time-entry scan counts hidden rows when deciding a page was short (else it would stop early) and reports them in `scan.hiddenByRules`.
+- **Search** results carry no project, so they cannot be post-filtered: every search is pinned to allowed projects (`project_id`, `scope` dropped, which makes Redmine search exactly that project). With no `projectId` it fans out over up to `SEARCH_FANOUT_MAX` (10) allowed projects within the first 100 results, otherwise it asks for a `projectId`.
+- **Cannot cover**: an issue's `children`/`relations` from `include` may name issues in other projects (ids and subjects); lookups (trackers, statuses, priorities, activities, custom fields) and `listUsers` are instance-wide.
+- **Verification**: UNVERIFIED against a live Redmine (fake client, stubbed fetch and REST tests only). Check first that search with `project_id` and no `scope` excludes subprojects, and that `GET /memberships/{id}.json` and `/issue_categories/{id}.json` carry `project`.
+
 ### REST plane
 - **Every write has a REST sibling except `deleteProject`, with explicit sign-off** — the permanent dashboard API key can delete issues, wiki pages, time entries, versions, categories, memberships and relations, and add members. `deleteProject` stays MCP-only because one call cascades into subprojects; `POST /projects/{id}/archive` is the reversible way over REST, and a test pins the absence.
 - **`restRoutes.ts` is a table** driven by one handler in `webServer.ts`; bodies come from the same builders in `ops.ts` as the tools. The original four writes (`createIssue`, `updateIssue`, `createTimeEntry`, `updateWikiPage`) are still hand-written there.
@@ -54,6 +65,7 @@ REST-plane handlers for this service: see src/website/CLAUDE.md.
 |------|----------|
 | `src/redmine/server.ts` | Tool definitions (46 tools) |
 | `src/redmine/apiHelpers.ts` | `RedmineClient` (API-key/Bearer), all formatters, OAuth refresh |
+| `src/redmine/accessRules.ts` | `ruleRedmineClient`, `withRuledRedmineClient`, `REDMINE_TOOL_ACCESS`, project resolution cache |
 | `src/redmine/ops.ts` | One exported `op*` per tool body (testable against a stub client) |
 | `src/redmine/schemas.ts` | Zod schemas; separate from `server.ts` to avoid an import cycle with `ops.ts` |
 | `src/redmine/restRoutes.ts` | `REDMINE_WRITE_ROUTES` — the REST write table, one descriptor per endpoint |
