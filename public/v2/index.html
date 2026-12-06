@@ -288,6 +288,8 @@ button { cursor:pointer; }
 button:disabled { cursor:wait; }
 :focus-visible { outline:3px solid var(--green)!important; outline-offset:4px; }
 input:focus-visible,textarea:focus-visible,select:focus-visible { outline:3px solid var(--green)!important; outline-offset:3px; }
+/* Green on the green .dark section would vanish: paper there, with the importance the two rules above carry. */
+.dark :focus-visible,.dark input:focus-visible,.dark textarea:focus-visible,.dark select:focus-visible { outline-color:var(--paper)!important; }
 [hidden],.hidden { display:none!important; }
 img,svg { max-width:100%; }
 .cl-wrap { width:min(1296px,calc(100% - 112px)); margin-inline:auto; }
@@ -809,6 +811,7 @@ img,svg { max-width:100%; }
 <dialog class="video-dialog" id="video-dialog" aria-label="One-minute demo">
 <button class="video-close" type="button" data-video-close aria-label="Close">×</button>
 <video id="product-video" controls muted playsinline preload="none" poster="/media/awesome-mcp-poster.jpg"><source src="/media/awesome-mcp.webm" type="video/webm"><source src="/media/awesome-mcp.mp4" type="video/mp4"></video>
+<p id="video-status" role="status" hidden>The video didn't load here. <a href="/media/awesome-mcp.mp4" download>Download it (MP4)</a> or try again later.</p>
 </dialog>
 </main>
 <footer class="cl-footer"><div class="cl-wrap"><div class="cl-footer-top"><a class="cl-brand" href="/" aria-label="Awesome MCP home" translate="no"><svg class="cl-mark" viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg><span>Awesome MCP</span></a><nav class="cl-footer-links" aria-label="Footer navigation"><a href="/">Home</a><a href="/integrations">Integrations</a><a href="/#ask">Ask a question</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://github.com/boarlabsxyz/awesome-mcp">GitHub</a></nav></div><div class="cl-footer-bottom"><span>Built by Boar Labs · Source available under the Elastic License 2.0</span></div></div></footer>
@@ -858,8 +861,13 @@ img,svg { max-width:100%; }
     });
   });
   const video = document.getElementById('product-video');
-  const unavailable = () => { document.getElementById('video-status').hidden = false; };
-  video.addEventListener('error', unavailable); video.querySelector('source').addEventListener('error', unavailable);
+  const videoStatus = document.getElementById('video-status');
+  const unavailable = () => { if (videoStatus) videoStatus.hidden = false; };
+  // The browser falls back to the next <source> when one fails, so only the
+  // last one failing means nothing will play.
+  const sources = video.querySelectorAll('source');
+  video.addEventListener('error', unavailable);
+  if (sources.length) sources[sources.length - 1].addEventListener('error', unavailable);
 
 })();
 </script>
