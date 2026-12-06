@@ -1437,9 +1437,11 @@ html { scroll-padding-top:7rem; }
           <ul>
             <li><strong>All organizations</strong> &mdash; no restriction: the connector reaches everything this <span translate="no">GitHub</span> account granted it. This is the default.</li>
             <li><strong>Only the ticked ones</strong> &mdash; every tool and REST call into any other owner is refused, and search results from them are left out. Your own account is always included.</li>
+            <li><strong>Repositories</strong> &mdash; list <code>owner/name</code> to limit the connector to those repositories, inside the organizations above: a repository must pass both. Repository searches, code and issue searches leave out everything else and say how many results they hid. Leave the list empty for every repository of the allowed organizations.</li>
+            <li><strong>Read-only</strong> &mdash; every write is refused: files, commits, branches, issues and comments, pull requests, reviews, merges, forks and new repositories. Reads still work.</li>
             <li>To use one <span translate="no">GitHub</span> account for several workspaces, add one connector per workspace and tick a different set on each.</li>
             <li><strong>REST (curl) calls do not pick a connector.</strong> Your API key and a minted bearer identify your account, not this connector, so every REST request uses your <em>oldest</em> <span translate="no">GitHub</span> connector and its rules &mdash; even a bearer minted from this one.</li>
-            <li><strong>A guardrail, not a security boundary.</strong> The token itself can still reach every organization you granted; only this connector refuses. For a limit <span translate="no">GitHub</span> enforces, connect with a fine-grained token scoped to one organization instead.</li>
+            <li><strong>A guardrail, not a security boundary.</strong> The token itself can still reach every organization and repository you granted, and can still write; only this connector refuses. For a limit <span translate="no">GitHub</span> enforces, connect with a fine-grained token scoped to the repositories you want, with read-only permissions.</li>
           </ul>
         </div>
       </div>
@@ -1924,7 +1926,7 @@ html { scroll-padding-top:7rem; }
               ? `<button class="${repairClass}" type="button" data-action="reenter-token" title="Paste a fresh API key or token for this connection. Replaces the credential in place, so the MCP URL you already configured keeps working.">Re-enter token</button>`
               : ''}
             ${instance.provider === 'slack' ? `<button class="btn-rename" type="button" data-action="access-rules">Access Rules</button>` : ''}
-            ${instance.provider === 'github' ? `<button class="btn-rename" type="button" data-action="github-access-rules" title="Limit which organizations this connector may reach. A guardrail, not a security boundary \u2014 see the note in the dialog.">Access Rules</button>` : ''}
+            ${instance.provider === 'github' ? `<button class="btn-rename" type="button" data-action="github-access-rules" title="Limit which organizations and repositories this connector may reach, or make it read-only. A guardrail, not a security boundary \u2014 see the note in the dialog.">Access Rules</button>` : ''}
             ${instance.provider === 'browserbase' ? `<button class="btn-rename" type="button" data-action="browserbase-settings" title="Choose the automation model (with your own model API key), keep-alive, proxies and verified browsers.">Settings</button>` : ''}
             ${instance.provider === 'supabase' ? `<button class="btn-rename" type="button" data-action="supabase-settings" title="Limit this connection to one project, make it read-only, or choose its feature groups.">Settings</button>` : ''}
             ${instance.provider === 'browserbase' ? `<button class="btn-rename" type="button" data-action="domain-rules" title="Limit which sites this browser may navigate to. A guardrail, not a security boundary \u2014 see the note in the dialog.">Domain Rules</button>` : ''}
@@ -3482,8 +3484,10 @@ html { scroll-padding-top:7rem; }
     // Bumped on every open and close: a load or save answers only the opening
     // that started it, as for Browserbase.
     let githubRulesOpening = 0;
-    let githubRules = { restricted: false, allowed: [], self: '', owners: [], truncated: false, notes: [], approvalUrl: null };
+    let githubRules = { restricted: false, allowed: [], self: '', owners: [], truncated: false, notes: [], approvalUrl: null, repos: [], readOnly: false };
     const GITHUB_LOGIN_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
+    // GitHub's repository-name rule; "." and ".." are not names.
+    const GITHUB_REPO_NAME_RE = /^[a-z\d._-]{1,100}$/i;
 
     async function openGithubRules(instanceId) {
       const opening = ++githubRulesOpening;
@@ -3511,6 +3515,10 @@ html { scroll-padding-top:7rem; }
           truncated: !!data.truncated,
           notes: data.notes || [],
           approvalUrl: data.approvalUrl || null,
+          // Held separately from currentRules (owners only), which a tab
+          // loaded before repository rules existed also reads.
+          repos: ((data.repoRules && data.repoRules.allowedRepos) || []).map(r => String(r).toLowerCase()),
+          readOnly: !!(data.repoRules && data.repoRules.readOnly),
         };
         renderGithubRulesForm();
         saveBtn.disabled = false;
@@ -3580,7 +3588,77 @@ html { scroll-padding-top:7rem; }
           ${r.restricted ? '' : '<p style="color: #9ca3af; font-size: 11px; margin: 4px 0 0;">To add one by name, choose “Only the ticked ones” first. Only the ticked organizations stay reachable, and any missing from this list are not carried over.</p>'}
           <p id="githubOwnerError" role="alert" style="color: #f87171; font-size: 11px; margin: 4px 0 0; display: none;"></p>
           <p id="githubOwnerStatus" role="status" style="color: #6ee7b7; font-size: 11px; margin: 4px 0 0; display: none;"></p>
+        </div>
+        <div class="rules-section">
+          <div class="rules-section-label" style="color: #a78bfa;">Allowed Repositories</div>
+          <div id="githubRepoChips">${r.repos.length
+            ? r.repos.map((repo, i) => `
+              <span class="chip">
+                <span translate="no">${escapeHtml(repo)}</span>
+                <button type="button" class="chip-remove" onclick="removeGithubRepo(${i})" aria-label="Remove ${escapeAttr(repo)}">
+                  <span aria-hidden="true">&times;</span>
+                </button>
+              </span>`).join('')
+            : '<span style="opacity: 0.7; font-size: 0.9em;">Empty &mdash; every repository of the allowed organizations.</span>'}</div>
+          <div style="display: flex; gap: 6px; margin-top: 8px;">
+            <input type="text" id="githubRepoInput" placeholder="owner/name, e.g. acme-inc/website" autocomplete="off" spellcheck="false" class="rules-input" aria-label="Allow a repository, as owner/name"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();addGithubRepo();}" />
+            <button type="button" onclick="addGithubRepo()" class="rules-add-btn">Add</button>
+          </div>
+          <p id="githubRepoError" role="alert" style="color: #f87171; font-size: 11px; margin: 4px 0 0; display: none;"></p>
+        </div>
+        <div class="rules-section">
+          <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;">
+            <input type="checkbox" id="githubReadOnly" ${r.readOnly ? 'checked' : ''} onchange="githubRules.readOnly = this.checked" style="width: 16px; height: 16px; accent-color: #4f8df7;" />
+            <span><strong>Read-only</strong> <span style="color: #666; font-size: 11px;">(refuse every write: files, branches, issues, comments, pull requests, merges, forks, new repositories)</span></span>
+          </label>
         </div>`;
+    }
+
+    /** Normalise `owner/name` (or a github.com URL, or a trailing .git) to lower case, or return null. */
+    function normalizeGithubRepo(raw) {
+      let text = String(raw || '').trim();
+      const url = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/?#]+)\/([^/?#]+)\/?(?:[?#].*)?$/i.exec(text);
+      if (url) text = `${url[1]}/${url[2]}`;
+      const parts = text.split('/');
+      if (parts.length !== 2) return null;
+      const owner = parts[0].replace(/^@/, '');
+      const name = parts[1].replace(/\.git$/i, '');
+      if (!GITHUB_LOGIN_RE.test(owner) || !GITHUB_REPO_NAME_RE.test(name) || name === '.' || name === '..') return null;
+      return `${owner}/${name}`.toLowerCase();
+    }
+
+    function addGithubRepo() {
+      const input = document.getElementById('githubRepoInput');
+      const error = document.getElementById('githubRepoError');
+      const repo = normalizeGithubRepo(input.value);
+      if (!repo) {
+        error.textContent = 'Enter a repository as owner/name, e.g. acme-inc/website.';
+        error.style.display = '';
+        return;
+      }
+      // An owner the organization rules exclude could never be reached; the
+      // server refuses it on Save too, this just says so sooner.
+      const owner = repo.split('/')[0];
+      if (githubRules.restricted && owner !== githubRules.self.toLowerCase()) {
+        syncGithubRulesFromDom();
+        if (!githubRules.allowed.includes(owner)) {
+          error.textContent = `${owner} is not ticked above, so ${repo} could never be reached. Tick or add ${owner} first.`;
+          error.style.display = '';
+          return;
+        }
+      }
+      error.style.display = 'none';
+      syncGithubRulesFromDom();
+      if (!githubRules.repos.includes(repo)) githubRules.repos.push(repo);
+      renderGithubRulesForm();
+      document.getElementById('githubRepoInput').focus();
+    }
+
+    function removeGithubRepo(index) {
+      syncGithubRulesFromDom();
+      githubRules.repos.splice(index, 1);
+      renderGithubRulesForm();
     }
 
     /** Fold the ticked boxes into state before anything re-renders. */
@@ -3668,9 +3746,16 @@ html { scroll-padding-top:7rem; }
       btn.disabled = true;
       btn.textContent = 'Saving…';
       try {
-        const body = githubRules.restricted
-          ? { accessRules: { allowedOwners: [githubRules.self.toLowerCase(), ...githubRules.allowed] } }
-          : { accessRules: null };
+        // Every key is sent, so the stored rules become exactly what the
+        // dialog shows (the route keeps any key a body leaves out). All three
+        // empty is "no rules", which the route stores by deleting the key.
+        const body = {
+          accessRules: {
+            allowedOwners: githubRules.restricted ? [githubRules.self.toLowerCase(), ...githubRules.allowed] : null,
+            allowedRepos: githubRules.repos,
+            readOnly: !!githubRules.readOnly,
+          },
+        };
         const response = await fetch(`/api/instances/${githubRulesInstanceId}/github-access-rules`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

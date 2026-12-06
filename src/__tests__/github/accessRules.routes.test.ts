@@ -136,6 +136,67 @@ describe('GitHub Access Rules dashboard routes', () => {
     assert.equal(tokens.access_token, 'ghp_mine');
   });
 
+  it('saves a repository list and read-only next to the owners, and reads them back', async () => {
+    const res = await post(instanceId, { allowedOwners: ['acme'], allowedRepos: ['Acme/App', 'me/notes'], readOnly: true });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const tokens = await stored(instanceId);
+    assert.equal(tokens.access_token, 'ghp_mine');
+    assert.deepEqual(tokens.accessRules, { allowedOwners: ['me', 'acme'], allowedRepos: ['acme/app', 'me/notes'], readOnly: true });
+    const body = (await get(instanceId)).body;
+    assert.deepEqual(body.currentRules, { allowedOwners: ['me', 'acme'] });
+    assert.deepEqual(body.repoRules, { allowedRepos: ['acme/app', 'me/notes'], readOnly: true });
+  });
+
+  it('saving owners alone (an older dashboard tab) keeps the repositories and read-only', async () => {
+    await post(instanceId, { allowedOwners: ['acme'], allowedRepos: ['acme/app'], readOnly: true });
+    assert.equal((await post(instanceId, { allowedOwners: ['acme', 'speed-and-function'] })).status, 200);
+    assert.deepEqual((await stored(instanceId)).accessRules,
+      { allowedOwners: ['me', 'acme', 'speed-and-function'], allowedRepos: ['acme/app'], readOnly: true });
+  });
+
+  it('null lifts the owner rule only; currentRules then reads null for an older tab', async () => {
+    await post(instanceId, { allowedOwners: ['acme'], allowedRepos: ['acme/app'], readOnly: true });
+    assert.equal((await post(instanceId, null)).status, 200);
+    assert.deepEqual((await stored(instanceId)).accessRules, { allowedRepos: ['acme/app'], readOnly: true });
+    const body = (await get(instanceId)).body;
+    assert.equal(body.currentRules, null);
+    assert.deepEqual(body.repoRules, { allowedRepos: ['acme/app'], readOnly: true });
+  });
+
+  it('read-only or a repository list alone makes no GitHub call to save', async () => {
+    const working = globalThis.fetch;
+    let called = false;
+    globalThis.fetch = (async () => { called = true; return json(500, {}); }) as typeof fetch;
+    try {
+      const res = await post(instanceId, { allowedOwners: null, allowedRepos: ['other/x'], readOnly: false });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+    } finally {
+      globalThis.fetch = working;
+    }
+    assert.equal(called, false);
+    assert.deepEqual((await stored(instanceId)).accessRules, { allowedRepos: ['other/x'] });
+  });
+
+  it('refuses a repository whose owner the owner rule excludes, and a malformed one, with nothing written', async () => {
+    await post(instanceId, { allowedOwners: null, allowedRepos: null, readOnly: true });
+    const before = await stored(instanceId);
+    const outside = await post(instanceId, { allowedOwners: ['acme'], allowedRepos: ['acme/app', 'other/x'] });
+    assert.equal(outside.status, 400);
+    assert.match(outside.body.error, /other\/x belongs to an owner the organization rules do not allow/);
+    assert.equal((await post(instanceId, { allowedRepos: ['acme'] })).status, 400);
+    assert.equal((await post(instanceId, { readOnly: 'yes' })).status, 400);
+    assert.deepEqual(await stored(instanceId), before);
+  });
+
+  it('clearing every rule deletes the key rather than storing {}', async () => {
+    await post(instanceId, { allowedOwners: ['acme'], allowedRepos: ['acme/app'], readOnly: true });
+    assert.equal((await post(instanceId, { allowedOwners: null, allowedRepos: [], readOnly: false })).status, 200);
+    const tokens = await stored(instanceId);
+    assert.equal('accessRules' in tokens, false);
+    assert.equal(tokens.access_token, 'ghp_mine');
+    assert.deepEqual((await get(instanceId)).body.repoRules, { allowedRepos: [], readOnly: false });
+  });
+
   it('answers 404 for a connector that is not yours, on both routes', async () => {
     assert.equal((await get(strangersId)).status, 404);
     assert.equal((await post(strangersId, { allowedOwners: ['me'] })).status, 404);

@@ -166,6 +166,71 @@ describe('REST data plane: GitHub handler bodies', () => {
     });
   });
 
+  describe('repository list and read-only', () => {
+    // Same client as the MCP tools, so the REST plane gets the same answers:
+    // 403 with the rule's reason, and nothing sent upstream.
+    before(async () => {
+      await updateMcpInstanceProviderTokens(githubInstanceId, {
+        access_token: 'ghp_rest_test_token', accessRules: { allowedRepos: ['octo/app'], readOnly: true },
+      } as any);
+    });
+    after(async () => {
+      await updateMcpInstanceProviderTokens(githubInstanceId, { access_token: 'ghp_rest_test_token' } as any);
+    });
+
+    const WRITES: Array<[string, object]> = [
+      ['/api/v1/github/repos', { name: 'n' }],
+      [`${G}/forks`, {}],
+      [`${G}/branches`, { branch: 'b' }],
+      [`${G}/issues/1`, { title: 't' }],
+      [`${G}/pulls`, { title: 't', head: 'h', base: 'b' }],
+      [`${G}/pulls/1/reviews`, { event: 'APPROVE' }],
+      [`${G}/pulls/1/update-branch`, {}],
+      [`${G}/issues`, { title: 't' }],
+      [`${G}/issues/1/comments`, { body: 'b' }],
+      [`${G}/push`, { branch: 'main', message: 'm', files: [{ path: 'a', content: 'x' }] }],
+      [`${G}/contents/a.md`, { content: 'x', message: 'm', branch: 'main' }],
+      [`${G}/pulls/1/merge`, {}],
+    ];
+    it('covers every write route', async () => {
+      const { GITHUB_WRITE_ROUTES } = await import('../github/restRoutes.js');
+      assert.equal(WRITES.length, GITHUB_WRITE_ROUTES.length);
+    });
+    for (const [path, body] of WRITES) {
+      it(`read-only refuses POST ${path.replace('/api/v1/github', '')} with 403, before any call`, async () => {
+        const res = await request(app).post(path).set(auth()).send(body);
+        assert.equal(res.status, 403, JSON.stringify(res.body));
+        assert.equal(res.body.reason, 'read-only');
+        assert.match(res.body.error, /GitHub is read-only for this connection/);
+        assert.equal(calls.length, 0);
+      });
+    }
+
+    it('answers 403 for an unlisted repository of the same owner, without calling GitHub', async () => {
+      const res = await request(app).get('/api/v1/github/repos/octo/secret/issues').set(auth());
+      assert.equal(res.status, 403);
+      assert.equal(res.body.reason, 'not-allowed');
+      assert.match(res.body.error, /do not allow the repository "octo\/secret"/);
+      assert.equal(calls.length, 0);
+    });
+
+    it('still serves the listed repository', async () => {
+      when('GET', `${UP}/issues/1`, { json: { number: 1 } });
+      assert.equal((await request(app).get(`${G}/issues/1`).set(auth())).status, 200);
+    });
+
+    it('filters search hits by repository and says how many it hid', async () => {
+      when('GET', '/search/code', { json: { total_count: 2, incomplete_results: false, items: [
+        { path: 'a', repository: { full_name: 'octo/app' } },
+        { path: 'b', repository: { full_name: 'octo/secret' } },
+      ] } });
+      const res = await request(app).get('/api/v1/github/search/code?q=x').set(auth());
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.body.items.map((i: any) => i.path), ['a']);
+      assert.equal(res.body.hiddenByAccessRules, 1);
+    });
+  });
+
   describe('reads', () => {
     it('lists issues as {items, page}, mapping query params onto GitHub\'s and reading Link for the next page', async () => {
       when('GET', `${UP}/issues`, {

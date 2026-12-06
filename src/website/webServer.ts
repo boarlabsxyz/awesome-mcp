@@ -3758,11 +3758,17 @@ function registerSharedRoutes(app: express.Express): void {
         res.status(502).json({ error: `Could not list this account's organizations: ${describeGitHubError(err)}` });
         return;
       }
-      // currentRules null means "no restriction" and is reported as such, not
-      // as an empty list — an empty list would read as "reaches nothing".
+      // currentRules null means "no owner restriction" and is reported as
+      // such, not as an empty list — an empty list would read as "reaches
+      // nothing". It stays owner-only (null when only the repository list or
+      // read-only is set): a dashboard tab loaded before those rules existed
+      // reads a non-null currentRules as "Only the ticked ones".
+      const { githubPolicyFromRules } = await import('../github/accessRules.js');
+      const policy = githubPolicyFromRules(rules);
       res.json({
         ...discovery,
-        currentRules: rules ? { allowedOwners: rules.allowedOwners || [] } : null,
+        currentRules: policy.owners ? { allowedOwners: [...policy.owners] } : null,
+        repoRules: { allowedRepos: policy.repos ? [...policy.repos] : [], readOnly: policy.readOnly },
         // Null without an OAuth App configured. A connection made by pasting a
         // token is not governed by the app, which the dialog wording allows for.
         approvalUrl: oauthAppApprovalUrl(),
@@ -3781,9 +3787,10 @@ function registerSharedRoutes(app: express.Express): void {
    */
   async function githubRulesWithConnectedAccount(
     owned: { user: any; connection: any },
-    rules: { allowedOwners: string[] },
+    rules: import('../github/accessRules.js').GitHubAccessRules,
     res: express.Response,
-  ): Promise<{ allowedOwners: string[] } | undefined> {
+  ): Promise<import('../github/accessRules.js').GitHubAccessRules | undefined> {
+    if (!rules.allowedOwners) return rules; // no owner rule: nothing to add, no GitHub call
     const { createGitHubSession } = await import('../userSession.js');
     const { maybeRefreshGitHubToken, getGitHubClient, describeGitHubError } = await import('../github/apiHelpers.js');
     const { includeConnectedAccount } = await import('../github/accessRules.js');
@@ -3799,14 +3806,26 @@ function registerSharedRoutes(app: express.Express): void {
 
   app.post('/api/instances/:instanceId/github-access-rules', requireAuth, express.json(), async (req: AuthenticatedRequest, res) => {
     try {
-      const { parseGitHubAccessRulesBody } = await import('../github/accessRules.js');
-      const parsed = parseGitHubAccessRulesBody((req.body as { accessRules?: unknown }).accessRules);
-      if (!parsed.ok) { res.status(400).json({ error: parsed.error }); return; }
+      const { parseGitHubAccessRulesBody, reposOutsideOwners } = await import('../github/accessRules.js');
+      const accessRules = (req.body as { accessRules?: unknown }).accessRules;
+      // Shape errors before the ownership lookup, as before; the merge over the
+      // stored rules (absent keys keep their value) needs the connection.
+      const shape = parseGitHubAccessRulesBody(accessRules);
+      if (!shape.ok) { res.status(400).json({ error: shape.error }); return; }
 
       const owned = await ownedConnection(req, res, 'github', 'GitHub');
       if (!owned) return;
+      const parsed = parseGitHubAccessRulesBody(accessRules, (owned.connection.providerTokens as any)?.accessRules);
+      if (!parsed.ok) { res.status(400).json({ error: parsed.error }); return; }
       const rules = parsed.rules && await githubRulesWithConnectedAccount(owned, parsed.rules, res);
       if (rules === undefined) return;
+      const unreachable = rules ? reposOutsideOwners(rules) : [];
+      if (unreachable.length) {
+        res.status(400).json({
+          error: `${unreachable.join(', ')} ${unreachable.length === 1 ? 'belongs' : 'belong'} to an owner the organization rules do not allow, so ${unreachable.length === 1 ? 'it' : 'they'} could never be reached. Allow the owner too, or remove the repository.`,
+        });
+        return;
+      }
       const { updateMcpInstanceProviderTokens } = await import('../mcpConnectionStore.js');
       // Spread, because the store replaces provider_tokens whole. Removing the
       // restriction deletes the key rather than storing an empty object: the
@@ -3818,7 +3837,8 @@ function registerSharedRoutes(app: express.Express): void {
       await updateMcpInstanceProviderTokens(instanceId, rules ? { ...rest, accessRules: rules } : rest);
 
       const change = rules
-        ? 'limited GitHub ' + instanceId + ' to ' + rules.allowedOwners.length + ' owner(s)'
+        ? 'limited GitHub ' + instanceId + ' to ' + (rules.allowedOwners ? rules.allowedOwners.length : 'all') + ' owner(s), '
+          + (rules.allowedRepos ? rules.allowedRepos.length : 'all') + ' repo(s), readOnly=' + (rules.readOnly === true)
         : 'removed GitHub access rules for ' + instanceId;
       console.error(`User ${owned.user.id} ${change}`);
       res.json({ success: true, accessRules: rules });
@@ -11685,21 +11705,25 @@ function registerRestApiRoutes(app: express.Express): void {
    * refresh token rotates, so a client built from the stored token alone is a
    * healthy-looking connection that 401s.
    */
-  async function githubRestClient(req: ApiAuthenticatedRequest, res: Response): Promise<GitHubClient | null> {
+  async function githubRestClient(req: ApiAuthenticatedRequest, res: Response, write?: string): Promise<GitHubClient | null> {
     const session = req.userSession;
     if (!session?.githubAccessToken) {
       res.status(403).json({ error: 'GitHub connection required for REST. Connect via the dashboard.' });
       return null;
     }
-    const { maybeRefreshGitHubToken, getRuledGitHubClient } = await import('../github/apiHelpers.js');
-    await maybeRefreshGitHubToken(session, REST_PROVIDER_LOG);
+    const { getRuledGitHubClient } = await import('../github/apiHelpers.js');
     // With the connector's access rules: the API key reaches exactly what the
-    // MCP tools do, and a denied owner answers 403.
-    return getRuledGitHubClient(session, REST_PROVIDER_LOG);
+    // MCP tools do, and a denied owner or repository answers 403. `write`
+    // (the route's tool) is refused here on a read-only connection, before
+    // the token refresh and before any request. The refresh happens inside.
+    return getRuledGitHubClient(session, REST_PROVIDER_LOG, { write });
   }
 
   /** Map through githubRestError: 429 for a rate limit, 502 for a dead stored credential. */
   async function sendGitHubError(res: Response, err: unknown, fallback: string): Promise<void> {
+    // An access-rule refusal: 403 with the rule's message and its reason.
+    const { sendAccessDenied } = await import('../accessRules/core.js');
+    if (sendAccessDenied(res, err)) return;
     const { githubRestError } = await import('../github/apiHelpers.js');
     const mapped = githubRestError(err);
     if (mapped.retryAfter) res.set('Retry-After', mapped.retryAfter);
@@ -11735,7 +11759,7 @@ function registerRestApiRoutes(app: express.Express): void {
           res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
           return;
         }
-        const client = await githubRestClient(req, res);
+        const client = await githubRestClient(req, res, route.tool);
         if (!client) return;
         const result = await route.run(client, parsed.data);
         res.status(result.status).json(result.body);
