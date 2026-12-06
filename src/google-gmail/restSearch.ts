@@ -9,6 +9,8 @@
 
 import type { gmail_v1 } from 'googleapis';
 
+import { filterVisibleMessages, upstreamLabelIds, type GmailRuleView } from './accessRules.js';
+
 export const SEARCH_EMAILS_QUERY_PARAMS = ['q', 'query', 'maxResults', 'pageToken'] as const;
 
 const ACCEPTED = 'Accepted: q (Gmail search, e.g. from:someone), query (alias of q), maxResults (1-50, default 10), pageToken.';
@@ -61,14 +63,24 @@ export function parseSearchEmailsQuery(query: Record<string, unknown>): SearchEm
   };
 }
 
-/** List matching messages and read each one's headers. Response shape is unchanged. */
-export async function runSearchEmails(gmail: gmail_v1.Gmail, args: SearchEmailsArgs) {
+/**
+ * List matching messages and read each one's headers. With access rules
+ * (`view`), messages they hide are dropped after the fetch and the body gains
+ * `hiddenByRules`, the number dropped from this page (and `searchedLabelIds`
+ * when the search was run inside the single allowed label); without rules the
+ * response shape is unchanged.
+ */
+export async function runSearchEmails(gmail: gmail_v1.Gmail, args: SearchEmailsArgs, view: GmailRuleView | null = null) {
+  const labelIds = upstreamLabelIds(view);
   const listResult = await gmail.users.messages.list({
     userId: 'me', q: args.q, maxResults: args.maxResults, pageToken: args.pageToken,
+    ...(labelIds ? { labelIds } : {}),
   });
   const messages = [];
+  let hiddenByRules = 0;
   for (const msg of listResult.data.messages || []) {
     const detail = await gmail.users.messages.get({ userId: 'me', id: msg.id!, format: 'metadata', metadataHeaders: ['Subject', 'From', 'To', 'Date'] });
+    if (filterVisibleMessages(view, [detail.data]).hidden) { hiddenByRules++; continue; }
     const headers = detail.data.payload?.headers || [];
     messages.push({
       id: msg.id, threadId: msg.threadId,
@@ -80,12 +92,20 @@ export async function runSearchEmails(gmail: gmail_v1.Gmail, args: SearchEmailsA
       snippet: detail.data.snippet,
     });
   }
-  return { messages, nextPageToken: listResult.data.nextPageToken };
+  // searchedLabelIds: with one allowed label the search ran inside it, so mail
+  // outside it was neither searched nor counted in hiddenByRules.
+  return view
+    ? { messages, nextPageToken: listResult.data.nextPageToken, hiddenByRules, ...(labelIds ? { searchedLabelIds: labelIds } : {}) }
+    : { messages, nextPageToken: listResult.data.nextPageToken };
 }
 
 /** The whole route minus Express: refuse a bad query string, else search. */
-export async function handleSearchEmailsRequest(query: Record<string, unknown>, gmail: gmail_v1.Gmail) {
+export async function handleSearchEmailsRequest(
+  query: Record<string, unknown>,
+  gmail: gmail_v1.Gmail,
+  view: GmailRuleView | null = null,
+) {
   const parsed = parseSearchEmailsQuery(query);
   if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
-  return { status: 200, body: await runSearchEmails(gmail, parsed.args) };
+  return { status: 200, body: await runSearchEmails(gmail, parsed.args, view) };
 }

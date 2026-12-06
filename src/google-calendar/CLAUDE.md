@@ -32,8 +32,18 @@
 - **`groups` (group expansion) is not supported** — no `groupIds` parameter.
 - **REST: `GET /api/v1/calendars/freebusy?calendarIds=a,b`** runs `performQueryFreeBusy`, the tool's op: request order, and an unread or omitted calendar is `busy: null` with its reasons in `errors`, never `[]`. Window and id-count refusals are 400 before Google is called.
 
+### Access rules (`accessRules.ts`; UNVERIFIED against live Google Calendar)
+- **Every tool and REST route is classified in `CALENDAR_TOOL_CLASS` / `CALENDAR_REST_CLASS`**, and `src/__tests__/google-calendar/accessRules.test.ts` fails on a registered tool or a `requireCalendarApiKey` route missing from them.
+- **Reads go through `calendarReadGate`, writes through `guardCalendarWrite`**, on the MCP tools and the REST handlers alike. A write checks `readOnly` first (before any Google call), then free/busy only, then the calendar allowlist.
+- **`allowedCalendars` resolves against `calendarList.list` (hidden calendars included, cached 5 min per connection)**: `primary` and the primary calendar's real ID are one calendar either way round; a name matches a summary case-insensitively; an ID-shaped entry (has an `@`) is kept literally even when not in the list, so a colleague can be allowed for free/busy. A name matching nothing refuses the call naming it.
+- **Listings show only allowed calendars plus a hidden count; any event call or free/busy query naming another calendar is refused** (refused, not trimmed: the caller named it).
+- **`freeBusyOnly` returns only start, end, all-day, status and transparency (`freeBusyOnlyEvent`)** — no ID, title, description, location, people, links, conference, recurrence or colour — on `listEvents`, `getEvent` and both REST reads (`freeBusyOnly: true` in the JSON). A text `query` is refused (which events match a word says what they are about), and every write, RSVP included, is refused.
+- **Not covered:** calendar names and descriptions stay visible under free/busy only (they describe calendars, not events).
+
 ## Source Files
 
 | File | Contains |
 |------|----------|
 | `src/google-calendar/server.ts` | Tool definitions; exported write schemas and ops |
+| `src/google-calendar/accessRules.ts` | Access-rule enforcement: tool/route classification, calendar allowlist resolution, free/busy-only stripping, the read and write gates |
+| `src/google-calendar/accessRulesSpec.ts` | The rule fields the dashboard shows and saves |

@@ -22,6 +22,10 @@ import { mapJwtToUser } from '../auth/userMapping.js';
 import { decideGoogleSignIn } from '../auth/googleSignIn.js';
 import { looksLikeJwt } from '../auth/resourceServerMiddleware.js';
 import { buildMeetConferenceData, hasExistingConference } from '../google-calendar/conferenceFormatter.js';
+import {
+  assertSearchAllowed as assertCalendarSearchAllowed, calendarReadGate, filterVisibleCalendars, freeBusyOnlyEvent,
+  guardCalendarWrite, sendAccessDenied as sendCalendarRuleRefusal,
+} from '../google-calendar/accessRules.js';
 
 /** Normalize Auth0 domain to https:// URL. */
 function auth0Issuer(): string {
@@ -415,6 +419,10 @@ import { SUPABASE_REST_ROUTES } from '../supabase/restRoutes.js';
 import { HUBSPOT_WRITE_ROUTES, hubspotPassthroughStatus, writeArgs as hubspotWriteArgs } from '../hubspot/restRoutes.js';
 import { GMAIL_WRITE_ROUTES, gmailPassthroughStatus, writeArgs as gmailWriteArgs } from '../google-gmail/restRoutes.js';
 import { handleSearchEmailsRequest } from '../google-gmail/restSearch.js';
+import {
+  assertMessageVisible as assertGmailMessageVisible, filterVisibleLabels as filterGmailLabels, gmailCacheKey,
+  gmailRulesFor, gmailViewFor, guardGmailWrite, sendAccessDenied as sendGmailRuleRefusal,
+} from '../google-gmail/accessRules.js';
 import { DRIVE_WRITE_ROUTES, writeArgs as driveWriteArgs } from '../google-drive/restRoutes.js';
 import { SLIDES_WRITE_ROUTES, writeArgs as slidesWriteArgs } from '../google-slides/restRoutes.js';
 import { REDMINE_WRITE_ROUTES, writeArgs as redmineWriteArgs } from '../redmine/restRoutes.js';
@@ -5750,12 +5758,14 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       const showHidden = req.query.showHidden === 'true';
       const calendar = req.userSession!.googleCalendar;
+      // Access rules: only allowed calendars, plus how many were hidden.
+      const { scope } = await calendarReadGate(calendar, req.userSession, []);
 
       const response = await calendar.calendarList.list({
         showHidden,
       });
 
-      const calendars = response.data.items || [];
+      const { visible: calendars, hidden } = filterVisibleCalendars(scope, response.data.items || []);
       res.json({
         calendars: calendars.map((cal: any) => ({
           id: cal.id,
@@ -5764,8 +5774,10 @@ function registerRestApiRoutes(app: express.Express): void {
           primary: cal.primary || false,
           accessRole: cal.accessRole,
         })),
+        ...(scope ? { hiddenByRules: hidden } : {}),
       });
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error listing calendars:', err);
       if (err.code === 403) {
         res.status(403).json({ error: 'Permission denied' });
@@ -5818,8 +5830,11 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid query parameters', issues: parsed.error.flatten() });
         return;
       }
+      // Access rules: every calendar asked about must be allowed.
+      await calendarReadGate(req.userSession!.googleCalendar, req.userSession, parsed.data.calendarIds);
       res.json(await performQueryFreeBusy(req.userSession!.googleCalendar, parsed.data));
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       // A window or id-count refusal carries no upstream status; Google's own
       // 400 (a malformed time zone) does. Both are the caller's to fix.
       if ((err?.name === 'UserError' && typeof err?.code !== 'number') || err?.code === 400) {
@@ -5844,6 +5859,10 @@ function registerRestApiRoutes(app: express.Express): void {
       const maxResults = Math.min(parseInt(req.query.maxResults as string) || 50, 2500);
       const query = req.query.query as string | undefined;
       const singleEvents = req.query.singleEvents !== 'false';
+      // Access rules: the calendar must be allowed; free/busy only refuses a
+      // text search and strips every event to its time and busy/free.
+      const { rules } = await calendarReadGate(calendar, req.userSession, [calendarId]);
+      assertCalendarSearchAllowed(rules, query);
 
       const response = await calendar.events.list({
         calendarId,
@@ -5856,6 +5875,10 @@ function registerRestApiRoutes(app: express.Express): void {
       });
 
       const events = response.data.items || [];
+      if (rules?.freeBusyOnly) {
+        res.json({ calendarId, count: events.length, freeBusyOnly: true, events: events.map(freeBusyOnlyEvent) });
+        return;
+      }
       res.json({
         calendarId,
         count: events.length,
@@ -5877,6 +5900,7 @@ function registerRestApiRoutes(app: express.Express): void {
         })),
       });
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error listing events:', err);
       if (err.code === 404) {
         res.status(404).json({ error: 'Calendar not found' });
@@ -5893,6 +5917,7 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       const { calendarId, eventId } = req.params;
       const calendar = req.userSession!.googleCalendar;
+      const { rules } = await calendarReadGate(calendar, req.userSession, [calendarId as string]);
 
       const response: any = await calendar.events.get({
         calendarId: calendarId as string,
@@ -5900,6 +5925,10 @@ function registerRestApiRoutes(app: express.Express): void {
       });
 
       const event = response.data;
+      if (rules?.freeBusyOnly) {
+        res.json({ ...freeBusyOnlyEvent(event), freeBusyOnly: true });
+        return;
+      }
       res.json({
         id: event.id,
         summary: event.summary || null,
@@ -5918,6 +5947,7 @@ function registerRestApiRoutes(app: express.Express): void {
         recurrence: event.recurrence || null,
       });
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error getting event:', err);
       if (err.code === 404) {
         res.status(404).json({ error: 'Event not found' });
@@ -5955,9 +5985,11 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await guardCalendarWrite(req.userSession!.googleCalendar, req.userSession, 'createEvent', parsed.data.calendarId);
       const event = await performCreateEvent(req.userSession!.googleCalendar, parsed.data);
       res.status(201).json(projectEvent(event));
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error creating event:', err);
       // A refusal the caller can fix (a recurring event without timeZone)
       // carries no upstream status; Google's own 400 does.
@@ -5986,10 +6018,12 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await guardCalendarWrite(req.userSession!.googleCalendar, req.userSession, 'updateEvent', parsed.data.calendarId);
       const { event, guestChanges } = await performUpdateEvent(req.userSession!.googleCalendar, parsed.data);
       // guestChanges is an added key, present only when the guest list was edited.
       res.json({ ...projectEvent(event), ...(guestChanges ? { guestChanges } : {}) });
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error updating event:', err);
       // Refusals the caller can fix (removing someone not invited, an RSVP with
       // no invitation) and Google's own 400 (a bad dateTime) used to answer 500.
@@ -6026,6 +6060,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await guardCalendarWrite(req.userSession!.googleCalendar, req.userSession, 'deleteEvent', parsed.data.calendarId);
       await req.userSession!.googleCalendar.events.delete({
         calendarId: parsed.data.calendarId,
         eventId: parsed.data.eventId,
@@ -6036,6 +6071,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // than a bare {success:true}, so a pipeline can log it.
       res.json({ deleted: true, calendarId: parsed.data.calendarId, eventId: parsed.data.eventId });
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error deleting event:', err);
       sendUpstreamError(res, err, { notFound: 'Event not found', fallback: 'Failed to delete event' });
     }
@@ -6046,6 +6082,7 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       const { calendarId, eventId } = req.params;
       const sendUpdates = (qstr(req.query.sendUpdates, 'none') || 'none') as 'all' | 'externalOnly' | 'none';
+      await guardCalendarWrite(req.userSession!.googleCalendar, req.userSession, 'deleteEvent', calendarId as string);
       await req.userSession!.googleCalendar.events.delete({
         calendarId: calendarId as string,
         eventId: eventId as string,
@@ -6053,6 +6090,7 @@ function registerRestApiRoutes(app: express.Express): void {
       });
       res.json({ success: true });
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error deleting event:', err);
       sendUpstreamError(res, err, { notFound: 'Event not found', fallback: 'Failed to delete event' });
     }
@@ -6545,9 +6583,13 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       // ?q is documented, ?query is an alias, any other parameter is a 400
       // naming the accepted ones — see src/google-gmail/restSearch.ts.
-      const { status, body } = await handleSearchEmailsRequest(req.query as Record<string, unknown>, req.userSession!.googleGmail);
+      // Access rules: hidden messages are dropped and counted (hiddenByRules).
+      const gmail = req.userSession!.googleGmail;
+      const view = await gmailViewFor(gmail, req.userSession);
+      const { status, body } = await handleSearchEmailsRequest(req.query as Record<string, unknown>, gmail, view);
       res.status(status).json(body);
     } catch (err: any) {
+      if (sendGmailRuleRefusal(res, err)) return;
       // Gmail's 400 (a bad pageToken or q), 409 and 429 are the caller's to act
       // on; 403 and 404 map as on the other routes.
       const upstream = gmailPassthroughStatus(err);
@@ -6572,6 +6614,8 @@ function registerRestApiRoutes(app: express.Express): void {
         v === 'full' || v === 'metadata' || v === 'minimal' || v === 'raw';
       const rawFormat = (req.query.format ?? '').toString();
       const gmailFormat: GmailDetail = wantText || !isGmailDetail(rawFormat) ? 'full' : rawFormat;
+      // Access rules: checked from labels and From before the message is read.
+      await assertGmailMessageVisible(gmail, await gmailViewFor(gmail, req.userSession), req.params.messageId as string);
       const result = await gmail.users.messages.get({
         userId: 'me', id: req.params.messageId as string, format: gmailFormat,
       });
@@ -6582,6 +6626,7 @@ function registerRestApiRoutes(app: express.Express): void {
       }
       res.json(result.data);
     } catch (err: any) {
+      if (sendGmailRuleRefusal(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to read email' });
     }
   });
@@ -6597,9 +6642,13 @@ function registerRestApiRoutes(app: express.Express): void {
           res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
           return;
         }
-        const result = await route.run(req.userSession!.googleGmail, parsed.data);
+        // Access rules: read-only first, then the target's visibility.
+        const gmail = req.userSession!.googleGmail;
+        const view = await guardGmailWrite(gmail, await gmailRulesFor(req.userSession), route.tool, parsed.data, gmailCacheKey(req.userSession));
+        const result = await route.run(gmail, parsed.data, view);
         res.status(result.status).json(result.body);
       } catch (err: any) {
+        if (sendGmailRuleRefusal(res, err)) return;
         console.error(`Error in Gmail ${route.tool}:`, err);
         // A refusal the caller can fix (a draft with neither to nor
         // replyToMessageId, a filter with no criterion) carries no status.
@@ -6619,12 +6668,15 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       const { addLabelIds, removeLabelIds } = req.body;
       const gmail = req.userSession!.googleGmail;
+      await guardGmailWrite(gmail, await gmailRulesFor(req.userSession), 'modifyEmail',
+        { messageId: req.params.messageId as string }, gmailCacheKey(req.userSession));
       const result = await gmail.users.messages.modify({
         userId: 'me', id: req.params.messageId as string,
         requestBody: { addLabelIds, removeLabelIds },
       });
       res.json({ id: result.data.id, labelIds: result.data.labelIds });
     } catch (err: any) {
+      if (sendGmailRuleRefusal(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to modify email' });
     }
   });
@@ -6633,9 +6685,12 @@ function registerRestApiRoutes(app: express.Express): void {
   app.delete('/api/v1/gmail/messages/:messageId', requireGmailApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const gmail = req.userSession!.googleGmail;
+      await guardGmailWrite(gmail, await gmailRulesFor(req.userSession), 'deleteEmail',
+        { messageId: req.params.messageId as string }, gmailCacheKey(req.userSession));
       await gmail.users.messages.trash({ userId: 'me', id: req.params.messageId as string });
       res.json({ success: true });
     } catch (err: any) {
+      if (sendGmailRuleRefusal(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to trash email' });
     }
   });
@@ -7670,8 +7725,10 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/gmail/filters', requireGmailApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const { performListFilters } = await import('../google-gmail/toolHandlers.js');
+      await gmailRulesFor(req.userSession); // fail closed on an unreadable rule store
       res.json({ filters: await performListFilters(req.userSession!.googleGmail) });
     } catch (err) {
+      if (sendGmailRuleRefusal(res, err)) return;
       const { isMissingFilterScope, RECONNECT_FOR_FILTERS } = await import('../google-gmail/toolHandlers.js');
       if (isMissingFilterScope(err)) { res.status(403).json({ error: RECONNECT_FOR_FILTERS }); return; }
       sendUpstreamError(res, err, { fallback: 'Failed to list filters' });
@@ -7681,8 +7738,10 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/gmail/filters/:filterId', requireGmailApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const { performGetFilter } = await import('../google-gmail/toolHandlers.js');
+      await gmailRulesFor(req.userSession); // fail closed on an unreadable rule store
       res.json(await performGetFilter(req.userSession!.googleGmail, req.params.filterId as string));
     } catch (err) {
+      if (sendGmailRuleRefusal(res, err)) return;
       const { isMissingFilterScope, RECONNECT_FOR_FILTERS } = await import('../google-gmail/toolHandlers.js');
       if (isMissingFilterScope(err)) { res.status(403).json({ error: RECONNECT_FOR_FILTERS }); return; }
       sendUpstreamError(res, err, { notFound: 'Filter not found', fallback: 'Failed to get filter' });
@@ -7693,9 +7752,13 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/gmail/labels', requireGmailApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const gmail = req.userSession!.googleGmail;
+      const view = await gmailViewFor(gmail, req.userSession);
       const response = await gmail.users.labels.list({ userId: 'me' });
-      res.json({ labels: response.data.labels || [] });
+      // Access rules: with an allowed-labels list, only those labels, plus the count hidden.
+      const { visible, hidden } = filterGmailLabels(view, response.data.labels || []);
+      res.json(view ? { labels: visible, hiddenByRules: hidden } : { labels: visible });
     } catch (err) {
+      if (sendGmailRuleRefusal(res, err)) return;
       sendUpstreamError(res, err, { fallback: 'Failed to list labels' });
     }
   });
@@ -9222,6 +9285,8 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/gmail/messages/:messageId/attachments/:attachmentId', requireGmailApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const gmail = req.userSession!.googleGmail;
+      // Access rules: an attachment of a hidden message is hidden too.
+      await assertGmailMessageVisible(gmail, await gmailViewFor(gmail, req.userSession), req.params.messageId as string);
       const resp = await gmail.users.messages.attachments.get({
         userId: 'me',
         messageId: req.params.messageId as string,
@@ -9235,6 +9300,7 @@ function registerRestApiRoutes(app: express.Express): void {
         data: resp.data.data ?? '',
       });
     } catch (err) {
+      if (sendGmailRuleRefusal(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Attachment or message not found', fallback: 'Failed to fetch attachment' });
     }
   });
