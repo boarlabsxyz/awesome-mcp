@@ -9,6 +9,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { restUsageMiddleware } from '../usage/restUsageMiddleware.js';
 import { registerAdminUsageRoutes } from '../usage/adminUsageRoutes.js';
+import { registerAdminSettingsRoutes } from './adminSettingsRoutes.js';
 import { ADMIN_ONLY_MCPS, isAdminEmail } from '../auth/admin.js';
 import { COMPENSATION_RESTRICTED_MESSAGE, mayViewCompensation } from '../auth/compensationAccess.js';
 import { listUsersWithConnections } from '../usage/adminUsers.js';
@@ -19,6 +20,7 @@ import { resourceServerMiddleware, createResourceServerMiddleware, stripTrustedI
 import { ALL_SCOPES, getScopesForSlug } from '../auth/scopeMap.js';
 import { validateJwt, validateOpaqueToken, hasScope } from '../auth/jwtValidator.js';
 import { mapJwtToUser } from '../auth/userMapping.js';
+import { isSignupAllowed, SIGNUP_NOT_ALLOWED_MESSAGE } from '../auth/signupPolicy.js';
 import { decideGoogleSignIn } from '../auth/googleSignIn.js';
 import { looksLikeJwt } from '../auth/resourceServerMiddleware.js';
 import { buildMeetConferenceData, hasExistingConference } from '../google-calendar/conferenceFormatter.js';
@@ -56,9 +58,10 @@ function registerInstanceResourceMetadata(app: express.Express, baseUrl: string,
   });
 }
 
-/** mapJwtToUser refused the identity (an unverified email): final, never retryable. */
+/** mapJwtToUser refused the identity (sign-up domain, unverified email): final, never retryable. */
 function isIdentityRefusal(err: unknown): err is Error {
-  return (err as any)?.name === 'UnverifiedEmailError';
+  const name = (err as any)?.name;
+  return name === 'SignupNotAllowedError' || name === 'UnverifiedEmailError';
 }
 
 /** Register OAuth discovery + proxy endpoints (RFC 9728 + RFC 8414 + /authorize, /token, /register). */
@@ -398,6 +401,7 @@ import { stripTrailingSlashes } from '../util/url.js';
 import { selectTabContent, extractDocBodyText, truncateJsonByLength } from './docContent.js';
 import { clearSessionCache, createUserSession, createUserSessionFromConnection, UserSession } from '../userSession.js';
 import { listMcpCatalogs, getMcpCatalog } from '../mcpCatalogStore.js';
+import { isMcpDisabled, disabledMcpSlugs, mcpDisabledBody, requireMcpEnabled } from '../mcpAvailability.js';
 import { exchangeOutlineOauthCode, buildOutlineInstanceName } from '../outline/oauthCallback.js';
 import { exchangeHubSpotOauthCode, buildHubSpotOauthInstanceName, fetchHubSpotGrantedScopes, HUBSPOT_TOKEN_URL } from '../hubspot/oauthCallback.js';
 import { exchangeRedmineOauthCode, redmineOauthUrls, redmineBaseFromTokenUrl } from '../redmine/oauthCallback.js';
@@ -1721,12 +1725,17 @@ function registerSharedRoutes(app: express.Express): void {
       const existingUser = await getUserByGoogleId(profile.id);
 
       // createOrUpdateUser links by email and creates when nothing matches, so
-      // the verified-email rule must run before it.
+      // the verified-email and sign-up-domain rules must run before it.
+      const byEmail = existingUser ? undefined : await getUserByEmail(profile.email);
       const decision = decideGoogleSignIn({
         email: profile.email,
         emailVerified: profile.verified_email,
         byGoogleId: existingUser,
-        byEmail: existingUser ? undefined : await getUserByEmail(profile.email),
+        byEmail,
+        // Read only for a brand-new account, so an existing account's sign-in
+        // never depends on the settings store being readable. exemptAdmins is
+        // safe: decideGoogleSignIn consults this only for a verified address.
+        signupAllowed: existingUser || byEmail ? true : await isSignupAllowed(profile.email, { exemptAdmins: true }),
       });
       if (!decision.allowed) {
         console.error(`[auth/callback] Google sign-in refused: ${decision.reason}`);
@@ -1864,11 +1873,19 @@ function registerSharedRoutes(app: express.Express): void {
         res.status(400).json({ error: policyError });
         return;
       }
-
+      // Counted first, so refused addresses spend the IP, email and global
+      // budgets like any other attempt.
       const gate = await guardAttempt(req, email);
       if (!gate.allowed) {
         res.set('Retry-After', String(gate.retryAfter));
         res.status(429).json({ error: 'Too many attempts. Try again later.' });
+        return;
+      }
+
+      // Decided by the domain alone, before any account lookup, so the answer
+      // says nothing about whether the address already has an account.
+      if (!(await isSignupAllowed(email))) {
+        res.status(403).json({ error: SIGNUP_NOT_ALLOWED_MESSAGE, code: 'signup_domain_not_allowed' });
         return;
       }
 
@@ -1975,6 +1992,14 @@ function registerSharedRoutes(app: express.Express): void {
       }
 
       try {
+        // Checked again here: the list may have changed while the link waited.
+        // A refusal keeps the record consumed: the link can never succeed now.
+        // Inside the try, so a failed settings read restores the record below.
+        if (!(await isSignupAllowed(pending.email))) {
+          failure('domain');
+          return;
+        }
+
         await loadUsers();
         const user = await createPasswordUser({
           email: pending.email,
@@ -2133,6 +2158,10 @@ function registerSharedRoutes(app: express.Express): void {
 
   app.get('/connect/:mcpSlug', async (req: AuthenticatedRequest, res) => {
     const mcpSlug = req.params.mcpSlug as string;
+    if (await isMcpDisabled(mcpSlug)) {
+      res.status(403).type('text/plain').send(mcpDisabledBody(mcpSlug).message);
+      return;
+    }
     const instanceName = req.query.name as string | undefined;
     const sessionId = req.signedCookies?.session;
 
@@ -2338,6 +2367,11 @@ function registerSharedRoutes(app: express.Express): void {
 
     if (!code || !state) {
       res.status(400).send('Missing authorization code or state.');
+      return;
+    }
+    // Turned off while the user was at the provider's consent screen.
+    if (await isMcpDisabled(mcpSlug)) {
+      res.status(403).type('text/plain').send(mcpDisabledBody(mcpSlug).message);
       return;
     }
 
@@ -3041,6 +3075,10 @@ function registerSharedRoutes(app: express.Express): void {
       };
       if (!mcpSlug || !token) {
         res.status(400).json({ error: 'mcpSlug and token are required' });
+        return;
+      }
+      if (await isMcpDisabled(mcpSlug)) {
+        res.status(403).json(mcpDisabledBody(mcpSlug));
         return;
       }
 
@@ -3959,13 +3997,17 @@ function registerSharedRoutes(app: express.Express): void {
         }
       }
 
+      const disabledMcps = await disabledMcpSlugs();
       res.json({
         email: user.email,
         name: user.name,
         apiKey: user.apiKey,
         authMethod: user.authMethod,
+        isAdmin: isAdminEmail(user.email),
         connections: connections.map(c => ({
           mcpSlug: c.mcpSlug,
+          // The connection is kept but refused while the admin has it off.
+          disabledByAdmin: disabledMcps.has(c.mcpSlug),
           instanceId: c.instanceId,
           instanceName: c.instanceName,
           googleEmail: c.googleEmail || c.providerEmail,
@@ -4295,6 +4337,8 @@ function registerSharedRoutes(app: express.Express): void {
       res.status(403).json({ error: 'Access denied' });
       return;
     }
+    // Who made a change, for the routes that record it (adminSettingsRoutes).
+    res.locals.adminEmail = user.email;
     next();
   }
 
@@ -4314,6 +4358,7 @@ function registerSharedRoutes(app: express.Express): void {
 
   // Usage analytics for the Usage tab (src/usage/adminUsageRoutes.ts).
   registerAdminUsageRoutes(app, requireAdmin);
+  registerAdminSettingsRoutes(app, requireAdmin);
 
   // === Internal API (GitHub Actions → app server) ===
 
@@ -4525,7 +4570,10 @@ function registerSharedRoutes(app: express.Express): void {
     try {
       console.error('[/api/v1/catalogs] Fetching catalogs...');
       const isAdmin = await requestIsAdmin(req);
-      const catalogs = (await listMcpCatalogs()).filter((c) => isAdmin || !ADMIN_ONLY_MCPS.has(c.slug));
+      const disabled = await disabledMcpSlugs();
+      const catalogs = (await listMcpCatalogs())
+        .filter((c) => !disabled.has(c.slug))
+        .filter((c) => isAdmin || !ADMIN_ONLY_MCPS.has(c.slug));
       console.error(`[/api/v1/catalogs] Found ${catalogs.length} catalogs`);
       res.json({
         catalogs: catalogs.map(c => {
@@ -4557,7 +4605,7 @@ function registerSharedRoutes(app: express.Express): void {
   app.get('/api/v1/catalogs/:slug', async (req, res) => {
     try {
       const catalog = await getMcpCatalog(req.params.slug);
-      if (!catalog || (ADMIN_ONLY_MCPS.has(catalog.slug) && !(await requestIsAdmin(req)))) {
+      if (!catalog || (await isMcpDisabled(catalog.slug)) || (ADMIN_ONLY_MCPS.has(catalog.slug) && !(await requestIsAdmin(req)))) {
         res.status(404).json({ error: 'Catalog not found' });
         return;
       }
@@ -4592,6 +4640,12 @@ export function createWebApp(docsMcpPort: number, calendarMcpPort: number, sheet
   registerOAuthProxy(app, BASE_URL, ALL_SCOPES);
 
   // Proxy MCP endpoints to internal FastMCP servers (JWT auth enforced before proxy)
+  // The all-in-one mount prefix of each MCP, by catalog slug: '' is /mcp.
+  const SLUG_BY_PREFIX: Record<string, string> = {
+    '': 'google-docs', calendar: 'google-calendar', sheets: 'google-sheets', gmail: 'google-gmail',
+    slides: 'google-slides', drive: 'google-drive', clickup: 'clickup', 'slack-bot': 'slack-bot', slack: 'slack',
+  };
+
   function addMcpProxy(port: number, prefix?: string) {
     const opts: any = {
       target: `http://127.0.0.1:${port}`,
@@ -4629,7 +4683,7 @@ export function createWebApp(docsMcpPort: number, calendarMcpPort: number, sheet
     registerInstanceResourceMetadata(app, BASE_URL, ALL_SCOPES, mount);
     // Apply JWT auth middleware before proxying to internal MCP servers
     const paths = prefix ? [`/${prefix}`, `/${prefix}-sse`] : ['/mcp', '/sse'];
-    app.use(paths, resourceServerMiddleware);
+    app.use(paths, requireMcpEnabled(SLUG_BY_PREFIX[prefix ?? '']), resourceServerMiddleware);
     app.use(createProxyMiddleware(opts));
   }
 
@@ -4788,6 +4842,9 @@ function registerRestApiRoutes(app: express.Express): void {
         }
         const { user, mintedInstanceId } = resolved;
         if (!user.id) { res.status(403).json({ error: 'User ID not found.' }); return; }
+        // Checked on every request, so a script holding a valid bearer stops
+        // within the settings cache window of the admin turning the MCP off.
+        if (await isMcpDisabled(primarySlug)) { res.status(403).json(mcpDisabledBody(primarySlug)); return; }
 
         // Which connection serves the call, when the user has several for one
         // service (two Google accounts on Sheets):
@@ -4842,6 +4899,14 @@ function registerRestApiRoutes(app: express.Express): void {
         if (!connection) {
           const allConnections = await getUserConnectedMcps(user.id);
           connection = allConnections.find(c => c.mcpSlug.includes(fallbackSubstring)) || null;
+        }
+        // The substring fallback can pick another connector's connection (a
+        // `slack` user connection on the `slack-bot` routes, `peopleforce-v4`
+        // on `peopleforce`). The gate above covered primarySlug only, so check
+        // the connector actually serving the call too.
+        if (connection && connection.mcpSlug !== primarySlug && (await isMcpDisabled(connection.mcpSlug))) {
+          res.status(403).json(mcpDisabledBody(connection.mcpSlug));
+          return;
         }
 
         if (primarySlug === 'storage' && !isAdminEmail(user.email)) {
@@ -4939,7 +5004,8 @@ function registerRestApiRoutes(app: express.Express): void {
         // would tell the client its token is bad and send it round a
         // re-authentication loop (root CLAUDE.md: a REST 401 means a bad bearer).
         if (isIdentityRefusal(err)) {
-          res.status(403).json({ error: 'email_not_verified', message: err.message });
+          const error = err.name === 'SignupNotAllowedError' ? 'signup_domain_not_allowed' : 'email_not_verified';
+          res.status(403).json({ error, message: err.message });
           return;
         }
         console.error(`[${primarySlug}] REST API auth error:`, err.message);
@@ -12082,7 +12148,10 @@ export function createMcpOnlyApp(internalMcpPort: number): express.Express {
   // is matched against the concrete routes rather than falling through.
   registerRestApiRoutes(app);
 
-  app.use(['/mcp', '/sse'], mcpOnlyMiddleware);
+  // Every request, not only `initialize`: FastMCP authenticates a session once,
+  // so a check there would leave open sessions running after the admin turned
+  // this MCP off.
+  app.use(['/mcp', '/sse'], requireMcpEnabled(mcpSlug), mcpOnlyMiddleware);
   const mcpProxy = createProxyMiddleware({
     target: `http://127.0.0.1:${internalMcpPort}`,
     changeOrigin: true,

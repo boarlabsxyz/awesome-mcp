@@ -3,13 +3,16 @@ Copyright (c) 2025-2026 Boar Labs and the Awesome MCP contributors
 
 Licensed under the Elastic License 2.0 (see LICENSE). In short: you may use,
 copy, change and self-host the software, including inside your company. You
-may not provide it to others as a hosted or managed service.
+may not provide it to others as a hosted or managed service that gives them
+access to a substantial set of its features or functionality.
 
 ---
 
 Awesome MCP grew from the Google Docs MCP server by Alain Bonus
 (https://github.com/a-bonus/google-docs-mcp), released under the MIT License.
 Portions derived from that work remain subject to the following notice:
+
+Copyright (c) Alain Bonus (a-bonus) and the google-docs-mcp contributors
 
 https://opensource.org/license/MIT
 
