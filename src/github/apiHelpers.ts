@@ -20,13 +20,19 @@ import { UserError } from 'fastmcp';
 
 import type { UserSession } from '../userSession.js';
 import { jsonApiRequestWithMeta, RedirectRefusedError } from '../util/jsonApiRequest.js';
+import { AccessRuleDenied } from '../accessRules/core.js';
 import {
+  assertGitHubWriteAllowed,
   assertOwnerAllowed,
-  loadGitHubOwnerPolicy,
-  ownerAllowed,
-  ownerFromPath,
-  searchItemOwner,
+  assertRepoAllowed,
+  GitHubRepoAccessDenied,
+  loadGitHubPolicy,
+  repoAllowed,
+  searchItemRepo,
+  UNRESTRICTED,
+  type GitHubPolicy,
   type OwnerPolicy,
+  type RepoPolicy,
 } from './accessRules.js';
 import { GITHUB_API_BASE_URL, githubHeaders } from './constants.js';
 import { GITHUB_TOKEN_URL, refreshGitHubToken } from './oauthCallback.js';
@@ -141,10 +147,72 @@ export interface GitHubClientOptions {
    * each remembering to check.
    */
   allowedOwners?: OwnerPolicy;
+  /**
+   * This connection's repository allowlist (`owner/name`, lower-cased), inside
+   * the owner rules; null or absent is unrestricted. Enforced here too.
+   */
+  allowedRepos?: RepoPolicy;
+  /** Refuse every request that is not a GET — the backstop under the tools' own read-only check. */
+  readOnly?: boolean;
 }
 
 /** The search endpoints whose results belong to a repository, and so to an owner. */
 const OWNED_SEARCH = /^\/search\/(?:repositories|code|issues)$/;
+
+/**
+ * Under a repository allowlist, the only requests allowed that do not name a
+ * repository in their path. Each is either account-level metadata the
+ * connector needs (who am I, which organizations — `listOrganizations` and the
+ * save route), a search whose hits are filtered per repository afterwards, or
+ * `POST /user/repos`, whose new repository is checked against the list. Any
+ * other path is refused: it cannot be attributed to a repository, so it
+ * cannot be checked against the list — a future op that reaches past the list
+ * fails loudly instead of quietly.
+ */
+const REPO_RULE_SAFE_PATHS: ReadonlyArray<[method: string, path: RegExp]> = [
+  ['GET', /^\/user$/],
+  ['GET', /^\/user\/orgs$/],
+  ['GET', /^\/users\/[^/]+\/orgs$/],
+  ['GET', /^\/user\/repos$/],
+  ['POST', /^\/user\/repos$/],
+  ['GET', /^\/search\/(?:repositories|code|issues|users)$/],
+];
+
+/**
+ * A path segment the URL parser would resolve away (`.`/`..`, in any of the
+ * percent-encoded spellings WHATWG treats the same). Seen as a real bypass: a
+ * file path like `../../../other/repo/contents/x` turned
+ * `/repos/allowed/app/contents/…` into `/repos/other/repo/contents/x` on the
+ * wire, after the rules had checked the owner in the raw string.
+ */
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+
+/** The owner and repository a path names, refusing one the URL parser would rewrite. */
+function ruledPath(path: string): { raw: string; owner: string | null; repo: string | null } {
+  const raw = path.split(/[?#]/)[0];
+  const unsafe = () => new AccessRuleDenied(
+    `This GitHub connector's access rules refused the request path "${raw}": it contains "." or ".." segments, an encoded "/", or a backslash, `
+    + 'which would change which repository is reached after the rules were checked. Pass a plain repository-relative path.',
+    'not-allowed',
+  );
+  if (/[\\\t\n\r]/.test(raw)) throw unsafe();
+  for (const segment of raw.split('/').slice(1)) {
+    if (DOT_SEGMENT.test(segment)) throw unsafe();
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      throw unsafe();
+    }
+    if (decoded.includes('/') || decoded.includes('\\') || decoded === '.' || decoded === '..') throw unsafe();
+  }
+  const match = /^\/repos\/([^/]+)(?:\/([^/]+))?/.exec(raw);
+  return {
+    raw,
+    owner: match ? decodeURIComponent(match[1]) : null,
+    repo: match?.[2] ? decodeURIComponent(match[2]) : null,
+  };
+}
 
 export class GitHubClient {
   private token: string;
@@ -164,12 +232,24 @@ export class GitHubClient {
     return this.opts.allowedOwners ?? null;
   }
 
+  /** This connection's repository allowlist, or null when unrestricted. */
+  get allowedRepos(): RepoPolicy {
+    return this.opts.allowedRepos ?? null;
+  }
+
+  get readOnly(): boolean {
+    return this.opts.readOnly === true;
+  }
+
+  /** The connected account's login, read once per client (fork and create-repository checks). */
+  private selfLogin: Promise<string> | null = null;
+
   async request<T>(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     options: { query?: Record<string, QueryValue>; body?: unknown; accept?: string } = {},
   ): Promise<GitHubResponse<T>> {
-    this.enforceAccessRules(method, path, options.body);
+    await this.enforceAccessRules(method, path, options.body);
     const sent = this.token;
     let res: GitHubResponse<T>;
     try {
@@ -185,32 +265,79 @@ export class GitHubClient {
     return this.filterSearchResults(path, res);
   }
 
-  /** Refuse, before anything is sent, a request into an owner the rules exclude. */
-  private enforceAccessRules(method: string, path: string, body: unknown): void {
-    const policy = this.opts.allowedOwners;
-    if (!policy) return;
-    const owner = ownerFromPath(path);
-    if (owner) assertOwnerAllowed(owner, policy);
+  /**
+   * Refuse, before anything is sent, a request the rules exclude: any write on
+   * a read-only connection, a path into an excluded owner or an unlisted
+   * repository, and a fork or new repository whose DESTINATION is excluded.
+   */
+  private async enforceAccessRules(method: string, path: string, body: unknown): Promise<void> {
+    if (this.readOnly && method !== 'GET') {
+      assertGitHubWriteAllowed({ ...UNRESTRICTED, readOnly: true }, `${method} ${path.split('?')[0]}`);
+    }
+    const owners = this.allowedOwners;
+    const repos = this.allowedRepos;
+    if (!owners && !repos) return;
+    const { raw, owner, repo } = ruledPath(path);
+    // /repositories/<id> names no owner: a rename redirect target, never
+    // requested directly by an op, and unattributable to any rule.
+    if (/^\/repositories(?:\/|$)/.test(raw)) {
+      throw new AccessRuleDenied(
+        'This GitHub connector\'s access rules cannot check a repository addressed by numeric id. Use its owner/name instead.',
+        'not-allowed',
+      );
+    }
+    if (owner) {
+      assertOwnerAllowed(owner, owners);
+      if (repos) {
+        if (!repo) throw new GitHubRepoAccessDenied(owner, repos);
+        assertRepoAllowed(`${owner}/${repo}`, owners, repos);
+      }
+    } else if (repos && !REPO_RULE_SAFE_PATHS.some(([m, re]) => m === method && re.test(raw))) {
+      throw new AccessRuleDenied(
+        `This GitHub connector is limited to a list of repositories, and "${method} ${raw}" cannot be checked against it, so it was refused.`,
+        'not-allowed',
+      );
+    }
+
     // A fork's destination is in the BODY: forking an allowed repository into
-    // an excluded organization would write there.
-    const organization = (body as { organization?: unknown } | undefined)?.organization;
-    if (method === 'POST' && path.endsWith('/forks') && typeof organization === 'string' && organization) {
-      assertOwnerAllowed(organization, policy);
+    // an excluded organization (or, under a repository list, into a
+    // repository that is not listed) would write there.
+    if (method === 'POST' && owner && repo && /^\/repos\/[^/]+\/[^/]+\/forks$/.test(raw)) {
+      const organization = (body as { organization?: unknown } | undefined)?.organization;
+      const destination = typeof organization === 'string' && organization ? organization : null;
+      if (destination) assertOwnerAllowed(destination, owners);
+      if (repos) assertRepoAllowed(`${destination ?? await this.self()}/${repo}`, owners, repos);
+    }
+    // A new repository lands under the connected account, which the owner
+    // rule always includes; a repository list must name it.
+    if (method === 'POST' && raw === '/user/repos' && repos) {
+      const name = (body as { name?: unknown } | undefined)?.name;
+      assertRepoAllowed(`${await this.self()}/${typeof name === 'string' ? name : ''}`, owners, repos);
     }
   }
 
+  private self(): Promise<string> {
+    this.selfLogin ??= this.get<{ login?: unknown }>('/user').then(({ data }) => {
+      if (typeof data?.login !== 'string' || !data.login) throw new Error('GitHub did not return the connected account login');
+      return data.login;
+    });
+    return this.selfLogin;
+  }
+
   /**
-   * Drop search hits from excluded owners. Search spans everything the token
-   * can see, and GitHub's query language has no "not these orgs" — so results
-   * are filtered after the fact and the count is reported, because a silent
-   * drop reads as "GitHub found nothing" (the Slack search lesson). An item
-   * whose owner cannot be determined is dropped too: unknown is not allowed.
+   * Drop search hits from excluded owners and unlisted repositories. Search
+   * spans everything the token can see, and GitHub's query language has no
+   * "not these orgs" — so results are filtered after the fact and the count is
+   * reported, because a silent drop reads as "GitHub found nothing" (the Slack
+   * search lesson). An item whose repository cannot be determined is dropped
+   * too: unknown is not allowed.
    */
   private filterSearchResults<T>(path: string, res: GitHubResponse<T>): GitHubResponse<T> {
-    const policy = this.opts.allowedOwners;
+    const owners = this.allowedOwners;
+    const repos = this.allowedRepos;
     const items = (res.data as { items?: unknown[] } | null)?.items;
-    if (!policy || !OWNED_SEARCH.test(path) || !Array.isArray(items)) return res;
-    const kept = items.filter(item => ownerAllowed(searchItemOwner(item), policy));
+    if ((!owners && !repos) || !OWNED_SEARCH.test(path) || !Array.isArray(items)) return res;
+    const kept = items.filter(item => repoAllowed(searchItemRepo(item), owners, repos));
     return {
       ...res,
       data: { ...(res.data as object), items: kept } as T,
@@ -240,7 +367,7 @@ export class GitHubClient {
       // a repository transferred OUT of an allowed organization would be read
       // through its old name. The refusal tells the caller to use the new one,
       // which is then checked like any other.
-      followSameOriginRedirects: this.opts.allowedOwners ? 0 : 3,
+      followSameOriginRedirects: this.allowedOwners || this.allowedRepos ? 0 : 3,
       secrets: [token],
       fetchImpl: this.opts.fetchImpl,
     });
@@ -274,25 +401,36 @@ const SILENT_LOG: GitHubToolLog = { info: () => {}, error: () => {} };
 export function getGitHubClient(
   session?: UserSession,
   log: GitHubToolLog = SILENT_LOG,
-  allowedOwners: OwnerPolicy = null,
+  policy: GitHubPolicy = UNRESTRICTED,
 ): GitHubClient {
   if (!session?.githubAccessToken) {
     throw new UserError('GitHub not connected. Visit the dashboard to connect your GitHub account.');
   }
   return new GitHubClient(session.githubAccessToken, {
     onUnauthorized: async () => (await reloadStoredGitHubToken(session, log)) ? session.githubAccessToken ?? null : null,
-    allowedOwners,
+    allowedOwners: policy.owners,
+    allowedRepos: policy.repos,
+    readOnly: policy.readOnly,
   });
 }
 
 /**
  * The client every caller should use: this connection's access rules, read
- * fresh, applied. The rules are loaded after the connection check so a
- * missing connection still reads "GitHub not connected".
+ * fresh, applied; the token refreshed when it is near expiry. The rules are
+ * loaded after the connection check so a missing connection still reads
+ * "GitHub not connected", and BEFORE the refresh, so a write refused by
+ * read-only (`write` names the tool or route) reaches nothing upstream.
  */
-export async function getRuledGitHubClient(session: UserSession | undefined, log: GitHubToolLog = SILENT_LOG): Promise<GitHubClient> {
+export async function getRuledGitHubClient(
+  session: UserSession | undefined,
+  log: GitHubToolLog = SILENT_LOG,
+  opts: { write?: string } = {},
+): Promise<GitHubClient> {
   if (!session?.githubAccessToken) return getGitHubClient(session, log); // throws "not connected"
-  return getGitHubClient(session, log, await loadGitHubOwnerPolicy(session));
+  const policy = await loadGitHubPolicy(session);
+  if (opts.write) assertGitHubWriteAllowed(policy, opts.write);
+  await maybeRefreshGitHubToken(session, log);
+  return getGitHubClient(session, log, policy);
 }
 
 
@@ -302,8 +440,13 @@ export async function getRuledGitHubClient(session: UserSession | undefined, log
 export interface GitHubErrorContext {
   /** e.g. `repository octocat/hello-world` or `pull request #12 in octocat/hello-world`. */
   resource?: string;
-  /** True for a call that may have changed state, which changes what a 5xx means. */
+  /**
+   * True for a call that may have changed state, which changes what a 5xx
+   * means — and refuses it up front on a read-only connection.
+   */
   write?: boolean;
+  /** The tool name, for the read-only refusal. */
+  tool?: string;
 }
 
 interface GitHubErrorBody {
@@ -612,7 +755,8 @@ async function performGitHubRefresh(session: UserSession, log: GitHubToolLog): P
 }
 
 /**
- * The standard tool wrapper: refresh, build the client, run, map errors.
+ * The standard tool wrapper: rules (read-only first), refresh, build the
+ * client, run, map errors.
  * `getGitHubClient` runs before the callback so "not connected" is surfaced
  * verbatim rather than re-wrapped.
  */
@@ -623,8 +767,9 @@ export async function withGitHubClient<T>(
   fn: (client: GitHubClient) => Promise<T>,
   ctx: GitHubErrorContext = {},
 ): Promise<T> {
-  await maybeRefreshGitHubToken(session, log);
-  const client = await getRuledGitHubClient(session, log);
+  // Rules first (read-only refuses a write here, before the token refresh or
+  // any request), then the refresh, then the client.
+  const client = await getRuledGitHubClient(session, log, { write: ctx.write ? (ctx.tool ?? prefix) : undefined });
   try {
     return await fn(client);
   } catch (error: any) {

@@ -124,7 +124,7 @@ githubServer.addTool({
   // Adapted from https://github.com/modelcontextprotocol/servers-archived@9be4674d src/github/operations/repository.ts:29
   execute: async (args, { log, session }) => {
     log.info(`createRepository: ${args.name}`);
-    return withGitHubClient(`Failed to create repository ${args.name}`, session, log, c => opCreateRepository(c, args), { write: true });
+    return withGitHubClient(`Failed to create repository ${args.name}`, session, log, c => opCreateRepository(c, args), { write: true, tool: 'createRepository' });
   },
 });
 
@@ -136,7 +136,7 @@ githubServer.addTool({
   // Adapted from https://github.com/modelcontextprotocol/servers-archived@9be4674d src/github/operations/repository.ts:51
   execute: async (args, { log, session }) => {
     log.info(`forkRepository: ${repoName(args)}${args.organization ? ` → ${args.organization}` : ''}`);
-    return withGitHubClient(`Failed to fork ${repoName(args)}`, session, log, c => opForkRepository(c, args), { ...repoCtx(args), write: true });
+    return withGitHubClient(`Failed to fork ${repoName(args)}`, session, log, c => opForkRepository(c, args), { ...repoCtx(args), write: true, tool: 'forkRepository' });
   },
 });
 
@@ -166,7 +166,7 @@ githubServer.addTool({
     log.info(`createOrUpdateFile: ${repoName(args)}:/${args.path} on ${args.branch}`);
     return withGitHubClient(`Failed to write ${args.path} in ${repoName(args)}`, session, log, c => opCreateOrUpdateFile(c, args), {
       resource: `"${args.path}" on branch ${args.branch} of ${repoName(args)}`,
-      write: true,
+      write: true, tool: 'createOrUpdateFile',
     });
   },
 });
@@ -181,7 +181,7 @@ githubServer.addTool({
     log.info(`pushFiles: ${args.files.length} file(s) to ${repoName(args)}@${args.branch}`);
     return withGitHubClient(`Failed to push to ${args.branch} in ${repoName(args)}`, session, log, c => opPushFiles(c, args), {
       ...repoCtx(args),
-      write: true,
+      write: true, tool: 'pushFiles',
     });
   },
 });
@@ -196,7 +196,7 @@ githubServer.addTool({
     log.info(`createBranch: ${repoName(args)} ${args.branch} from ${args.fromBranch ?? '(default branch)'}`);
     return withGitHubClient(`Failed to create branch ${args.branch} in ${repoName(args)}`, session, log, c => opCreateBranch(c, args), {
       ...repoCtx(args),
-      write: true,
+      write: true, tool: 'createBranch',
     });
   },
 });
@@ -251,7 +251,7 @@ githubServer.addTool({
     log.info(`createIssue: ${repoName(args)} "${args.title}"`);
     return withGitHubClient(`Failed to create an issue in ${repoName(args)}`, session, log, c => opCreateIssue(c, args), {
       ...repoCtx(args),
-      write: true,
+      write: true, tool: 'createIssue',
     });
   },
 });
@@ -266,7 +266,7 @@ githubServer.addTool({
     log.info(`updateIssue: ${repoName(args)}#${args.issueNumber}`);
     return withGitHubClient(`Failed to update issue #${args.issueNumber} in ${repoName(args)}`, session, log, c => opUpdateIssue(c, args), {
       resource: `issue #${args.issueNumber} in ${repoName(args)}`,
-      write: true,
+      write: true, tool: 'updateIssue',
     });
   },
 });
@@ -281,7 +281,7 @@ githubServer.addTool({
     log.info(`addIssueComment: ${repoName(args)}#${args.issueNumber}`);
     return withGitHubClient(`Failed to comment on #${args.issueNumber} in ${repoName(args)}`, session, log, c => opAddIssueComment(c, args), {
       resource: `issue #${args.issueNumber} in ${repoName(args)}`,
-      write: true,
+      write: true, tool: 'addIssueComment',
     });
   },
 });
@@ -378,7 +378,7 @@ githubServer.addTool({
     log.info(`createPullRequest: ${repoName(args)} ${args.head} → ${args.base}`);
     return withGitHubClient(`Failed to create a pull request in ${repoName(args)}`, session, log, c => opCreatePullRequest(c, args), {
       ...repoCtx(args),
-      write: true,
+      write: true, tool: 'createPullRequest',
     });
   },
 });
@@ -393,7 +393,7 @@ githubServer.addTool({
     log.info(`createPullRequestReview: ${repoName(args)}#${args.pullNumber} ${args.event}`);
     return withGitHubClient(`Failed to review #${args.pullNumber} in ${repoName(args)}`, session, log, c => opCreatePullRequestReview(c, args), {
       resource: `pull request #${args.pullNumber} in ${repoName(args)}`,
-      write: true,
+      write: true, tool: 'createPullRequestReview',
     });
   },
 });
@@ -408,7 +408,7 @@ githubServer.addTool({
     log.info(`mergePullRequest: ${repoName(args)}#${args.pullNumber} (${args.mergeMethod ?? 'merge'})`);
     return withGitHubClient(`Failed to merge #${args.pullNumber} in ${repoName(args)}`, session, log, c => opMergePullRequest(c, args), {
       resource: `pull request #${args.pullNumber} in ${repoName(args)}`,
-      write: true,
+      write: true, tool: 'mergePullRequest',
     });
   },
 });
@@ -451,7 +451,7 @@ githubServer.addTool({
     log.info(`updatePullRequestBranch: ${repoName(args)}#${args.pullNumber}`);
     return withGitHubClient(`Failed to update the branch of #${args.pullNumber} in ${repoName(args)}`, session, log, c => opUpdatePullRequestBranch(c, args), {
       resource: `pull request #${args.pullNumber} in ${repoName(args)}`,
-      write: true,
+      write: true, tool: 'updatePullRequestBranch',
     });
   },
 });

@@ -159,7 +159,7 @@ describe('GitHubClient under access rules', () => {
     ] }));
     const client = new GitHubClient('t', { fetchImpl, allowedOwners: policy('acme') });
     const out = await ops.opSearchRepositories(client, { query: 'x' } as any);
-    assert.match(out, /1 result\(s\) on this page are in organizations this connector's access rules exclude/);
+    assert.match(out, /1 result\(s\) on this page are in organizations or repositories this connector's access rules exclude/);
     assert.doesNotMatch(out, /other\/b/);
   });
 });
