@@ -3576,6 +3576,78 @@ function registerSharedRoutes(app: express.Express): void {
   // save and the user would watch their own checkbox un-tick itself. Both
   // normalisers come from the connector so this route cannot write its own.
 
+  // ---- Shared access rules (src/accessRules) ----
+  // One dialog and one route pair for every connector listed in
+  // src/accessRules/registry.ts. Each connector's spec says which fields exist
+  // and validates them; enforcement lives next to that connector's tools.
+  app.get('/api/connector-rules/specs', requireAuth, async (_req, res) => {
+    const { allPublicRulesSpecs } = await import('../accessRules/registry.js');
+    res.json({ specs: allPublicRulesSpecs() });
+  });
+
+  /** The caller's connection with a shared rules spec, or a 404 that does not say which part failed. */
+  async function ownedRulesConnection(req: AuthenticatedRequest, res: express.Response) {
+    const user = await resolveSessionUser((req as any).session);
+    if (!user?.id) { res.status(401).json({ error: 'Not authenticated' }); return null; }
+    const connection = await getMcpConnectionByInstanceId(req.params.instanceId as string);
+    const { rulesSpecFor } = await import('../accessRules/registry.js');
+    const spec = connection && connection.userId === user.id ? rulesSpecFor(connection.mcpSlug) : undefined;
+    if (!connection || !spec) {
+      res.status(404).json({ error: 'Connection not found' });
+      return null;
+    }
+    return { user, connection, spec };
+  }
+
+  app.get('/api/instances/:instanceId/connector-rules', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const owned = await ownedRulesConnection(req, res);
+      if (!owned) return;
+      const { publicSpec, rulesForDisplay } = await import('../accessRules/spec.js');
+      res.json({
+        spec: publicSpec(owned.spec),
+        currentRules: rulesForDisplay(owned.spec, (owned.connection.providerTokens as any)?.accessRules),
+      });
+    } catch (err) {
+      console.error('[connector-rules] load error:', (err as Error)?.message);
+      res.status(500).json({ error: 'Failed to load access rules' });
+    }
+  });
+
+  app.post('/api/instances/:instanceId/connector-rules', requireAuth, express.json(), async (req: AuthenticatedRequest, res) => {
+    try {
+      // Ownership before validation, as for the other rules routes: a bad
+      // value from someone probing another user's instance id gets the same
+      // 404 as a missing one.
+      const owned = await ownedRulesConnection(req, res);
+      if (!owned) return;
+      const { normalizeRules } = await import('../accessRules/spec.js');
+      const result = normalizeRules(owned.spec, (req.body as { accessRules?: unknown })?.accessRules);
+      if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+
+      const instanceId = req.params.instanceId as string;
+      const { patchMcpInstanceProviderTokens } = await import('../mcpConnectionStore.js');
+      // Nothing set deletes the key: a stored {} is non-empty and would
+      // survive every reconnect merge (PRESERVED_ON_RECONNECT).
+      const written = await patchMcpInstanceProviderTokens(instanceId, { accessRules: result.rules ?? undefined });
+      if (!written) { res.status(404).json({ error: 'Connection not found' }); return; }
+
+      // The tools re-read rules on every call, but the session is memoised
+      // per instance with no TTL; drop it so nothing stale outlives a save.
+      const { clearMcpSessionCache } = await import('../userSession.js');
+      clearMcpSessionCache(owned.user.apiKey, instanceId);
+
+      const summary = result.rules
+        ? Object.entries(result.rules).map(([k, v]) => `${k}=${Array.isArray(v) ? v.length : v}`).join(' ')
+        : 'cleared';
+      console.error(`User ${owned.user.id} updated ${owned.spec.label} access rules for ${instanceId}: ${summary}`);
+      res.json({ success: true });
+    } catch (err) {
+      console.error('[connector-rules] save error:', (err as Error)?.message);
+      res.status(500).json({ error: 'Failed to save access rules' });
+    }
+  });
+
   app.get('/api/instances/:instanceId/pinecone-rules', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const owned = await ownedConnection(req, res, 'pinecone', 'Pinecone');
