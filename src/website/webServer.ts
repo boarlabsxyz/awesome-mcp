@@ -9855,18 +9855,30 @@ function registerRestApiRoutes(app: express.Express): void {
    * concurrent REST calls racing to spend the same one, which kills the connection
    * on the call after next. It mutates the session in place, so getOutlineClient is
    * called after it, never before.
+   *
+   * The client comes back wrapped in the connection's access rules
+   * (src/outline/accessRules.ts), the same wrapper the MCP tools get, so a route
+   * reaches exactly what a tool would. `tool` names the MCP tool the route
+   * mirrors: a write is refused on a read-only connection here, before the
+   * token refresh or anything else reaches Outline. Rules that cannot be read
+   * throw AccessRuleDenied, which sendOutlineError answers 403.
    */
   async function outlineRestClient(
     req: ApiAuthenticatedRequest,
     res: Response,
+    tool?: string,
   ): Promise<OutlineClient | null> {
     if (!req.userSession?.outlineAccessToken) {
       res.status(403).json({ error: 'Outline connection required for REST. Connect via the dashboard.' });
       return null;
     }
+    const rulesMod = await import('../outline/accessRules.js');
+    const { assertWriteAllowed } = await import('../accessRules/core.js');
+    const rules = await rulesMod.outlineRulesFor(req.userSession);
+    if (tool && rulesMod.OUTLINE_TOOL_ACCESS[tool] === 'write') assertWriteAllowed(rules, rulesMod.OUTLINE_RULES_LABEL, tool);
     const { maybeRefreshOutlineToken, getOutlineClient } = await import('../outline/apiHelpers.js');
     await maybeRefreshOutlineToken(req.userSession, REST_PROVIDER_LOG);
-    return getOutlineClient(req.userSession);
+    return rulesMod.ruleOutlineClient(getOutlineClient(req.userSession), rules, req.userSession.instanceId);
   }
 
   /**
@@ -9878,7 +9890,11 @@ function registerRestApiRoutes(app: express.Express): void {
    * document that simply does not exist. The raw client error carries `.status`,
    * which sendUpstreamError reads, so the upstream status survives.
    */
-  function sendOutlineError(res: Response, err: unknown, notFound: string, fallback: string): void {
+  async function sendOutlineError(res: Response, err: unknown, notFound: string, fallback: string): Promise<void> {
+    // The connection's own access rules: 403 with the rule's message, which
+    // names the rule to edit (sendUpstreamError would say only "Permission denied").
+    const { sendAccessDenied } = await import('../accessRules/core.js');
+    if (sendAccessDenied(res, err)) return;
     if ((err as any)?.name === 'UpstreamEmptyError') {
       res.status(502).json({ error: (err as any).message });
       return;
@@ -9955,13 +9971,15 @@ function registerRestApiRoutes(app: express.Express): void {
       run: async (client, req) => {
         const query = qstr(req.query.q);
         if (!query) throw usrError('q query parameter is required');
-        return client.searchDocuments({
+        const result = await client.searchDocuments({
           query,
           collectionId: qstr(req.query.collectionId) || undefined,
           limit: qint(req.query.limit, 25, { min: 1, max: 100 }),
           offset: qint(req.query.offset, 0, { min: 0 }),
           statusFilter: outlineStatusFilter(req),
         });
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { ...result, ...hiddenField(result) };
       },
     },
     {
@@ -9974,7 +9992,7 @@ function registerRestApiRoutes(app: express.Express): void {
         const dateFilter = (windows as ReadonlyArray<string>).includes(raw)
           ? (raw as (typeof windows)[number])
           : 'week';
-        const { data, pagination } = await client.searchDocuments({
+        const found = await client.searchDocuments({
           query: '',
           collectionId: qstr(req.query.collectionId) || undefined,
           limit: qint(req.query.limit, 25, { min: 1, max: 100 }),
@@ -9986,20 +10004,29 @@ function registerRestApiRoutes(app: express.Express): void {
         });
         // Unwrap the search envelope: these are documents, and a caller asking
         // for "recent documents" should not have to reach through .document.
-        return { dateFilter, documents: data.map((r) => r.document ?? null), pagination };
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { dateFilter, documents: found.data.map((r) => r.document ?? null), pagination: found.pagination, ...hiddenField(found) };
       },
     },
     {
       path: '/api/v1/outline/documents/archived',
       notFound: 'Document not found',
       fallback: 'Failed to list archived documents',
-      run: async (client) => ({ documents: await client.listArchivedDocuments() }),
+      run: async (client) => {
+        const documents = await client.listArchivedDocuments();
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { documents, ...hiddenField(documents) };
+      },
     },
     {
       path: '/api/v1/outline/documents/trash',
       notFound: 'Document not found',
       fallback: 'Failed to list trash',
-      run: async (client) => ({ documents: await client.listTrash() }),
+      run: async (client) => {
+        const documents = await client.listTrash();
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { documents, ...hiddenField(documents) };
+      },
     },
     {
       path: '/api/v1/outline/documents/by-title',
@@ -10008,10 +10035,12 @@ function registerRestApiRoutes(app: express.Express): void {
       run: async (client, req) => {
         const query = qstr(req.query.q);
         if (!query) throw usrError('q query parameter is required');
-        const { data: results } = await client.searchDocuments({
+        const found = await client.searchDocuments({
           query,
           collectionId: qstr(req.query.collectionId) || undefined,
         });
+        const results = found.data;
+        const { hiddenField } = await import('../outline/accessRules.js');
         const needle = query.toLowerCase();
         const exact = results.find((r) => (r.document?.title ?? '').toLowerCase() === needle);
         const pick = exact ?? results[0];
@@ -10024,6 +10053,7 @@ function registerRestApiRoutes(app: express.Express): void {
           documentId: pick?.document?.id ?? null,
           title: pick?.document?.title ?? null,
           candidates: results.length,
+          ...hiddenField(found),
         };
       },
     },
@@ -10038,9 +10068,11 @@ function registerRestApiRoutes(app: express.Express): void {
       path: '/api/v1/outline/documents/:documentId/backlinks',
       notFound: 'Document not found',
       fallback: 'Failed to fetch backlinks',
-      run: async (client, req) => ({
-        documents: await client.listDocuments({ backlinkDocumentId: req.params.documentId as string }),
-      }),
+      run: async (client, req) => {
+        const documents = await client.listDocuments({ backlinkDocumentId: req.params.documentId as string });
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { documents, ...hiddenField(documents) };
+      },
     },
     {
       path: '/api/v1/outline/documents/:documentId/comments',
@@ -10095,12 +10127,14 @@ function registerRestApiRoutes(app: express.Express): void {
       path: '/api/v1/outline/collections',
       notFound: 'Collection not found',
       fallback: 'Failed to list collections',
-      run: async (client, req) => ({
-        collections: await client.listCollections({
+      run: async (client, req) => {
+        const collections = await client.listCollections({
           limit: qint(req.query.limit, 100, { min: 1, max: 100 }),
           offset: qint(req.query.offset, 0, { min: 0 }),
-        }),
-      }),
+        });
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { collections, ...hiddenField(collections) };
+      },
     },
     {
       path: '/api/v1/outline/comments/:commentId',
@@ -10184,12 +10218,16 @@ function registerRestApiRoutes(app: express.Express): void {
       path: '/api/v1/outline/templates',
       notFound: 'Template not found',
       fallback: 'Failed to list templates',
-      run: (client, req) => client.listTemplates({
-        query: qstr(req.query.q) || undefined,
-        collectionId: qstr(req.query.collectionId) || undefined,
-        limit: qint(req.query.limit, 25, { min: 1, max: 100 }),
-        offset: qint(req.query.offset, 0, { min: 0 }),
-      }),
+      run: async (client, req) => {
+        const result = await client.listTemplates({
+          query: qstr(req.query.q) || undefined,
+          collectionId: qstr(req.query.collectionId) || undefined,
+          limit: qint(req.query.limit, 25, { min: 1, max: 100 }),
+          offset: qint(req.query.offset, 0, { min: 0 }),
+        });
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { ...result, ...hiddenField(result) };
+      },
     },
     {
       path: '/api/v1/outline/templates/:templateId',
@@ -10206,7 +10244,11 @@ function registerRestApiRoutes(app: express.Express): void {
       notFound: 'Attachment not found',
       fallback: 'Failed to resolve attachment URL',
       run: async (client, req) => {
-        const url = await client.getAttachmentRedirectUrl(req.params.attachmentId as string);
+        // ?documentId ties the attachment to a document the access rules can check;
+        // required while the connection is limited to certain collections.
+        const url = await client.getAttachmentRedirectUrl(req.params.attachmentId as string, {
+          documentId: qstr(req.query.documentId) || undefined,
+        });
         if (!url) throw notFoundError('Attachment not found, or Outline returned no download URL.');
         // Pre-signed and time-limited: whoever holds it can fetch the file, so it
         // is a credential, not an identifier.
@@ -10231,7 +10273,7 @@ function registerRestApiRoutes(app: express.Express): void {
         }
         res.json(result);
       } catch (err) {
-        sendOutlineError(res, err, route.notFound, route.fallback);
+        await sendOutlineError(res, err, route.notFound, route.fallback);
       }
     });
   }
@@ -10241,6 +10283,8 @@ function registerRestApiRoutes(app: express.Express): void {
 
   interface OutlineWriteRoute {
     path: string;
+    /** The MCP tool this route mirrors: its access-rule class decides whether read-only refuses it. */
+    tool: string;
     status?: 200 | 201;
     notFound: string;
     fallback: string;
@@ -10252,6 +10296,7 @@ function registerRestApiRoutes(app: express.Express): void {
   const OUTLINE_WRITE_ROUTES: ReadonlyArray<OutlineWriteRoute> = [
     {
       path: '/api/v1/outline/documents',
+      tool: 'createDocument',
       status: 201,
       notFound: 'Collection not found',
       fallback: 'Failed to create document',
@@ -10260,6 +10305,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/documents/:documentId/move',
+      tool: 'moveDocument',
       notFound: 'Document not found',
       fallback: 'Failed to move document',
       schema: (m) => m.moveDocumentRestSchema,
@@ -10267,24 +10313,28 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/documents/:documentId/archive',
+      tool: 'archiveDocument',
       notFound: 'Document not found',
       fallback: 'Failed to archive document',
       run: (m, c, _a, p) => m.performDocumentLifecycle(c, 'archive', p.documentId),
     },
     {
       path: '/api/v1/outline/documents/:documentId/unarchive',
+      tool: 'unarchiveDocument',
       notFound: 'Document not found',
       fallback: 'Failed to unarchive document',
       run: (m, c, _a, p) => m.performDocumentLifecycle(c, 'unarchive', p.documentId),
     },
     {
       path: '/api/v1/outline/documents/:documentId/restore',
+      tool: 'restoreDocument',
       notFound: 'Document not found',
       fallback: 'Failed to restore document',
       run: (m, c, _a, p) => m.performDocumentLifecycle(c, 'restore', p.documentId),
     },
     {
       path: '/api/v1/outline/documents/:documentId/unpublish',
+      tool: 'unpublishDocument',
       notFound: 'Document not found',
       fallback: 'Failed to unpublish document',
       schema: (m) => m.unpublishDocumentRestSchema,
@@ -10293,6 +10343,7 @@ function registerRestApiRoutes(app: express.Express): void {
     {
       // Static: must precede /documents/:documentId, which would take "import" as an id.
       path: '/api/v1/outline/documents/import',
+      tool: 'importHtmlDocument',
       status: 201,
       notFound: 'Collection or parent document not found',
       fallback: 'Failed to import document',
@@ -10301,6 +10352,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/attachments',
+      tool: 'uploadAttachment',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to upload attachment',
@@ -10309,6 +10361,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/comments/:commentId/update',
+      tool: 'updateComment',
       notFound: 'Comment not found',
       fallback: 'Failed to update comment',
       schema: (m) => m.updateCommentRestSchema,
@@ -10316,18 +10369,21 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/comments/:commentId/resolve',
+      tool: 'resolveComment',
       notFound: 'Comment not found',
       fallback: 'Failed to resolve comment',
       run: (m, c, _a, p) => m.performCommentResolution(c, 'resolve', p.commentId),
     },
     {
       path: '/api/v1/outline/comments/:commentId/reopen',
+      tool: 'reopenComment',
       notFound: 'Comment not found',
       fallback: 'Failed to reopen comment',
       run: (m, c, _a, p) => m.performCommentResolution(c, 'unresolve', p.commentId),
     },
     {
       path: '/api/v1/outline/documents/:documentId/comments',
+      tool: 'addComment',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to add comment',
@@ -10336,6 +10392,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/documents/:documentId',
+      tool: 'updateDocument',
       notFound: 'Document not found',
       fallback: 'Failed to update document',
       schema: (m) => m.updateDocumentRestSchema,
@@ -10345,6 +10402,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // Static, so it precedes nothing ambiguous — but kept adjacent to the
       // per-collection export so the pair reads as one feature.
       path: '/api/v1/outline/exports',
+      tool: 'exportAllCollections',
       notFound: 'Workspace not found',
       fallback: 'Failed to start workspace export',
       schema: (m) => m.exportRestSchema,
@@ -10352,6 +10410,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/collections/:collectionId/export',
+      tool: 'exportCollection',
       notFound: 'Collection not found',
       fallback: 'Failed to start collection export',
       schema: (m) => m.exportRestSchema,
@@ -10359,6 +10418,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/collections',
+      tool: 'createCollection',
       status: 201,
       notFound: 'Collection not found',
       fallback: 'Failed to create collection',
@@ -10367,6 +10427,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/collections/:collectionId/archive',
+      tool: 'archiveCollection',
       notFound: 'Collection not found',
       fallback: 'Failed to archive collection',
       schema: (m) => m.archiveCollectionRestSchema,
@@ -10374,12 +10435,14 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/collections/:collectionId/restore',
+      tool: 'restoreCollection',
       notFound: 'Collection not found',
       fallback: 'Failed to restore collection',
       run: (m, c, _a, p) => m.performCollectionLifecycle(c, 'restore', p.collectionId),
     },
     {
       path: '/api/v1/outline/collections/:collectionId',
+      tool: 'updateCollection',
       notFound: 'Collection not found',
       fallback: 'Failed to update collection',
       schema: (m) => m.updateCollectionRestSchema,
@@ -10392,7 +10455,7 @@ function registerRestApiRoutes(app: express.Express): void {
       try {
         // See the read loop above: client resolution belongs inside the try so a
         // failed token refresh answers JSON rather than Express's HTML page.
-        const client = await outlineRestClient(req, res);
+        const client = await outlineRestClient(req, res, route.tool);
         if (!client) return;
         const ops = await import('../outline/restOps.js');
         let args: unknown = {};
@@ -10408,7 +10471,7 @@ function registerRestApiRoutes(app: express.Express): void {
         const result = await route.run(ops, client, args, req.params as RouteParams);
         res.status(route.status ?? 200).json(result);
       } catch (err) {
-        sendOutlineError(res, err, route.notFound, route.fallback);
+        await sendOutlineError(res, err, route.notFound, route.fallback);
       }
     });
   }
@@ -11318,10 +11381,18 @@ function registerRestApiRoutes(app: express.Express): void {
    * built. The base-URL check has no fallback on purpose: there is no
    * api.redmine.com, so guessing a host would send the credential somewhere the
    * user never named.
+   *
+   * The client comes back wrapped in the connection's access rules
+   * (src/redmine/accessRules.ts), the same wrapper the MCP tools get. `tool`
+   * names the MCP tool a route mirrors: a write is refused on a read-only
+   * connection here, before the token refresh or anything else reaches Redmine.
+   * Rules that cannot be read throw AccessRuleDenied, which sendRedmineError
+   * answers 403.
    */
   async function redmineRestClient(
     req: ApiAuthenticatedRequest,
     res: Response,
+    tool?: string,
   ): Promise<RedmineClient | null> {
     const session = req.userSession;
     if (!session?.redmineAccessToken) {
@@ -11332,13 +11403,17 @@ function registerRestApiRoutes(app: express.Express): void {
       res.status(403).json({ error: 'Redmine connection is missing its instance URL. Reconnect from the dashboard and enter your Redmine URL.' });
       return null;
     }
+    const rulesMod = await import('../redmine/accessRules.js');
+    const { assertWriteAllowed } = await import('../accessRules/core.js');
+    const rules = await rulesMod.redmineRulesFor(session);
+    if (tool && rulesMod.REDMINE_TOOL_ACCESS[tool] === 'write') assertWriteAllowed(rules, rulesMod.REDMINE_RULES_LABEL, tool);
     const { maybeRefreshRedmineToken, getRedmineClient } = await import('../redmine/apiHelpers.js');
     // Doorkeeper expires access tokens in ~2h AND rotates the refresh token on
     // use. The helper is single-flight per connection precisely so two
     // concurrent REST calls cannot race to spend the same rotating refresh
     // token, which would kill the connection on the call after next.
     await maybeRefreshRedmineToken(session, REST_PROVIDER_LOG);
-    return getRedmineClient(session);
+    return rulesMod.ruleRedmineClient(getRedmineClient(session), rules, session.instanceId);
   }
 
   /**
@@ -11360,6 +11435,10 @@ function registerRestApiRoutes(app: express.Express): void {
     err: unknown,
     opts: { fallback: string; adminOnly?: boolean; permission?: string; baseUrl?: string },
   ): Promise<void> {
+    // The connection's own access rules: 403 with the rule's message, which
+    // names the rule to edit, never Redmine's "permission or disabled API" text.
+    const { sendAccessDenied } = await import('../accessRules/core.js');
+    if (sendAccessDenied(res, err)) return;
     const { mapRedmineError } = await import('../redmine/apiHelpers.js');
     let message = opts.fallback;
     try {
@@ -11885,7 +11964,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // POST /api/v1/redmine/issues - Create an issue
   app.post('/api/v1/redmine/issues', requireRedmineApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await redmineRestClient(req, res);
+      const client = await redmineRestClient(req, res, 'createIssue');
       if (!client) return;
       const { createIssueSchema } = await import('../redmine/server.js');
       const { issueBody } = await import('../redmine/ops.js');
@@ -11912,7 +11991,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // REPLACES the body.
   app.post('/api/v1/redmine/issues/:issueId', requireRedmineApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await redmineRestClient(req, res);
+      const client = await redmineRestClient(req, res, 'updateIssue');
       if (!client) return;
       const { updateIssueSchema } = await import('../redmine/server.js');
       const { issueBody } = await import('../redmine/ops.js');
@@ -11941,7 +12020,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // Not idempotent: a retried curl logs the hours twice.
   app.post('/api/v1/redmine/time-entries', requireRedmineApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await redmineRestClient(req, res);
+      const client = await redmineRestClient(req, res, 'createTimeEntry');
       if (!client) return;
       const { createTimeEntrySchema } = await import('../redmine/server.js');
       const { timeEntryBody } = await import('../redmine/ops.js');
@@ -11964,7 +12043,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // locking so a concurrent edit is rejected rather than clobbered.
   app.post('/api/v1/redmine/projects/:projectId/wiki/:title', requireRedmineApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await redmineRestClient(req, res);
+      const client = await redmineRestClient(req, res, 'updateWikiPage');
       if (!client) return;
       const { updateWikiPageSchema } = await import('../redmine/server.js');
       const { wikiPageBody } = await import('../redmine/ops.js');
@@ -11998,7 +12077,7 @@ function registerRestApiRoutes(app: express.Express): void {
           res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
           return;
         }
-        const client = await redmineRestClient(req, res);
+        const client = await redmineRestClient(req, res, route.tool);
         if (!client) return;
         const result = await route.run(client, parsed.data);
         res.status(result.status).json(result.body);

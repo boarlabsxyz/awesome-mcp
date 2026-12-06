@@ -25,8 +25,8 @@ import {
   bodyMarkdown,
   describeRevision,
   parseAttachmentIds,
-  withOutlineClient,
 } from './apiHelpers.js';
+import { withHiddenNote, withRuledOutlineClient } from './accessRules.js';
 import { registerMintRestBearerForCurl } from '../sharedTools/mintRestBearerForCurl.js';
 import { registerListRestEndpoints } from '../sharedTools/listRestEndpoints.js';
 // The write-parameter fields are defined ONCE in ./restOps.js and composed by both
@@ -94,7 +94,7 @@ outlineServer.addTool({
     documentId: z.string().describe('The Outline document ID (from documents.info).'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to read document', session, log, async (client) => {
+    withRuledOutlineClient('getDocument', 'Failed to read document', session, log, async (client) => {
       log.info(`Reading Outline document ${args.documentId}`);
       const doc = await client.getDocument(args.documentId);
       if (!doc) throw new UserError('Document not found.');
@@ -113,7 +113,7 @@ outlineServer.addTool({
     documentId: z.string().describe('The document ID to export.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to export document', session, log, async (client) => {
+    withRuledOutlineClient('exportDocument', 'Failed to export document', session, log, async (client) => {
       log.info(`Exporting Outline document ${args.documentId}`);
       return client.exportDocument(args.documentId);
     }),
@@ -136,16 +136,16 @@ outlineServer.addTool({
       .describe('Which statuses to include (default: published).'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to search documents', session, log, async (client) => {
+    withRuledOutlineClient('searchDocuments', 'Failed to search documents', session, log, async (client) => {
       log.info(`Searching Outline for "${args.query}"`);
-      const { data, pagination } = await client.searchDocuments({
+      const res = await client.searchDocuments({
         query: args.query,
         collectionId: args.collectionId,
         limit: args.limit,
         offset: args.offset,
         statusFilter: args.statusFilter,
       });
-      return formatSearchResults(data, pagination);
+      return withHiddenNote(formatSearchResults(res.data, res.pagination), res, res.data.length, args);
     }),
 });
 
@@ -158,13 +158,14 @@ outlineServer.addTool({
     collectionId: z.string().optional().describe('Restrict search to a single collection.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to look up document', session, log, async (client) => {
+    withRuledOutlineClient('getDocumentIdFromTitle', 'Failed to look up document', session, log, async (client) => {
       log.info(`Looking up Outline document by title "${args.query}"`);
-      const { data: results } = await client.searchDocuments({
+      const res = await client.searchDocuments({
         query: args.query,
         collectionId: args.collectionId,
       });
-      if (results.length === 0) return `No documents found matching '${args.query}'`;
+      const results = res.data;
+      if (results.length === 0) return withHiddenNote(`No documents found matching '${args.query}'`, res, 0);
       const needle = args.query.toLowerCase();
       const exact = results.find((r) => (r.document?.title ?? '').toLowerCase() === needle);
       const pick = exact ?? results[0];
@@ -186,9 +187,9 @@ outlineServer.addTool({
     offset: z.number().int().min(0).optional().default(0).describe('Skip N results for pagination.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to list recently updated documents', session, log, async (client) => {
+    withRuledOutlineClient('listRecentlyUpdatedDocuments', 'Failed to list recently updated documents', session, log, async (client) => {
       log.info(`Listing recently updated Outline documents (dateFilter=${args.dateFilter})`);
-      const { data: results } = await client.searchDocuments({
+      const res = await client.searchDocuments({
         query: '',
         collectionId: args.collectionId,
         limit: args.limit,
@@ -198,8 +199,8 @@ outlineServer.addTool({
         direction: 'DESC',
         dateFilter: args.dateFilter,
       });
-      const docs = results.map((r) => r.document ?? { id: '' });
-      return formatDocumentsList(docs, 'Recently Updated Documents');
+      const docs = res.data.map((r) => r.document ?? { id: '' });
+      return withHiddenNote(formatDocumentsList(docs, 'Recently Updated Documents'), res, docs.length, args);
     }),
 });
 
@@ -211,11 +212,11 @@ outlineServer.addTool({
     documentId: z.string().describe('The document ID to find backlinks for.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to fetch backlinks', session, log, async (client) => {
+    withRuledOutlineClient('getDocumentBacklinks', 'Failed to fetch backlinks', session, log, async (client) => {
       log.info(`Fetching backlinks for Outline document ${args.documentId}`);
       const docs = await client.listDocuments({ backlinkDocumentId: args.documentId });
-      if (docs.length === 0) return 'No documents link to this document.';
-      return formatDocumentsList(docs, 'Documents Linking to This Document');
+      if (docs.length === 0) return withHiddenNote('No documents link to this document.', docs, 0);
+      return withHiddenNote(formatDocumentsList(docs, 'Documents Linking to This Document'), docs, docs.length);
     }),
 });
 
@@ -225,10 +226,10 @@ outlineServer.addTool({
   description: 'Lists all archived Outline documents.',
   parameters: z.object({}),
   execute: (_args, { log, session }) =>
-    withOutlineClient('Failed to list archived documents', session, log, async (client) => {
+    withRuledOutlineClient('listArchivedDocuments', 'Failed to list archived documents', session, log, async (client) => {
       log.info('Listing archived Outline documents');
       const docs = await client.listArchivedDocuments();
-      return formatDocumentsList(docs, 'Archived Documents');
+      return withHiddenNote(formatDocumentsList(docs, 'Archived Documents'), docs, docs.length);
     }),
 });
 
@@ -238,10 +239,10 @@ outlineServer.addTool({
   description: 'Lists all Outline documents currently in the trash.',
   parameters: z.object({}),
   execute: (_args, { log, session }) =>
-    withOutlineClient('Failed to list trash', session, log, async (client) => {
+    withRuledOutlineClient('listTrash', 'Failed to list trash', session, log, async (client) => {
       log.info('Listing Outline trash');
       const docs = await client.listTrash();
-      return formatDocumentsList(docs, 'Documents in Trash');
+      return withHiddenNote(formatDocumentsList(docs, 'Documents in Trash'), docs, docs.length);
     }),
 });
 
@@ -253,7 +254,7 @@ outlineServer.addTool({
   description: 'Creates an Outline document in a collection: published or draft, nested, styled, or from a template (templateId).',
   parameters: z.object(createDocumentFields),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to create document', session, log, async (client) => {
+    withRuledOutlineClient('createDocument', 'Failed to create document', session, log, async (client) => {
       log.info(`Creating Outline document "${args.title}" in collection ${args.collectionId}`);
       const doc = await performCreateDocument(client, args);
       return `Document created successfully: ${doc.title ?? 'Untitled'} (ID: ${doc.id ?? 'unknown'})`
@@ -274,7 +275,7 @@ outlineServer.addTool({
     if (Object.values({ ...fields, append: undefined }).every((v) => v === undefined)) {
       throw new UserError('Provide at least one of title, text, template, icon, color, fullWidth, or publish.');
     }
-    return withOutlineClient('Failed to update document', session, log, async (client) => {
+    return withRuledOutlineClient('updateDocument', 'Failed to update document', session, log, async (client) => {
       log.info(`Updating Outline document ${documentId}${fields.findText !== undefined ? ' (passage edit)' : ''}`);
       const doc = await performUpdateDocument(client, documentId, fields);
       const published = fields.publish ? (doc.publishedAt ? ' Published.' : ' publish was sent, but the document shows no publish date.') : '';
@@ -297,7 +298,7 @@ outlineServer.addTool({
     if (!args.collectionId && !args.parentDocumentId) {
       throw new UserError('Specify at least one of collectionId or parentDocumentId.');
     }
-    return withOutlineClient('Failed to move document', session, log, async (client) => {
+    return withRuledOutlineClient('moveDocument', 'Failed to move document', session, log, async (client) => {
       log.info(`Moving Outline document ${args.documentId}`);
       await performMoveDocument(client, args.documentId, args);
       return 'Document moved successfully.';
@@ -313,7 +314,7 @@ outlineServer.addTool({
     documentId: z.string().describe('The document ID to archive.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to archive document', session, log, async (client) => {
+    withRuledOutlineClient('archiveDocument', 'Failed to archive document', session, log, async (client) => {
       log.info(`Archiving Outline document ${args.documentId}`);
       const doc = await performDocumentLifecycle(client, 'archive', args.documentId);
       return `Document archived successfully: ${doc.title ?? 'Untitled'}`;
@@ -328,7 +329,7 @@ outlineServer.addTool({
     documentId: z.string().describe('The document ID to unarchive.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to unarchive document', session, log, async (client) => {
+    withRuledOutlineClient('unarchiveDocument', 'Failed to unarchive document', session, log, async (client) => {
       log.info(`Unarchiving Outline document ${args.documentId}`);
       const doc = await performDocumentLifecycle(client, 'unarchive', args.documentId);
       return `Document unarchived successfully: ${doc.title ?? 'Untitled'}`;
@@ -343,7 +344,7 @@ outlineServer.addTool({
     documentId: z.string().describe('The document ID to restore from trash.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to restore document', session, log, async (client) => {
+    withRuledOutlineClient('restoreDocument', 'Failed to restore document', session, log, async (client) => {
       log.info(`Restoring Outline document ${args.documentId} from trash`);
       const doc = await performDocumentLifecycle(client, 'restore', args.documentId);
       return `Document restored successfully: ${doc.title ?? 'Untitled'}`;
@@ -359,7 +360,7 @@ outlineServer.addTool({
     ...unpublishDocumentFields,
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to unpublish document', session, log, async (client) => {
+    withRuledOutlineClient('unpublishDocument', 'Failed to unpublish document', session, log, async (client) => {
       log.info(`Unpublishing Outline document ${args.documentId}`);
       const doc = await performUnpublishDocument(client, args.documentId, args);
       const state = doc.publishedAt ? ' Outline still shows a publish date, so it may not have changed.' : ' It is a draft now.';
@@ -373,7 +374,7 @@ outlineServer.addTool({
   description: 'Creates an Outline document from HTML with Outline\'s importer, which also copies its images into the workspace.',
   parameters: z.object(importHtmlDocumentFields),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to import document', session, log, async (client) => {
+    withRuledOutlineClient('importHtmlDocument', 'Failed to import document', session, log, async (client) => {
       log.info(`Importing HTML into Outline (${args.html.length} chars)`);
       const doc = await performImportHtmlDocument(client, args);
       return `Document imported: ${doc.title ?? 'Untitled'} (ID: ${doc.id ?? 'unknown'})${doc.url ? `\nURL: ${doc.url}` : ''}`;
@@ -389,7 +390,7 @@ outlineServer.addTool({
     permanent: z.boolean().optional().default(false).describe('If true, permanently delete (no recovery).'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to delete document', session, log, async (client) => {
+    withRuledOutlineClient('deleteDocument', 'Failed to delete document', session, log, async (client) => {
       log.info(`Deleting Outline document ${args.documentId} (permanent=${args.permanent})`);
       if (args.permanent) {
         const res = await client.permanentlyDeleteDocument(args.documentId);
@@ -415,10 +416,10 @@ outlineServer.addTool({
     offset: z.number().int().min(0).optional().default(0).describe('Skip N results.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to list collections', session, log, async (client) => {
+    withRuledOutlineClient('listCollections', 'Failed to list collections', session, log, async (client) => {
       log.info(`Listing Outline collections (limit=${args.limit}, offset=${args.offset})`);
       const collections = await client.listCollections({ limit: args.limit, offset: args.offset });
-      return formatCollections(collections);
+      return withHiddenNote(formatCollections(collections), collections, collections.length, args);
     }),
 });
 
@@ -430,7 +431,7 @@ outlineServer.addTool({
     collectionId: z.string().describe('The collection ID.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to fetch collection structure', session, log, async (client) => {
+    withRuledOutlineClient('getCollectionStructure', 'Failed to fetch collection structure', session, log, async (client) => {
       log.info(`Fetching Outline collection structure ${args.collectionId}`);
       const nodes = await client.getCollectionDocuments(args.collectionId);
       return formatCollectionStructure(nodes);
@@ -443,7 +444,7 @@ outlineServer.addTool({
   description: 'Creates a new Outline collection.',
   parameters: z.object(createCollectionFields),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to create collection', session, log, async (client) => {
+    withRuledOutlineClient('createCollection', 'Failed to create collection', session, log, async (client) => {
       log.info(`Creating Outline collection "${args.name}"`);
       const c = await performCreateCollection(client, args);
       return `Collection created successfully: ${c.name ?? 'Untitled'} (ID: ${c.id ?? 'unknown'})`;
@@ -462,7 +463,7 @@ outlineServer.addTool({
     if (args.name === undefined && args.description === undefined && args.color === undefined && args.icon === undefined) {
       throw new UserError('Specify at least one field to update (name, description, color, or icon).');
     }
-    return withOutlineClient('Failed to update collection', session, log, async (client) => {
+    return withRuledOutlineClient('updateCollection', 'Failed to update collection', session, log, async (client) => {
       log.info(`Updating Outline collection ${args.collectionId}`);
       const c = await performUpdateCollection(client, args.collectionId, args);
       return `Collection updated successfully: ${c.name ?? 'Untitled'}`;
@@ -479,7 +480,7 @@ outlineServer.addTool({
     ...archiveCollectionFields,
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to archive collection', session, log, async (client) => {
+    withRuledOutlineClient('archiveCollection', 'Failed to archive collection', session, log, async (client) => {
       log.info(`Archiving Outline collection ${args.collectionId}`);
       const c = await performCollectionLifecycle(client, 'archive', args.collectionId, args);
       const state = 'archivedAt' in c ? (c.archivedAt ? '' : ' Outline does not show it as archived.') : '';
@@ -495,7 +496,7 @@ outlineServer.addTool({
     collectionId: z.string().describe('The collection ID.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to restore collection', session, log, async (client) => {
+    withRuledOutlineClient('restoreCollection', 'Failed to restore collection', session, log, async (client) => {
       log.info(`Restoring Outline collection ${args.collectionId}`);
       const c = await performCollectionLifecycle(client, 'restore', args.collectionId);
       return `Collection restored: ${c.name ?? 'Untitled'}.`;
@@ -510,7 +511,7 @@ outlineServer.addTool({
     collectionId: z.string().describe('The collection ID to delete.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to delete collection', session, log, async (client) => {
+    withRuledOutlineClient('deleteCollection', 'Failed to delete collection', session, log, async (client) => {
       log.info(`Deleting Outline collection ${args.collectionId}`);
       const res = await client.deleteCollection(args.collectionId);
       if (res?.success) return 'Collection and all its documents deleted successfully.';
@@ -527,7 +528,7 @@ outlineServer.addTool({
     format: z.enum(['outline-markdown', 'json', 'html']).optional().default('outline-markdown').describe('Export format.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to export collection', session, log, async (client) => {
+    withRuledOutlineClient('exportCollection', 'Failed to export collection', session, log, async (client) => {
       log.info(`Exporting Outline collection ${args.collectionId} as ${args.format}`);
       const op = await client.exportCollection(args.collectionId, args.format);
       if (!op) throw new UserError('Failed to start export operation.');
@@ -543,7 +544,7 @@ outlineServer.addTool({
     format: z.enum(['outline-markdown', 'json', 'html']).optional().default('outline-markdown').describe('Export format.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to export all collections', session, log, async (client) => {
+    withRuledOutlineClient('exportAllCollections', 'Failed to export all collections', session, log, async (client) => {
       log.info(`Exporting all Outline collections as ${args.format}`);
       const op = await client.exportAllCollections(args.format);
       if (!op) throw new UserError('Failed to start export operation.');
@@ -564,7 +565,7 @@ outlineServer.addTool({
     offset: z.number().int().min(0).optional().default(0).describe('Skip N results.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to list comments', session, log, async (client) => {
+    withRuledOutlineClient('listDocumentComments', 'Failed to list comments', session, log, async (client) => {
       log.info(`Listing comments for Outline document ${args.documentId}`);
       const { data, pagination } = await client.listDocumentComments({
         documentId: args.documentId,
@@ -585,7 +586,7 @@ outlineServer.addTool({
     includeAnchorText: z.boolean().optional().default(false).describe('Include the referenced document text.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to fetch comment', session, log, async (client) => {
+    withRuledOutlineClient('getComment', 'Failed to fetch comment', session, log, async (client) => {
       log.info(`Fetching Outline comment ${args.commentId}`);
       const c = await client.getComment(args.commentId, args.includeAnchorText);
       if (!c) throw new UserError('Comment not found.');
@@ -602,7 +603,7 @@ outlineServer.addTool({
     ...addCommentFields,
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to add comment', session, log, async (client) => {
+    withRuledOutlineClient('addComment', 'Failed to add comment', session, log, async (client) => {
       log.info(`Adding Outline comment on ${args.documentId}${args.parentCommentId ? ` (reply to ${args.parentCommentId})` : ''}`);
       const c = await performAddComment(client, args.documentId, args);
       const kind = args.parentCommentId ? 'Reply' : 'Comment';
@@ -622,7 +623,7 @@ outlineServer.addTool({
     ...updateCommentFields,
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to update comment', session, log, async (client) => {
+    withRuledOutlineClient('updateComment', 'Failed to update comment', session, log, async (client) => {
       log.info(`Updating Outline comment ${args.commentId}`);
       const c = await performUpdateComment(client, args.commentId, args);
       return `Comment updated (ID: ${c.id ?? args.commentId}).`;
@@ -635,7 +636,7 @@ outlineServer.addTool({
   description: 'Marks an Outline comment thread resolved (top-level comments only). Reopen it with reopenComment.',
   parameters: z.object({ commentId: z.string().describe('The top-level comment ID.') }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to resolve comment', session, log, async (client) => {
+    withRuledOutlineClient('resolveComment', 'Failed to resolve comment', session, log, async (client) => {
       log.info(`Resolving Outline comment ${args.commentId}`);
       const r = await performCommentResolution(client, 'resolve', args.commentId);
       return r.confirmed === false ? 'Outline accepted the request, but the comment does not show as resolved.' : 'Comment resolved.';
@@ -648,7 +649,7 @@ outlineServer.addTool({
   description: 'Reopens a resolved Outline comment thread.',
   parameters: z.object({ commentId: z.string().describe('The top-level comment ID.') }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to reopen comment', session, log, async (client) => {
+    withRuledOutlineClient('reopenComment', 'Failed to reopen comment', session, log, async (client) => {
       log.info(`Reopening Outline comment ${args.commentId}`);
       const r = await performCommentResolution(client, 'unresolve', args.commentId);
       return r.confirmed === false ? 'Outline accepted the request, but the comment still shows as resolved.' : 'Comment reopened.';
@@ -661,7 +662,7 @@ outlineServer.addTool({
   description: 'Permanently deletes an Outline comment, and with a top-level comment its replies. Cannot be undone. Only the author (or an admin) can delete.',
   parameters: z.object({ commentId: z.string().describe('The comment ID.') }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to delete comment', session, log, async (client) => {
+    withRuledOutlineClient('deleteComment', 'Failed to delete comment', session, log, async (client) => {
       log.info(`Deleting Outline comment ${args.commentId}`);
       const res = await client.deleteComment(args.commentId);
       if (res?.success) return 'Comment deleted.';
@@ -682,7 +683,7 @@ outlineServer.addTool({
     offset: z.number().int().min(0).optional().default(0).describe('Skip N results.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to list users', session, log, async (client) => {
+    withRuledOutlineClient('listUsers', 'Failed to list users', session, log, async (client) => {
       log.info('Listing Outline users');
       const { data, pagination } = await client.listUsers(args);
       return formatUsers(data, pagination, args.limit, args.offset);
@@ -695,7 +696,7 @@ outlineServer.addTool({
   description: 'Reads one Outline user\'s profile by ID.',
   parameters: z.object({ userId: z.string().describe('The user ID (from listUsers).') }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to read user', session, log, async (client) => {
+    withRuledOutlineClient('getUser', 'Failed to read user', session, log, async (client) => {
       log.info(`Reading Outline user ${args.userId}`);
       const u = await client.getUser(args.userId);
       if (!u) throw new UserError('User not found.');
@@ -716,10 +717,10 @@ outlineServer.addTool({
     offset: z.number().int().min(0).optional().default(0).describe('Skip N results.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to list templates', session, log, async (client) => {
+    withRuledOutlineClient('listTemplates', 'Failed to list templates', session, log, async (client) => {
       log.info('Listing Outline templates');
-      const { data, pagination } = await client.listTemplates(args);
-      return formatTemplates(data, pagination, args.limit, args.offset);
+      const res = await client.listTemplates(args);
+      return withHiddenNote(formatTemplates(res.data, res.pagination, args.limit, args.offset), res, res.data.length, args);
     }),
 });
 
@@ -729,7 +730,7 @@ outlineServer.addTool({
   description: 'Reads one Outline template with its content.',
   parameters: z.object({ templateId: z.string().describe('The template ID (from listTemplates).') }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to read template', session, log, async (client) => {
+    withRuledOutlineClient('getTemplate', 'Failed to read template', session, log, async (client) => {
       log.info(`Reading Outline template ${args.templateId}`);
       const t = await client.getTemplate(args.templateId);
       if (!t) throw new UserError('Template not found.');
@@ -749,7 +750,7 @@ outlineServer.addTool({
     offset: z.number().int().min(0).optional().default(0).describe('Skip N results.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to list revisions', session, log, async (client) => {
+    withRuledOutlineClient('listDocumentRevisions', 'Failed to list revisions', session, log, async (client) => {
       log.info(`Listing revisions of Outline document ${args.documentId}`);
       const { data, pagination } = await client.listRevisions(args);
       return formatRevisions(data, pagination, args.limit, args.offset);
@@ -762,7 +763,7 @@ outlineServer.addTool({
   description: 'Reads one saved version of an Outline document: its content, time and author.',
   parameters: z.object({ revisionId: z.string().describe('The revision ID (from listDocumentRevisions).') }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to read revision', session, log, async (client) => {
+    withRuledOutlineClient('getDocumentRevision', 'Failed to read revision', session, log, async (client) => {
       log.info(`Reading Outline revision ${args.revisionId}`);
       const r = await client.getRevision(args.revisionId);
       if (!r) throw new UserError('Revision not found.');
@@ -780,7 +781,7 @@ outlineServer.addTool({
     toRevisionId: z.string().optional().describe('The newer version. Omit to compare with the current document.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to compare revisions', session, log, async (client) => {
+    withRuledOutlineClient('compareDocumentRevisions', 'Failed to compare revisions', session, log, async (client) => {
       log.info(`Comparing revisions of Outline document ${args.documentId}`);
       const r = await performCompareRevisions(client, args.documentId, args.fromRevisionId, args.toRevisionId);
       return `${r.header}\n\n${r.diff.text}`;
@@ -797,7 +798,7 @@ outlineServer.addTool({
     documentId: z.string().describe('The document ID to scan.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to list attachments', session, log, async (client) => {
+    withRuledOutlineClient('listDocumentAttachments', 'Failed to list attachments', session, log, async (client) => {
       log.info(`Scanning Outline document ${args.documentId} for attachments`);
       const doc = await client.getDocument(args.documentId);
       if (!doc) throw new UserError('Document not found.');
@@ -812,11 +813,12 @@ outlineServer.addTool({
   description: 'Resolves an Outline attachment ID to a signed download URL by following the /api/attachments.redirect redirect.',
   parameters: z.object({
     attachmentId: z.string().describe('The attachment UUID.'),
+    documentId: z.string().optional().describe('The document that links the attachment. Required when the connection is limited to certain collections.'),
   }),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to resolve attachment URL', session, log, async (client) => {
+    withRuledOutlineClient('getAttachmentUrl', 'Failed to resolve attachment URL', session, log, async (client) => {
       log.info(`Resolving Outline attachment URL for ${args.attachmentId}`);
-      const url = await client.getAttachmentRedirectUrl(args.attachmentId);
+      const url = await client.getAttachmentRedirectUrl(args.attachmentId, { documentId: args.documentId });
       if (!url) throw new UserError('Failed to resolve attachment URL.');
       return url;
     }),
@@ -828,7 +830,7 @@ outlineServer.addTool({
   description: 'Uploads a file to Outline and returns its URL and the markdown to insert with updateDocument (not inserted automatically).',
   parameters: z.object(uploadAttachmentFields),
   execute: (args, { log, session }) =>
-    withOutlineClient('Failed to upload attachment', session, log, async (client) => {
+    withRuledOutlineClient('uploadAttachment', 'Failed to upload attachment', session, log, async (client) => {
       log.info(`Uploading attachment "${args.fileName}" (${args.contentType}) to Outline`);
       const r = await performUploadAttachment(client, args);
       return `Uploaded ${args.fileName} (${r.bytes} bytes) — attachment ID ${r.attachmentId}.\nInsert into a document with this markdown:\n${r.markdown}`;

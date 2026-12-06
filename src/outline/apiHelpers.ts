@@ -7,6 +7,7 @@ import { UserSession } from '../userSession.js';
 import { isPrivateHost } from '../util/baseUrlGuard.js';
 import { PRIVATE_ADDRESS, pinnedHttpsRequest } from '../util/pinnedHttps.js';
 import { refreshOutlineToken } from './oauthCallback.js';
+import { AccessRuleDenied } from '../accessRules/core.js';
 
 /**
  * Default base URL used only when no per-connection URL is stored and no
@@ -36,6 +37,8 @@ export type OutlineDocument = {
 
 export type OutlineCollection = {
   id: string;
+  /** The slug in the collection URL; Outline accepts it wherever an id goes. */
+  urlId?: string;
   name?: string;
   description?: string;
   color?: string;
@@ -45,6 +48,8 @@ export type OutlineCollection = {
 
 export type OutlineComment = {
   id: string;
+  /** The document the comment sits on; access rules check its collection. */
+  documentId?: string;
   createdBy?: { name?: string };
   createdAt?: string;
   updatedAt?: string;
@@ -585,8 +590,12 @@ export class OutlineClient {
     }
   }
 
-  /** Resolve an attachment ID to a signed download URL by following the redirect. */
-  async getAttachmentRedirectUrl(id: string): Promise<string> {
+  /**
+   * Resolve an attachment ID to a signed download URL by following the redirect.
+   * `opts.documentId` is not sent to Outline: the access-rules wrapper
+   * (./accessRules.ts) uses it to tie the attachment to a document it can check.
+   */
+  async getAttachmentRedirectUrl(id: string, _opts?: { documentId?: string }): Promise<string> {
     const res = await this.request<unknown>('POST', '/api/attachments.redirect', { id }, {
       redirect: 'follow',
     });
@@ -1170,6 +1179,9 @@ async function performOutlineRefresh(session: UserSession, log: OutlineToolLog):
 
 /** Translate an API/network error into a `UserError` with the given prefix. */
 export function mapOutlineError(prefix: string, error: any, log: OutlineToolLog): never {
+  // A refusal by the connection's own access rules already says which rule to
+  // edit; wrapping it would turn that into "Failed to …: …" and lose its 403.
+  if (error instanceof AccessRuleDenied) throw error;
   log.error(`${prefix}: ${error?.message ?? error}`);
   if (error?.status === 401 || error?.status === 403) {
     throw new UserError(`${prefix}: not authorized. Check that your Outline token has access.`);
