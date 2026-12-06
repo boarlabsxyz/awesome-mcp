@@ -30,9 +30,18 @@
 - **`dataValidation` `dropdownFromRange` is sent as a formula** (`=Sheet!A2:A9`); `clear` sends no rule. `addChart` needs bounded columns (first = categories) and returns `chartIds`.
 - **Check first on a live run:** BAR series `targetAxis: BOTTOM_AXIS`, `headerCount: 1` with a numeric first row.
 
+### Access rules (`accessRules.ts`; UNVERIFIED against the live API)
+- **Every tool is in `SHEETS_TOOL_ACCESS`; the server wraps `addTool` (`enforceRulesOnServer`, `src/google-drive/fileRules.ts`), so an unclassified tool throws at registration.** REST handlers call `enforceSheetsRest(session, '<mcpToolName>', args)` — the uncatalogued `POST /{id}/read` as `readSpreadsheet`.
+- **In scope = ID in `allowedSpreadsheets` (exact, IDs are case-sensitive) or inside an `allowedFolders` folder at any depth.** Neither list set = everything. Read-only refuses every write tool before any Google call.
+- **A spreadsheet Drive cannot see is refused under a folder allowlist** (`strictFolderVerdict`), because the Sheets API can open a file the Drive API refuses (a connection without the Drive scope); the folder walk alone would let it through.
+- **`createSpreadsheet` needs `parentFolderId` inside an allowed folder while any allowlist is set**; with only `allowedSpreadsheets` it is refused (a new file could never be on that list).
+- **`listGoogleSheets` / `GET /api/v1/sheets` filter and report the hidden count** (`hiddenByRules` on REST); never "none found" when the rules hid results.
+- **Limits:** every addressed spreadsheet costs a Drive `files.get` plus a parents walk (cached 60 s) while folders are set.
+
 ## Source Files
 
 | File | Contains |
 |------|----------|
 | `src/google-sheets/apiHelpers.ts` | A1 notation parsing, range operations |
 | `src/google-sheets/server.ts` | Tool definitions; exported write schemas and ops |
+| `src/google-sheets/accessRules.ts` | `SHEETS_TOOL_ACCESS`, spreadsheet scope, listing filter, `enforceSheetsRest` |

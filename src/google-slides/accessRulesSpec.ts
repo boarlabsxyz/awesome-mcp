@@ -12,7 +12,7 @@ export const slidesRulesSpec: ConnectorRulesSpec = {
       kind: 'list',
       key: 'allowedFolders',
       label: 'Allowed folders',
-      help: 'While set, only presentations inside these Drive folders, at any depth, can be reached. Paste a folder link or ID.',
+      help: 'While set, only presentations inside these Drive folders, at any depth, can be reached, and creating a presentation is refused (Google always creates it in My Drive root). Paste a folder link or ID.',
       placeholder: 'https://drive.google.com/drive/folders/…',
       tone: 'allow',
       canonical: canonicalDriveId,
