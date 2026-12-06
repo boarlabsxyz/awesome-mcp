@@ -2,6 +2,23 @@
 
 ## Rules and limitations
 
+### Access rules
+
+`allowedSpaces`/`allowedFolders`/`allowedLists` + `readOnly` (spec `accessRulesSpec.ts`, stored in `providerTokens.accessRules`, re-read on every call). Logic in `accessRules.ts`; REST gate in `restRules.ts`. All UNVERIFIED against the live API (fakes only).
+
+- **The three lists are one allowlist: in scope = list OR folder OR space allowed; all empty = unrestricted** — that is what the dialog promises.
+- **Entries are IDs or exact names (case-insensitive), resolved once per (connection, rule set) for 5 min** (`resolveClickUpScope`, cached in `cachedScope`; a rule edit changes the key). Numeric entries are looked up by ID (`getList`/`getFolder`); a name walks every space's folders/folderless lists. Allowed spaces/folders are also walked so their lists are placed without per-item lookups. **An entry matching nothing refuses every call, naming it** (fail closed) — a typo must not silently change the scope. Archived items match by ID only. A list created inside the 5 min is placed by a direct `getList` when addressed but is missing from listings until the cache expires; a list moved inside it keeps its old placement until then.
+- **Reads vs writes on tasks**: readable when the home list is in scope OR the task is shared into an in-scope list (`locations`, Tasks in Multiple Lists); writable only when the HOME list is in scope. Moves need the home list and the destination; add/remove-from-list need the home list and the target list; creates need the target container itself in scope (a merely navigable space/folder is not enough).
+- **Navigable containers**: a space/folder/workspace holding an allowed item is listed so the user can reach it; its other contents are hidden, and a navigable-only folder loses its nested hidden lists and `task_count` (it counts them).
+- **Listings say what they hid** (`hiddenByRulesLine` in MCP output; `hiddenByRules` in REST JSON, present only while an allowlist is set so unrestricted responses keep their shape). `filterTeamTasks` also reports ClickUp's page size (`upstreamCount`): page on that, not on the filtered count. Search/filter narrow server-side only when the allowlist is of ONE kind (ClickUp ANDs `space_ids`/`project_ids`/`list_ids`); the post-filter is always the guarantee.
+- **Comments, members, custom fields, tags, time entries follow their task.** `stopTimeEntry` names no task, so the running entry is read first (`GET /team/{id}/time_entries/current`). `getTimeEntries` sends `include_location_names` under an allowlist and filters on `task_location`; an entry without it is placed by reading its task (≤ `TASK_LOOKUP_BUDGET` distinct tasks, the rest hidden and counted as unchecked); an entry with no task is hidden.
+- **Docs follow `doc.parent` (4 space, 5 folder, 6 list).** Any other parent (workspace = 12) or none → refused/hidden under an allowlist, because the location cannot be checked. `createDoc` without a parent is refused. That doc objects carry `parent` on list/search payloads is UNVERIFIED — if they do not, every doc is hidden (closed, not open).
+- **Cannot be placed → refused while an allowlist is set**: attachment URLs (`getAttachmentInfo`, REST download — the URL names no task or doc), `createSpace` (a new space is outside every allowlist).
+- **Task events**: the webhook stays workspace-wide (one per user+workspace); subscribe/unsubscribe are writes and need the workspace to hold an allowed item. History is filtered on read by reading each event's task (budgeted); events of deleted tasks are hidden. The REST events route also no longer returns the subscription's `sharedSecret` (it did before).
+- **`readOnly` refuses every write before any upstream call**, `uploadClickUpDocImage` and `POST /api/v1/images` included (an upload under this connection).
+- **Every tool is classified in `CLICKUP_TOOL_ACCESS`; every REST route in `CLICKUP_REST_RULES`.** Tests fail on an unclassified tool, a route registered with `requireClickUpApiKey` that the table lacks (source scan of `webServer.ts`), or a catalog entry it lacks. At runtime an unclassified route is refused while any rule is set.
+- **REST: `requireClickUpApiKey` = service auth, then `clickUpRestRulesGate`** — the gate runs the route's checks (from `req.route.path`) before the handler and leaves the guard in `res.locals` (`clickUpRulesOf`) for listing handlers. A new ClickUp route needs a `CLICKUP_REST_RULES` entry, and a listing route must filter with the guard.
+
 ### Docs and Doc images
 
 - **Docs search is client-side** — `GET /api/v3/workspaces/{id}/docs` has no text-search or sort param (`limit` 10–100, default 50; opaque `cursor`/`next_cursor`). `listDocs` is the unfiltered call; matching/paging/ordering live once in `ClickUpClient` (`matchesDocQuery`, `sortDocsNewestFirst`, `searchAllDocs`) for MCP and REST — never add a per-caller filter.
@@ -84,6 +101,8 @@
 
 | File | Contains |
 |------|----------|
+| `src/clickup/accessRules.ts` | Access rules: resolution and cache, the per-call guard (`ClickUpRules`), `CLICKUP_TOOL_ACCESS` |
+| `src/clickup/restRules.ts` | REST gate `clickUpRestRulesGate` and the route classification `CLICKUP_REST_RULES` |
 | `src/clickup/restWrites.ts` | Each write's camelCase fields (`taskUpdateFields`, …) + op, shared by `server.ts` and `webServer.ts`; documents the native-vs-camelCase split |
 | `src/clickup/attachments.ts` | Attachment URL guard + token-carrying open (redirects, login-page refusal, status mapping), shared by the download route and `getAttachmentInfo` |
 | `src/clickup/docImageIngest.ts` | The one Doc image-ingest path (base64, guarded fetch, store, already-hosted check), shared by MCP and REST |

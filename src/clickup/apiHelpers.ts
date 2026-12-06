@@ -398,6 +398,12 @@ export class ClickUpClient {
     return this.request('GET', `/space/${spaceId}/folder${params}`);
   }
 
+  // A single folder by ID. Used by the access rules to place a folder in its
+  // space (src/clickup/accessRules.ts); the payload carries `space.id`.
+  async getFolder(folderId: string): Promise<any> {
+    return this.request('GET', `/folder/${encodeURIComponent(folderId)}`);
+  }
+
   async createFolder(spaceId: string, data: { name: string }): Promise<any> {
     return this.request('POST', `/space/${spaceId}/folder`, data);
   }
@@ -661,11 +667,23 @@ export class ClickUpClient {
     return this.request('GET', `/team/${teamId}/task${qs ? '?' + qs : ''}`);
   }
 
-  async searchTasks(teamId: string, query: string, page?: number, customFields?: Array<{ field_id: string; operator: string; value?: any }>, includeClosed?: boolean): Promise<any> {
+  async searchTasks(
+    teamId: string,
+    query: string,
+    page?: number,
+    customFields?: Array<{ field_id: string; operator: string; value?: any }>,
+    includeClosed?: boolean,
+    // Server-side narrowing the access rules add (taskSearchNarrowing); absent
+    // otherwise, so an unrestricted call sends exactly what it always did.
+    narrow?: { space_ids?: string[]; project_ids?: string[]; list_ids?: string[] },
+  ): Promise<any> {
     const params = new URLSearchParams();
     if (page !== undefined) params.set('page', String(page));
     if (includeClosed) params.set('include_closed', 'true');
     if (customFields?.length) params.set('custom_fields', JSON.stringify(customFields));
+    appendArrayFilter(params, 'space_ids', narrow?.space_ids);
+    appendArrayFilter(params, 'project_ids', narrow?.project_ids);
+    appendArrayFilter(params, 'list_ids', narrow?.list_ids);
     const result = await this.request<any>('GET', `/team/${teamId}/task?${params.toString()}`);
     // ClickUp's filtered team tasks endpoint doesn't support name filtering server-side.
     // Apply client-side case-insensitive substring match when query is provided.
@@ -844,13 +862,24 @@ export class ClickUpClient {
     start_date?: number;
     end_date?: number;
     assignee?: string;
+    // Asks ClickUp for each entry's task_location (list/folder/space), which
+    // the access rules filter on. Sent only when rules restrict the connection.
+    include_location_names?: boolean;
   }): Promise<any> {
     const searchParams = new URLSearchParams();
     if (params?.start_date) searchParams.set('start_date', String(params.start_date));
     if (params?.end_date) searchParams.set('end_date', String(params.end_date));
     if (params?.assignee) searchParams.set('assignee', params.assignee);
+    if (params?.include_location_names) searchParams.set('include_location_names', 'true');
     const qs = searchParams.toString();
     return this.request('GET', `/team/${teamId}/time_entries${qs ? '?' + qs : ''}`);
+  }
+
+  // The running time entry for the token's user, or `{ data: null }` when none
+  // runs. stopTimeEntry reads it first under access rules, because the stop
+  // call itself names no task.
+  async getRunningTimeEntry(teamId: string): Promise<any> {
+    return this.request('GET', `/team/${teamId}/time_entries/current`);
   }
 
   // === Webhooks ===

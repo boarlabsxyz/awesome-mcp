@@ -428,6 +428,12 @@ import { exchangeSupabaseOauthCode, SUPABASE_TOKEN_URL } from '../supabase/oauth
 // Type-only: erased at compile time, so the REST handlers can still import the
 // clients dynamically and keep them out of the web server's startup graph.
 import type { ClickUpClient } from '../clickup/apiHelpers.js';
+import {
+  clickUpRestRulesGate,
+  clickUpRulesOf,
+  hiddenByRulesField as clickUpHiddenField,
+  sendAccessDenied as sendClickUpAccessDenied,
+} from '../clickup/restRules.js';
 import type { OutlineClient } from '../outline/apiHelpers.js';
 import type { HubSpotClient } from '../hubspot/apiHelpers.js';
 import type { RedmineClient } from '../redmine/apiHelpers.js';
@@ -5026,7 +5032,14 @@ function registerRestApiRoutes(app: express.Express): void {
   const requireDriveApiKey = createServiceAuth('google-drive', 'drive');
   const requireGmailApiKey = createServiceAuth('google-gmail', 'gmail');
   const requireSlidesApiKey = createServiceAuth('google-slides', 'slides');
-  const requireClickUpApiKey = createServiceAuth('clickup', 'clickup');
+  // Auth, then the connection's access rules (src/clickup/restRules.ts): every
+  // ClickUp route is gated by its entry in CLICKUP_REST_RULES.
+  const clickUpServiceAuth = createServiceAuth('clickup', 'clickup');
+  const requireClickUpApiKey = (req: ApiAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> =>
+    clickUpServiceAuth(req, res, (err?: unknown) => {
+      if (err) { next(err); return; }
+      void clickUpRestRulesGate(req, res, next);
+    });
   const requireSlackApiKey = createServiceAuth('slack-bot', 'slack');
   const requirePeopleForceApiKey = createServiceAuth('peopleforce', 'peopleforce');
   const requireHubSpotApiKey = createServiceAuth('hubspot', 'hubspot');
@@ -6708,8 +6721,11 @@ function registerRestApiRoutes(app: express.Express): void {
       const { ClickUpClient } = await import('../clickup/apiHelpers.js');
       const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
       const result = await client.getWorkspaces();
-      res.json({ teams: result.teams || [] });
+      const rules = clickUpRulesOf(res);
+      const { items, hidden } = await rules.filterWorkspaces(result.teams || []);
+      res.json({ teams: items, ...clickUpHiddenField(rules, hidden) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to list workspaces' });
     }
   });
@@ -6720,8 +6736,11 @@ function registerRestApiRoutes(app: express.Express): void {
       const { ClickUpClient } = await import('../clickup/apiHelpers.js');
       const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
       const result = await client.getSpaces(req.params.workspaceId as string);
-      res.json({ spaces: result.spaces || [] });
+      const rules = clickUpRulesOf(res);
+      const { items, hidden } = await rules.filterSpaces(result.spaces || []);
+      res.json({ spaces: items, ...clickUpHiddenField(rules, hidden) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to list spaces' });
     }
   });
@@ -6744,8 +6763,12 @@ function registerRestApiRoutes(app: express.Express): void {
       const { ClickUpClient } = await import('../clickup/apiHelpers.js');
       const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
       const result = await client.getFolders(req.params.spaceId as string);
-      res.json({ folders: result.folders || [] });
+      const rules = clickUpRulesOf(res);
+      // A folder shown only for navigation keeps just its allowed lists and loses task_count.
+      const { items, hidden } = await rules.filterFolders(result.folders || [], req.params.spaceId as string);
+      res.json({ folders: items, ...clickUpHiddenField(rules, hidden) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to list folders' });
     }
   });
@@ -6768,8 +6791,11 @@ function registerRestApiRoutes(app: express.Express): void {
       const { ClickUpClient } = await import('../clickup/apiHelpers.js');
       const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
       const result = await client.getListsInFolder(req.params.folderId as string);
-      res.json({ lists: result.lists || [] });
+      const rules = clickUpRulesOf(res);
+      const { items, hidden } = await rules.filterLists(result.lists || [], { folderId: req.params.folderId as string });
+      res.json({ lists: items, ...clickUpHiddenField(rules, hidden) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to list lists' });
     }
   });
@@ -6780,8 +6806,11 @@ function registerRestApiRoutes(app: express.Express): void {
       const { ClickUpClient } = await import('../clickup/apiHelpers.js');
       const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
       const result = await client.getFolderlessLists(req.params.spaceId as string);
-      res.json({ lists: result.lists || [] });
+      const rules = clickUpRulesOf(res);
+      const { items, hidden } = await rules.filterLists(result.lists || [], { spaceId: req.params.spaceId as string });
+      res.json({ lists: items, ...clickUpHiddenField(rules, hidden) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to list lists' });
     }
   });
@@ -7004,6 +7033,9 @@ function registerRestApiRoutes(app: express.Express): void {
         parseCloseWindow,
       } = await import('../clickup/apiHelpers.js');
       const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
+      const rules = clickUpRulesOf(res);
+      // Server-side narrowing where the allowlist allows it; the post-filter is the guarantee.
+      const narrow = await rules.taskSearchNarrowing();
 
       const win = parseCloseWindow(req.query.closedAfter as string | undefined, req.query.closedBefore as string | undefined);
       if (win.error) { res.status(400).json({ error: win.error }); return; }
@@ -7013,20 +7045,23 @@ function registerRestApiRoutes(app: express.Express): void {
         // Bypass client.searchTasks's client-side name filter during pagination so
         // the loop's "page < 100 → stop" heuristic sees raw ClickUp page sizes.
         const collected = await collectTasksInCloseWindow(
-          async (p) => (await client.searchTasks(workspaceId, '', p, customFields, true)).tasks || [],
+          async (p) => (await client.searchTasks(workspaceId, '', p, customFields, true, narrow)).tasks || [],
           win.from,
           win.to,
         );
         if (collected.hitCap) { res.status(400).json({ error: formatCloseWindowCapMessage(collected.pagesScanned) }); return; }
         const q = query.toLowerCase();
         const filtered = query ? collected.tasks.filter((t: any) => t.name?.toLowerCase().includes(q)) : collected.tasks;
-        res.json({ tasks: filtered });
+        const visible = await rules.filterTasks(filtered);
+        res.json({ tasks: visible.items, ...clickUpHiddenField(rules, visible.hidden) });
         return;
       }
 
-      const result = await client.searchTasks(req.params.workspaceId as string, query, page, customFields);
-      res.json({ tasks: result.tasks || [] });
+      const result = await client.searchTasks(req.params.workspaceId as string, query, page, customFields, undefined, narrow);
+      const visible = await rules.filterTasks(result.tasks || []);
+      res.json({ tasks: visible.items, ...clickUpHiddenField(rules, visible.hidden) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to search tasks' });
     }
   });
@@ -7081,14 +7116,23 @@ function registerRestApiRoutes(app: express.Express): void {
         return;
       }
 
+      const rules = clickUpRulesOf(res);
+      if (!params.space_ids && !params.project_ids && !params.list_ids) {
+        // Narrow server-side to the allowlist; the post-filter is the guarantee.
+        Object.assign(params, await rules.taskSearchNarrowing());
+      }
       const result = await client.filterTeamTasks(req.params.workspaceId as string, params);
-      const tasks = result.tasks || [];
+      const raw = result.tasks || [];
+      const { items: tasks, hidden } = await rules.filterTasks(raw);
       if (negotiateFormat(req) === 'text') {
-        res.type('text/plain; charset=utf-8').send(formatTaskList(tasks));
+        const note = hidden ? `\n\n${hidden} task(s) hidden by this connection's access rules; ClickUp returned ${raw.length} on this page.` : '';
+        res.type('text/plain; charset=utf-8').send(formatTaskList(tasks) + note);
         return;
       }
-      res.json({ tasks });
+      // upstreamCount: page on ClickUp's count (100 = maybe more), not on tasks.length.
+      res.json({ tasks, ...clickUpHiddenField(rules, hidden), ...(rules.restricted ? { upstreamCount: raw.length } : {}) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to filter tasks' });
     }
   });
@@ -7140,8 +7184,20 @@ function registerRestApiRoutes(app: express.Express): void {
           limit: req.query.limit !== undefined ? parseInt(req.query.limit as string) : undefined,
         },
       );
-      res.json(result);
+      // Each event's task is read to place it; a deleted task cannot be placed, so its events are hidden.
+      const rules = clickUpRulesOf(res);
+      const { items: events, hidden, unchecked } = await rules.filterTaskEvents(result.events);
+      // The webhook's shared secret never leaves the process.
+      const subscription = result.subscription ? (({ sharedSecret: _s, ...rest }) => rest)(result.subscription) : undefined;
+      res.json({
+        ...result,
+        subscription,
+        events,
+        ...clickUpHiddenField(rules, hidden),
+        ...(rules.restricted ? { uncheckedByRules: unchecked } : {}),
+      });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to query task events' });
     }
   });
@@ -7156,9 +7212,13 @@ function registerRestApiRoutes(app: express.Express): void {
       const subs = await listSubscriptionsForUser(userId, req.query.workspaceId as string | undefined);
       // Redact shared_secret before returning — it's for HMAC verification
       // server-side only and must never leave the process.
-      const safe = subs.map(({ sharedSecret: _s, ...rest }) => rest);
-      res.json({ subscriptions: safe });
+      const rules = clickUpRulesOf(res);
+      const visible: typeof subs = [];
+      for (const s of subs) if (await rules.workspaceNavigable(s.workspaceId)) visible.push(s);
+      const safe = visible.map(({ sharedSecret: _s, ...rest }) => rest);
+      res.json({ subscriptions: safe, ...clickUpHiddenField(rules, subs.length - visible.length) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to list subscriptions' });
     }
   });
@@ -7325,8 +7385,11 @@ function registerRestApiRoutes(app: express.Express): void {
         limit: qint(req.query.limit, 100, { min: 10, max: 100 }),
         cursor: qstr(req.query.cursor) || undefined,
       });
-      res.json({ docs: docsFromEnvelope(result), nextCursor: cursorFromEnvelope(result) || null });
+      const rules = clickUpRulesOf(res);
+      const { items: docs, hidden } = await rules.filterDocs(docsFromEnvelope(result));
+      res.json({ docs, nextCursor: cursorFromEnvelope(result) || null, ...clickUpHiddenField(rules, hidden) });
     } catch (err) {
+      if (sendClickUpAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { fallback: 'Failed to list docs' });
     }
   });
@@ -7348,8 +7411,11 @@ function registerRestApiRoutes(app: express.Express): void {
       });
       // totalScanned/hitCap/rateLimited ride along so a caller can tell an
       // empty result apart from an incomplete scan.
-      res.json(scan);
+      const rules = clickUpRulesOf(res);
+      const { items: docs, hidden } = await rules.filterDocs(scan.docs);
+      res.json({ ...scan, docs, ...clickUpHiddenField(rules, hidden) });
     } catch (err) {
+      if (sendClickUpAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { fallback: 'Failed to search docs' });
     }
   });
@@ -7437,9 +7503,15 @@ function registerRestApiRoutes(app: express.Express): void {
       if (req.query.start_date) params.start_date = req.query.start_date;
       if (req.query.end_date) params.end_date = req.query.end_date;
       if (req.query.assignee) params.assignee = req.query.assignee;
+      const rules = clickUpRulesOf(res);
+      // task_location is what the rules filter on; entries without a task are hidden under an allowlist.
+      if (rules.restricted) params.include_location_names = true;
       const result = await client.getTimeEntries(req.params.workspaceId as string, params);
-      res.json(result);
+      if (!rules.restricted) { res.json(result); return; }
+      const { items, hidden, unchecked } = await rules.filterTimeEntries(result?.data || []);
+      res.json({ ...result, data: items, ...clickUpHiddenField(rules, hidden), uncheckedByRules: unchecked });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to get time entries' });
     }
   });
