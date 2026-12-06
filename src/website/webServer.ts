@@ -10582,17 +10582,24 @@ function registerRestApiRoutes(app: express.Express): void {
    * helper mutates the session in place, which is why getHubSpotClient is
    * called after it rather than before.
    */
+  //
+  // The client is the RULED one (src/hubspot/ruledClient.ts), opened for the
+  // endpoint's MCP tool: the connection's access rules are loaded (an
+  // unreadable store refuses), a write is refused on a read-only connection
+  // before anything else, and every client method enforces the record rules.
+  // A refusal is an AccessRuleDenied, which sendHubSpotError answers 403 with
+  // the rule's own message.
   async function hubspotRestClient(
     req: ApiAuthenticatedRequest,
     res: Response,
+    tool: string,
   ): Promise<HubSpotClient | null> {
     if (!req.userSession?.hubspotAccessToken) {
       res.status(403).json({ error: 'HubSpot connection required for REST. Connect via the dashboard.' });
       return null;
     }
-    const { maybeRefreshHubSpotToken, getHubSpotClient } = await import('../hubspot/apiHelpers.js');
-    await maybeRefreshHubSpotToken(req.userSession, REST_PROVIDER_LOG);
-    return getHubSpotClient(req.userSession);
+    const { openRuledHubSpotClient } = await import('../hubspot/ruledClient.js');
+    return openRuledHubSpotClient(req.userSession, tool, REST_PROVIDER_LOG);
   }
 
   /**
@@ -10614,6 +10621,8 @@ function registerRestApiRoutes(app: express.Express): void {
     err: unknown,
     opts: { notFound: string; fallback: string },
   ): Promise<void> {
+    const { sendAccessDenied } = await import('../accessRules/core.js');
+    if (sendAccessDenied(res, err)) return;
     const { parseHubSpotMissingScopes, formatHubSpotScopeError } = await import('../hubspot/apiHelpers.js');
     const required = parseHubSpotMissingScopes(err);
     const token = req.userSession?.hubspotAccessToken;
@@ -10639,10 +10648,11 @@ function registerRestApiRoutes(app: express.Express): void {
   // arguments, validated with its field object. Registered BEFORE the
   // POST /<label>/:id update routes further down, or Express would read
   // "search" as a record id and run an update.
+  const HUBSPOT_SEARCH_TOOLS = { companies: 'searchCompanies', contacts: 'searchContacts', deals: 'searchDeals' } as const;
   for (const label of ['companies', 'contacts', 'deals'] as const) {
     app.post(`/api/v1/hubspot/${label}/search`, requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
-        const client = await hubspotRestClient(req, res);
+        const client = await hubspotRestClient(req, res, HUBSPOT_SEARCH_TOOLS[label]);
         if (!client) return;
         const hs = await import('../hubspot/server.js');
         const parsed = hs.searchObjectsRestSchema(label).safeParse(req.body ?? {});
@@ -10652,7 +10662,9 @@ function registerRestApiRoutes(app: express.Express): void {
         }
         const { result, properties } = await hs.performSearchObjects(client, label, parsed.data);
         const helpers = await import('../hubspot/apiHelpers.js');
-        respondNegotiated(req, res, result, () => helpers.formatObjectList(result.results ?? [], label, properties));
+        const { withRulesNote } = await import('../hubspot/accessRules.js');
+        respondNegotiated(req, res, result, () =>
+          withRulesNote(helpers.formatObjectList(result.results ?? [], label, properties), result, label, result.results?.length ?? 0));
       } catch (err: any) {
         // No query and no filter: the caller's to fix, and it carries no status.
         if (err?.name === 'UserError' && typeof err?.code !== 'number') { res.status(400).json({ error: err.message }); return; }
@@ -10679,6 +10691,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // scopes instead of a bare permission denial.
   const HUBSPOT_RECENT_LIST_ROUTES: ReadonlyArray<{
     path: string;
+    tool: string;
     label: 'companies' | 'contacts' | 'deals';
     /** Recent-N search: builds the request body and runs it against the right endpoint. */
     fetch: (helpers: any, client: HubSpotClient, limit: number) => Promise<any>;
@@ -10689,6 +10702,7 @@ function registerRestApiRoutes(app: express.Express): void {
   }> = [
     {
       path: '/api/v1/hubspot/companies',
+      tool: 'getActiveCompanies',
       label: 'companies',
       fetch: (h, c, limit) => c.searchCompanies(h.recentCompaniesSearch(limit)),
       notFound: 'Companies not found',
@@ -10696,6 +10710,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/contacts',
+      tool: 'getActiveContacts',
       label: 'contacts',
       fetch: (h, c, limit) => c.searchContacts(h.recentContactsSearch(limit)),
       notFound: 'Contacts not found',
@@ -10703,6 +10718,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/deals',
+      tool: 'getActiveDeals',
       label: 'deals',
       fetch: (h, c, limit) => c.searchDeals(h.recentDealsSearch(limit)),
       listProperties: h => h.DEAL_SEARCH_PROPERTIES,
@@ -10714,13 +10730,14 @@ function registerRestApiRoutes(app: express.Express): void {
   for (const route of HUBSPOT_RECENT_LIST_ROUTES) {
     app.get(route.path, requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
-        const client = await hubspotRestClient(req, res);
+        const client = await hubspotRestClient(req, res, route.tool);
         if (!client) return;
         const helpers = await import('../hubspot/apiHelpers.js');
+        const { withRulesNote } = await import('../hubspot/accessRules.js');
         // 100 is HubSpot's own search page cap; the default matches the MCP tool's.
         const result = await route.fetch(helpers, client, qint(req.query.limit, 10, { min: 1, max: 100 }));
         respondNegotiated(req, res, result, () =>
-          helpers.formatObjectList(result.results ?? [], route.label, route.listProperties?.(helpers)));
+          withRulesNote(helpers.formatObjectList(result.results ?? [], route.label, route.listProperties?.(helpers)), result, route.label, result.results?.length ?? 0));
       } catch (err: any) {
         console.error(`Error on HubSpot ${route.path}:`, err);
         await sendHubSpotError(req, res, err, { notFound: route.notFound, fallback: route.fallback });
@@ -10734,6 +10751,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // does not exist" look identical.
   const HUBSPOT_OBJECT_ROUTES: ReadonlyArray<{
     path: string;
+    tool: string;
     param: 'companyId' | 'contactId' | 'dealId';
     fetch: (client: HubSpotClient, id: string, properties?: string[]) => Promise<any>;
     format: (helpers: any, result: any) => string;
@@ -10742,6 +10760,7 @@ function registerRestApiRoutes(app: express.Express): void {
   }> = [
     {
       path: '/api/v1/hubspot/companies/:companyId',
+      tool: 'getCompany',
       param: 'companyId',
       fetch: (c, id, properties) => c.getCompany(id, properties),
       format: (h, r) => h.formatCompany(r),
@@ -10750,6 +10769,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/contacts/:contactId',
+      tool: 'getContact',
       param: 'contactId',
       fetch: (c, id, properties) => c.getContact(id, properties),
       format: (h, r) => h.formatContact(r),
@@ -10758,6 +10778,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/deals/:dealId',
+      tool: 'getDeal',
       param: 'dealId',
       fetch: (c, id, properties) => c.getDeal(id, properties),
       format: (h, r) => h.formatDeal(r),
@@ -10769,7 +10790,7 @@ function registerRestApiRoutes(app: express.Express): void {
   for (const route of HUBSPOT_OBJECT_ROUTES) {
     app.get(route.path, requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
-        const client = await hubspotRestClient(req, res);
+        const client = await hubspotRestClient(req, res, route.tool);
         if (!client) return;
         const helpers = await import('../hubspot/apiHelpers.js');
         const properties = qarr(req.query.properties);
@@ -10798,12 +10819,11 @@ function registerRestApiRoutes(app: express.Express): void {
   // the details would read a truncated timeline as the whole history.
   app.get('/api/v1/hubspot/companies/:companyId/activity', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'getCompanyActivity');
       if (!client) return;
-      const { formatCompanyActivity } = await import('../hubspot/apiHelpers.js');
-      const { fetchCompanyActivity } = await import('../hubspot/server.js');
+      const { fetchCompanyActivity, renderCompanyActivity } = await import('../hubspot/server.js');
       const result = await fetchCompanyActivity(client, req.params.companyId as string);
-      respondNegotiated(req, res, result, () => formatCompanyActivity(result.details, result.omitted));
+      respondNegotiated(req, res, result, () => renderCompanyActivity(result));
     } catch (err: any) {
       console.error('Error fetching HubSpot company activity:', err);
       await sendHubSpotError(req, res, err, { notFound: 'Company not found', fallback: 'Failed to get company activity' });
@@ -10818,7 +10838,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // bound, so associatedCount is a floor rather than a count.
   app.get('/api/v1/hubspot/companies/:companyId/deals', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'getCompanyDeals');
       if (!client) return;
       const { fetchCompanyDeals, renderCompanyDeals } = await import('../hubspot/server.js');
       const result = await fetchCompanyDeals(client, {
@@ -10837,7 +10857,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // How a dealstage ID on a deal record becomes a stage name.
   app.get('/api/v1/hubspot/pipelines', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'listPipelines');
       if (!client) return;
       const objectType = qstr(req.query.objectType, 'deals');
       if (objectType !== 'deals' && objectType !== 'tickets') {
@@ -10845,8 +10865,11 @@ function registerRestApiRoutes(app: express.Express): void {
         return;
       }
       const { formatPipelines } = await import('../hubspot/apiHelpers.js');
+      const { withRulesNote } = await import('../hubspot/accessRules.js');
       const result = objectType === 'deals' ? await client.listDealPipelines() : await client.listPipelines(objectType);
-      respondNegotiated(req, res, result, () => formatPipelines(result.results ?? [], objectType === 'deals' ? 'deal' : 'ticket'));
+      const kind = objectType === 'deals' ? 'deal' : 'ticket';
+      respondNegotiated(req, res, result, () =>
+        withRulesNote(formatPipelines(result.results ?? [], kind), result, `${kind} pipelines`, result.results?.length ?? 0));
     } catch (err: any) {
       console.error('Error listing HubSpot pipelines:', err);
       await sendHubSpotError(req, res, err, { notFound: 'Pipelines not found', fallback: 'Failed to list pipelines' });
@@ -10856,7 +10879,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/hubspot/tickets/search - Tickets by open/closed state, pipeline, stage, text, last change
   app.get('/api/v1/hubspot/tickets/search', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'searchTickets');
       if (!client) return;
       // A repeated ?pipelineId=0&pipelineId=1 arrives as an array, which qstr
       // drops to '': the filter would vanish and tickets from every pipeline
@@ -10881,9 +10904,9 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid query', issues: parsed.error.flatten() });
         return;
       }
-      const { formatTickets } = await import('../hubspot/apiHelpers.js');
+      const { renderTickets } = await import('../hubspot/server.js');
       const result = await fetchTicketsSearch(client, parsed.data);
-      respondNegotiated(req, res, result, () => formatTickets(result.results ?? [], result.total, result.paging?.next?.after));
+      respondNegotiated(req, res, result, () => renderTickets(result));
     } catch (err: any) {
       console.error('Error searching HubSpot tickets:', err);
       if (err?.name === 'UserError' && typeof err?.code !== 'number') { res.status(400).json({ error: err.message }); return; }
@@ -10896,7 +10919,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/hubspot/users and /teams - Account users and teams (settings.users.read / .teams.read)
   app.get('/api/v1/hubspot/users', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'listUsers');
       if (!client) return;
       const { formatUsers } = await import('../hubspot/apiHelpers.js');
       const result = await client.listUsers({ limit: qint(req.query.limit, 100, { min: 1, max: 100 }), after: qstr(req.query.after) || undefined });
@@ -10909,7 +10932,7 @@ function registerRestApiRoutes(app: express.Express): void {
 
   app.get('/api/v1/hubspot/teams', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'listTeams');
       if (!client) return;
       const { formatTeams } = await import('../hubspot/apiHelpers.js');
       const result = await client.listTeams();
@@ -10924,7 +10947,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // One upstream call per thread on top of the list, so ?limit is the cost knob.
   app.get('/api/v1/hubspot/conversations', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'getRecentConversations');
       if (!client) return;
       const { formatThreads } = await import('../hubspot/apiHelpers.js');
       const { fetchRecentConversations } = await import('../hubspot/server.js');
@@ -10946,15 +10969,14 @@ function registerRestApiRoutes(app: express.Express): void {
   // this is never built from a date string here.
   app.get('/api/v1/hubspot/tickets', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'getTickets');
       if (!client) return;
       const criteria = qstr(req.query.criteria, 'default');
       if (criteria !== 'default' && criteria !== 'Closed') {
         res.status(400).json({ error: "criteria must be 'default' or 'Closed'" });
         return;
       }
-      const { formatTickets } = await import('../hubspot/apiHelpers.js');
-      const { fetchTickets } = await import('../hubspot/server.js');
+      const { fetchTickets, renderTickets } = await import('../hubspot/server.js');
       const result = await fetchTickets(client, {
         criteria,
         limit: qint(req.query.limit, 50, { min: 1, max: 100 }),
@@ -10974,7 +10996,7 @@ function registerRestApiRoutes(app: express.Express): void {
         maxRetries: qint(req.query.maxRetries, 3, { min: 0, max: 3 }),
         retryDelay: qint(req.query.retryDelay, 1, { min: 0, max: 2 }),
       });
-      respondNegotiated(req, res, result, () => formatTickets(result.results ?? [], result.total, result.paging?.next?.after));
+      respondNegotiated(req, res, result, () => renderTickets(result));
     } catch (err: any) {
       console.error('Error listing HubSpot tickets:', err);
       await sendHubSpotError(req, res, err, { notFound: 'Tickets not found', fallback: 'Failed to get tickets' });
@@ -10984,7 +11006,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/hubspot/tickets/:ticketId/conversation-threads
   app.get('/api/v1/hubspot/tickets/:ticketId/conversation-threads', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'getTicketConversationThreads');
       if (!client) return;
       const { formatThreads } = await import('../hubspot/apiHelpers.js');
       const { fetchTicketConversationThreads } = await import('../hubspot/server.js');
@@ -11004,7 +11026,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'objectType must be companies, contacts or deals' });
         return;
       }
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'getProperty');
       if (!client) return;
       const { formatProperty } = await import('../hubspot/apiHelpers.js');
       const result = await client.getProperty(objectType, req.params.propertyName as string);
@@ -11031,7 +11053,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // POST /api/v1/hubspot/companies - Create a company (deduped by name)
   app.post('/api/v1/hubspot/companies', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'createCompany');
       if (!client) return;
       const { createCompanySchema, performCreateCompany } = await import('../hubspot/server.js');
       const parsed = createCompanySchema.safeParse(req.body);
@@ -11053,7 +11075,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // POST /api/v1/hubspot/contacts - Create a contact (deduped by name + company)
   app.post('/api/v1/hubspot/contacts', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'createContact');
       if (!client) return;
       const { createContactSchema, performCreateContact } = await import('../hubspot/server.js');
       const parsed = createContactSchema.safeParse(req.body);
@@ -11074,7 +11096,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // Not idempotent — a retried curl makes a second deal.
   app.post('/api/v1/hubspot/deals', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'createDeal');
       if (!client) return;
       const { createDealSchema } = await import('../hubspot/server.js');
       const parsed = createDealSchema.safeParse(req.body);
@@ -11098,6 +11120,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // contract — and the honesty about a failed association — lives in one place.
   const HUBSPOT_ENGAGEMENT_ROUTES: ReadonlyArray<{
     path: string;
+    tool: string;
     type: 'notes' | 'tasks' | 'calls' | 'meetings' | 'emails';
     label: string;
     schemaName: 'createNoteSchema' | 'createTaskSchema' | 'logCallSchema' | 'logMeetingSchema' | 'logEmailSchema';
@@ -11106,6 +11129,7 @@ function registerRestApiRoutes(app: express.Express): void {
   }> = [
     {
       path: '/api/v1/hubspot/notes',
+      tool: 'createNote',
       type: 'notes',
       label: 'note',
       schemaName: 'createNoteSchema',
@@ -11114,6 +11138,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/tasks',
+      tool: 'createTask',
       type: 'tasks',
       label: 'task',
       schemaName: 'createTaskSchema',
@@ -11122,6 +11147,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/calls',
+      tool: 'logCall',
       type: 'calls',
       label: 'call',
       schemaName: 'logCallSchema',
@@ -11135,6 +11161,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/meetings',
+      tool: 'logMeeting',
       type: 'meetings',
       label: 'meeting',
       schemaName: 'logMeetingSchema',
@@ -11149,6 +11176,7 @@ function registerRestApiRoutes(app: express.Express): void {
     {
       // Records an email on the timeline; nothing is sent.
       path: '/api/v1/hubspot/emails',
+      tool: 'logEmail',
       type: 'emails',
       label: 'email',
       schemaName: 'logEmailSchema',
@@ -11160,7 +11188,7 @@ function registerRestApiRoutes(app: express.Express): void {
   for (const route of HUBSPOT_ENGAGEMENT_ROUTES) {
     app.post(route.path, requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
-        const client = await hubspotRestClient(req, res);
+        const client = await hubspotRestClient(req, res, route.tool);
         if (!client) return;
         const hubspot = await import('../hubspot/server.js');
         const parsed = hubspot[route.schemaName].safeParse(req.body);
@@ -11194,7 +11222,7 @@ function registerRestApiRoutes(app: express.Express): void {
   for (const route of HUBSPOT_WRITE_ROUTES) {
     app.post(route.path, requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
-        const client = await hubspotRestClient(req, res);
+        const client = await hubspotRestClient(req, res, route.tool);
         if (!client) return;
         const hubspot = await import('../hubspot/server.js');
         const parsed = route.schema(hubspot).safeParse(hubspotWriteArgs(route, req));
