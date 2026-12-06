@@ -5050,6 +5050,24 @@ function registerRestApiRoutes(app: express.Express): void {
     });
   }
 
+  // === Google Docs access rules ===
+  // Every /api/v1/docs handler runs the same checks as the MCP tool it mirrors
+  // (src/google-docs/accessRules.ts, keyed by that tool's name), before any
+  // Google call of its own: read-only, allowed folders, hidden titles. A refusal
+  // is a 403 carrying the rule's message (sendAccessDenied), never a 404 or 500.
+  const docsAccessRules = () => import('../google-docs/accessRules.js');
+  async function guardDocs(req: ApiAuthenticatedRequest, toolName: string, args: Record<string, unknown>) {
+    const m = await docsAccessRules();
+    const rules = await m.loadDocsRules(req.userSession);
+    await m.checkDocsTool(req.userSession, rules, toolName, args);
+    return rules;
+  }
+  async function sendDocsAccessDenied(res: Response, err: unknown): Promise<boolean> {
+    if ((err as { name?: unknown })?.name !== 'AccessRuleDenied') return false;
+    const { sendAccessDenied } = await import('../accessRules/core.js');
+    return sendAccessDenied(res, err);
+  }
+
   // POST /api/v1/docs/read - Read a Google Doc
   app.post('/api/v1/docs/read', requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
@@ -5059,6 +5077,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'documentId is required' });
         return;
       }
+      await guardDocs(req, 'readGoogleDoc', { documentId });
 
       const docs = req.userSession!.googleDocs;
       const needsTabsContent = !!tabId;
@@ -5134,6 +5153,7 @@ function registerRestApiRoutes(app: express.Express): void {
         length: textContent.length,
       });
     } catch (err: any) {
+      if (await sendDocsAccessDenied(res, err)) return;
       console.error('Error reading doc:', err);
       if (err.code === 404) {
         res.status(404).json({ error: 'Document not found' });
@@ -5150,6 +5170,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // path first instead of treating "recent" as a documentId.
   app.get('/api/v1/docs/recent', requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      const rules = await guardDocs(req, 'getRecentGoogleDocs', {});
       const drive = req.userSession!.googleDrive;
       const maxResults = qint(req.query.maxResults, 20, { max: 200 });
       const response = await drive.files.list({
@@ -5160,8 +5181,13 @@ function registerRestApiRoutes(app: express.Express): void {
         supportsAllDrives: true,
         includeItemsFromAllDrives: true,
       });
-      res.json({ files: response.data.files || [] });
+      // Filtered by the access rules; hiddenByRules says how many were dropped,
+      // so a short list never reads as the whole of it.
+      const { filterDocsListing } = await docsAccessRules();
+      const { kept, hidden } = await filterDocsListing(req.userSession, rules, response.data.files || []);
+      res.json({ files: kept, hiddenByRules: hidden });
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { fallback: 'Failed to list recent docs' });
     }
   });
@@ -5184,6 +5210,7 @@ function registerRestApiRoutes(app: express.Express): void {
       const maxLength = Math.max(qint(req.query.maxLength, 0), 0);
       const wantText = negotiateFormat(req) === 'text';
 
+      await guardDocs(req, 'readGoogleDoc', { documentId });
       const docs = req.userSession!.googleDocs;
       const docResponse = await docs.documents.get({
         documentId,
@@ -5224,6 +5251,7 @@ function registerRestApiRoutes(app: express.Express): void {
       }
       res.json(result.payload);
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       console.error('Error reading doc:', err);
       sendUpstreamError(res, err, { notFound: 'Document not found', fallback: 'Failed to read document' });
     }
@@ -5244,6 +5272,7 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/docs/:documentId/comments', requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const documentId = req.params.documentId as string;
+      await guardDocs(req, 'listComments', { documentId });
       const { fetchDocumentThreads, projectCommentThread } = await import('../google-docs/commentReads.js');
       const threads = await fetchDocumentThreads(req.userSession!.googleDocs, documentId);
       res.json({
@@ -5252,6 +5281,7 @@ function registerRestApiRoutes(app: express.Express): void {
         comments: threads.comments.map(projectCommentThread),
       });
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       console.error('Error listing comments:', err);
       sendUpstreamError(res, err, { notFound: 'Document not found', fallback: 'Failed to list comments' });
     }
@@ -5261,10 +5291,12 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/docs/:documentId/suggestions', requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const documentId = req.params.documentId as string;
+      await guardDocs(req, 'listSuggestions', { documentId });
       const { fetchDocumentThreads } = await import('../google-docs/commentReads.js');
       const threads = await fetchDocumentThreads(req.userSession!.googleDocs, documentId);
       res.json({ documentId, count: threads.suggestions.length, suggestions: threads.suggestions });
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       console.error('Error listing suggestions:', err);
       sendUpstreamError(res, err, { notFound: 'Document not found', fallback: 'Failed to list suggestions' });
     }
@@ -5280,6 +5312,7 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       const documentId = req.params.documentId as string;
       const commentId = req.params.commentId as string;
+      await guardDocs(req, 'getComment', { documentId, commentId });
       const { fetchDocumentThreads, findCommentThread, projectCommentThread } = await import('../google-docs/commentReads.js');
       const threads = await fetchDocumentThreads(req.userSession!.googleDocs, documentId);
       const thread = findCommentThread(threads, commentId);
@@ -5293,6 +5326,7 @@ function registerRestApiRoutes(app: express.Express): void {
       }
       res.json({ documentId, ...projectCommentThread(thread) });
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       console.error('Error getting comment:', err);
       sendUpstreamError(res, err, { notFound: 'Document not found', fallback: 'Failed to get comment' });
     }
@@ -5308,6 +5342,7 @@ function registerRestApiRoutes(app: express.Express): void {
       const detailed = req.query.detailed === 'true';
       const tabId = qstr(req.query.tabId) || undefined;
 
+      await guardDocs(req, 'inspectDocStructure', { documentId });
       const docs = req.userSession!.googleDocs;
       const docResponse = await docs.documents.get({ documentId, includeTabsContent: true });
       if (!docResponse.data) {
@@ -5318,6 +5353,7 @@ function registerRestApiRoutes(app: express.Express): void {
       const { parseDocStructure } = await import('../google-docs/apiHelpers.js');
       res.json(parseDocStructure(docResponse.data, detailed, tabId));
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       console.error('Error inspecting doc structure:', err);
       sendUpstreamError(res, err, { notFound: 'Document not found', fallback: 'Failed to inspect document structure' });
     }
@@ -5346,6 +5382,8 @@ function registerRestApiRoutes(app: express.Express): void {
   interface DocsWriteRoute {
     /** Express path. Registration order is the array order, so static paths first. */
     path: string;
+    /** The MCP tool this endpoint mirrors: its access-rules classification is this route's (src/google-docs/accessRules.ts). */
+    tool: string;
     /** Success status. 201 where a resource is created, 200 for an in-place change. */
     status?: 200 | 201;
     notFound: string;
@@ -5366,6 +5404,7 @@ function registerRestApiRoutes(app: express.Express): void {
     // Static paths first, so `import` is never read as a documentId.
     {
       path: '/api/v1/docs/import',
+      tool: 'importToGoogleDoc',
       status: 201,
       notFound: 'Parent folder not found',
       fallback: 'Failed to import content',
@@ -5377,6 +5416,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/import/docx',
+      tool: 'importDocx',
       status: 201,
       notFound: 'Source file not found',
       fallback: 'Failed to import DOCX',
@@ -5388,6 +5428,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/append',
+      tool: 'appendToGoogleDoc',
       notFound: 'Document not found',
       fallback: 'Failed to append to document',
       load: async () => ({
@@ -5397,6 +5438,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/text',
+      tool: 'insertText',
       notFound: 'Document not found',
       fallback: 'Failed to insert text',
       load: async () => ({
@@ -5406,6 +5448,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/batchUpdate',
+      tool: 'batchUpdateDoc',
       notFound: 'Document not found',
       fallback: 'Failed to apply batch update',
       load: async () => ({
@@ -5415,6 +5458,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/find-replace',
+      tool: 'findAndReplace',
       notFound: 'Document not found',
       fallback: 'Failed to replace text',
       load: async () => ({
@@ -5427,6 +5471,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // sign-off. A POST to an action path rather than a DELETE on the range, so
       // the call site reads as deliberate.
       path: '/api/v1/docs/:documentId/ranges/delete',
+      tool: 'deleteRange',
       notFound: 'Document not found',
       fallback: 'Failed to delete range',
       project: (result, args) => ({ documentId: args.documentId, deleted: true, ...result }),
@@ -5437,6 +5482,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/text-style',
+      tool: 'applyTextStyle',
       notFound: 'Document not found',
       fallback: 'Failed to apply text style',
       // fields: null means no style key was recognised, so nothing was written —
@@ -5449,6 +5495,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/paragraph-style',
+      tool: 'applyParagraphStyle',
       notFound: 'Document not found',
       fallback: 'Failed to apply paragraph style',
       project: (result, args) => ({ documentId: args.documentId, applied: result.fields !== null, ...result }),
@@ -5459,6 +5506,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/format-matching-text',
+      tool: 'formatMatchingText',
       notFound: 'Document not found',
       fallback: 'Failed to format text',
       project: (result, args) => ({ documentId: args.documentId, applied: result.fields !== null, ...result }),
@@ -5469,6 +5517,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/tables',
+      tool: 'insertTable',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to insert table',
@@ -5481,6 +5530,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // Table structure and cell formatting. Row and column DELETE is MCP-only:
       // it removes content with no REST sign-off.
       path: '/api/v1/docs/:documentId/tables/structure',
+      tool: 'modifyTableStructure',
       notFound: 'Document not found',
       fallback: 'Failed to modify table',
       load: async () => ({
@@ -5490,6 +5540,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/tables/cell-style',
+      tool: 'formatTableCells',
       notFound: 'Document not found',
       fallback: 'Failed to format table cells',
       load: async () => ({
@@ -5500,6 +5551,7 @@ function registerRestApiRoutes(app: express.Express): void {
     {
       // Tab DELETE is MCP-only: it takes the tab's content and every nested tab.
       path: '/api/v1/docs/:documentId/tabs',
+      tool: 'createDocumentTab',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to create tab',
@@ -5510,6 +5562,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/tabs/:tabId/update',
+      tool: 'updateDocumentTab',
       notFound: 'Document not found',
       fallback: 'Failed to update tab',
       load: async () => ({
@@ -5519,6 +5572,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/footnotes',
+      tool: 'createFootnote',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to create footnote',
@@ -5529,6 +5583,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/page-breaks',
+      tool: 'insertPageBreak',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to insert page break',
@@ -5539,6 +5594,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/images/from-url',
+      tool: 'insertImageFromUrl',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to insert image',
@@ -5549,6 +5605,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/images',
+      tool: 'insertLocalImage',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to insert image',
@@ -5564,6 +5621,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // An export that MUTATES: the PDF is written to Drive. The op lives with the
       // Drive handlers, which is where the tool already kept it.
       path: '/api/v1/docs/:documentId/export/pdf',
+      tool: 'exportDocToPdf',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to export document',
@@ -5581,6 +5639,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // the Drive API filed it unanchored whatever anchor it was handed. `id` is
       // therefore a Docs commentId — the same key in a different id space.
       path: '/api/v1/docs/:documentId/comments',
+      tool: 'addComment',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to add comment',
@@ -5608,6 +5667,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/comments/:commentId/replies',
+      tool: 'replyToComment',
       status: 201,
       notFound: 'Comment thread not found',
       fallback: 'Failed to reply to comment',
@@ -5622,6 +5682,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // body key on the route above, because path params are merged OVER the body
       // and a request carrying both ids is refused — one path, one thread kind.
       path: '/api/v1/docs/:documentId/suggestions/:suggestionId/replies',
+      tool: 'replyToComment',
       status: 201,
       notFound: 'Suggestion thread not found',
       fallback: 'Failed to reply to suggestion',
@@ -5636,6 +5697,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // answers ALL_FAILED_UNKNOWN_REASON throws, and anything short of ALL_SAVED
       // comes back confirmed:false rather than as a success.
       path: '/api/v1/docs/:documentId/comments/:commentId/resolve',
+      tool: 'resolveComment',
       notFound: 'Comment thread not found',
       fallback: 'Failed to resolve comment',
       load: async () => ({
@@ -5645,6 +5707,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/comments/:commentId/reopen',
+      tool: 'reopenComment',
       notFound: 'Comment thread not found',
       fallback: 'Failed to reopen comment',
       load: async () => ({
@@ -5656,6 +5719,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // Reassignment only. Google refuses to put an assignee on a thread that was
       // created without one, so the 400 is rewritten in the op to say so.
       path: '/api/v1/docs/:documentId/comments/:commentId/assign',
+      tool: 'assignComment',
       notFound: 'Comment thread not found',
       fallback: 'Failed to assign comment',
       load: async () => ({
@@ -5667,6 +5731,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // DESTRUCTIVE in effect, exposed with explicit sign-off: it overwrites a
       // post's text and the previous version cannot be read back through the API.
       path: '/api/v1/docs/:documentId/comments/:commentId/posts/:postId/update',
+      tool: 'updateCommentPost',
       notFound: 'Comment post not found',
       fallback: 'Failed to update comment post',
       load: async () => ({
@@ -5678,6 +5743,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // DESTRUCTIVE, exposed with explicit sign-off. POST to an action path rather
       // than DELETE on the resource.
       path: '/api/v1/docs/:documentId/comments/:commentId/delete',
+      tool: 'deleteComment',
       notFound: 'Comment thread not found',
       fallback: 'Failed to delete comment',
       load: async () => ({
@@ -5689,6 +5755,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // DESTRUCTIVE, exposed with explicit sign-off. Narrower than the thread
       // delete above, which was already live: this removes one reply.
       path: '/api/v1/docs/:documentId/comments/:commentId/posts/:postId/delete',
+      tool: 'deleteCommentReply',
       notFound: 'Comment post not found',
       fallback: 'Failed to delete comment reply',
       load: async () => ({
@@ -5702,6 +5769,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // proposed text irrecoverably and neither has REST sign-off, so they stay
       // MCP-only where the destructiveHint annotation is visible to the client.
       path: '/api/v1/docs/:documentId/suggestions/:suggestionId/accept',
+      tool: 'acceptSuggestion',
       notFound: 'Suggestion not found',
       fallback: 'Failed to accept suggestion',
       load: async () => ({
@@ -5714,6 +5782,11 @@ function registerRestApiRoutes(app: express.Express): void {
   for (const route of DOCS_WRITE_ROUTES) {
     app.post(route.path, requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
+        // Read-only refuses before anything else, the body included; the
+        // document, folder and title checks need the validated arguments.
+        const accessRules = await docsAccessRules();
+        const rules = await accessRules.loadDocsRules(req.userSession);
+        accessRules.assertDocsToolWritable(rules, route.tool);
         const { schema, run } = await route.load();
         // Path params are merged OVER the body, so a URL and a mismatched body key
         // cannot disagree about which document or comment is written.
@@ -5722,12 +5795,14 @@ function registerRestApiRoutes(app: express.Express): void {
           res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
           return;
         }
+        await accessRules.checkDocsTool(req.userSession, rules, route.tool, parsed.data);
         const result = await run(req.userSession!, parsed.data);
         const body = route.project
           ? route.project(result, parsed.data)
           : { documentId: parsed.data.documentId, ...result };
         res.status(route.status ?? 200).json(body);
       } catch (err: any) {
+        if (await sendDocsAccessDenied(res, err)) return;
         console.error(`Error in POST ${route.path}:`, err);
         // The ops raise UserError for input the caller can fix: an unknown tab, a
         // non-docx source, a batch mixing global and index-based operations, a
@@ -7521,8 +7596,9 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/docs - List Google Docs (?q= triggers search)
   app.get('/api/v1/docs', requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const drive = req.userSession!.googleDrive;
       const q = qstr(req.query.q);
+      const rules = await guardDocs(req, q ? 'searchGoogleDocs' : 'listGoogleDocs', {});
+      const drive = req.userSession!.googleDrive;
       const maxResults = qint(req.query.maxResults, 50, { max: 1000 });
       const orderBy = qstr(req.query.orderBy, 'modifiedTime');
       let queryString = "mimeType='application/vnd.google-apps.document' and trashed=false";
@@ -7541,8 +7617,12 @@ function registerRestApiRoutes(app: express.Express): void {
         supportsAllDrives: true,
         includeItemsFromAllDrives: true,
       });
-      res.json({ files: response.data.files || [], nextPageToken: response.data.nextPageToken });
+      // Filtered by the access rules; hiddenByRules counts this page's drops.
+      const { filterDocsListing } = await docsAccessRules();
+      const { kept, hidden } = await filterDocsListing(req.userSession, rules, response.data.files || []);
+      res.json({ files: kept, nextPageToken: response.data.nextPageToken, hiddenByRules: hidden });
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { fallback: 'Failed to list docs' });
     }
   });
@@ -7550,6 +7630,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/docs/:documentId/tabs - List tabs in a Google Doc
   app.get('/api/v1/docs/:documentId/tabs', requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await guardDocs(req, 'listDocumentTabs', { documentId: req.params.documentId as string });
       const docs = req.userSession!.googleDocs;
       const includeContent = req.query.includeContent === 'true';
       const docResponse = await docs.documents.get({
@@ -7578,6 +7659,7 @@ function registerRestApiRoutes(app: express.Express): void {
         tabs: allTabs,
       });
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Document not found', fallback: 'Failed to list tabs' });
     }
   });
