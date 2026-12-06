@@ -45,6 +45,29 @@ In your app service → **Variables** tab, add these variables one by one:
 | `RESEND_API_KEY` | See below — **required**, or email sign-up returns 503 |
 | `MAIL_FROM` | e.g. `Awesome MCP <noreply@yourdomain.com>` |
 | `HIDE_GOOGLE_SIGNIN` | *(optional)* `true` hides the Google button — see below |
+| `ADMIN_EMAILS` | Comma-separated addresses that get the admin pages. Set it before the first sign-in — see below |
+| `TOKEN_ENCRYPTION_KEYS` | Encryption key for stored credentials — see below |
+| `TOKEN_ENCRYPTION_SEAL` | `true` — see below |
+
+**`ADMIN_EMAILS`:** whoever signs in with one of these addresses gets the
+**Admin** link in the dashboard: users, usage analytics, and the Settings tab,
+where the sign-up mode (open, or limited to your email domains) and the
+connector on/off switches live. Changing the list takes a restart. More in
+[`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md).
+
+**`TOKEN_ENCRYPTION_KEYS` and `TOKEN_ENCRYPTION_SEAL`:** these encrypt the stored
+OAuth tokens, client secrets and API keys. Generate a key:
+
+```bash
+node -e "console.log('k1:' + require('crypto').randomBytes(32).toString('base64'))"
+```
+
+Paste the output as `TOKEN_ENCRYPTION_KEYS` and **save a copy outside Railway**:
+without the key nothing stored can be read, and every user has to reconnect. On
+a new project, set `TOKEN_ENCRYPTION_SEAL=true` at the same time. On a project
+that already has users, set the key first, deploy, and only then set
+`TOKEN_ENCRYPTION_SEAL=true`. The boot log then shows
+`[secrets-backfill] total: N updated, 0 changed meanwhile, 0 failed`.
 
 **How to get `RESEND_API_KEY`:**
 
@@ -565,6 +588,11 @@ For maximum scope isolation, create separate Google Cloud projects:
 | `DATABASE_URL` | Auto | PostgreSQL URL (Railway sets) |
 | `REDIS_URL` | Auto | Redis URL (Railway sets) |
 | `NODE_ENV` | No | Set to `production` for secure cookies |
+| `ADMIN_EMAILS` | Yes | Comma-separated admin addresses. Set on **every** service: per-service hosts check it for the admin-only connectors |
+| `TOKEN_ENCRYPTION_KEYS` | Recommended | `<id>:<base64 32 bytes>`, comma-separated, first key encrypts. The **same value on every service**, or a service cannot read what another wrote |
+| `TOKEN_ENCRYPTION_SEAL` | Recommended | `true` to encrypt. With several services, set it only after every service has the keys (see [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md)) |
+| `INSTANCE_CONFIG` | No | Path to a JSON file with starting values for the sign-up mode and the connector list. On Railway, use the admin Settings tab instead |
+| `RESEND_API_KEY` / `MAIL_FROM` | In production | Sign-up confirmation mail |
 
 ### Google Credentials (Choose One Method)
 

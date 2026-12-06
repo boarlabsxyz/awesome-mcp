@@ -1,0 +1,177 @@
+# Running your own copy
+
+This guide is for a company that runs Awesome MCP on its own servers for its own
+people: one organisation, its admins, and the connectors it chooses to offer. For
+how to build and start the server, see the README. For a Railway setup, see
+[`DEPLOY_RAILWAY.md`](../DEPLOY_RAILWAY.md). Every variable mentioned here is
+also listed, with a one-line explanation, in [`.env.example`](../.env.example).
+
+The steps below go in order. Do the first two before anyone signs in.
+
+## 1. Choose your admins
+
+Set `ADMIN_EMAILS` to a comma-separated list of email addresses (case does not
+matter):
+
+```bash
+ADMIN_EMAILS=it@yourcompany.com,ops@yourcompany.com
+```
+
+An admin is anyone signed in with one of these addresses. There is no other
+admin role, and nothing in the database grants it. Admins get:
+
+- the **Admin** link in the dashboard header, which opens `/admin` with the
+  Users, Usage and Settings tabs;
+- three connectors nobody else sees: Admin (usage analytics as tools), Storage
+  and Sandbox.
+
+Changing the list takes a restart. Because the address alone makes someone an
+admin, an address is matched only after it has been verified: by the
+confirmation link for email sign-up, or by Google or Auth0 for single sign-on.
+
+## 2. Turn on encryption for stored credentials
+
+Connected accounts' tokens, client secrets and API keys are kept in your database
+(or in the JSON files under `DATA_DIR`). Set two variables to encrypt them with
+AES-256-GCM:
+
+```bash
+# A key is "<id>:<32 random bytes, base64>". The id is 1 to 32 letters, digits, - or _.
+node -e "console.log('k1:' + require('crypto').randomBytes(32).toString('base64'))"
+```
+
+```bash
+TOKEN_ENCRYPTION_KEYS=k1:<the base64 from above>
+TOKEN_ENCRYPTION_SEAL=true
+```
+
+**Back the key up somewhere other than the database.** Without it nothing stored
+can be read, and every user has to connect every account again.
+
+**On a fresh install,** set both variables at once before the first boot.
+
+**On an install that already holds data, or one that runs as several services,**
+turn it on in three stages. Finish each stage on every service before the next:
+
+1. Deploy this version with neither variable set.
+2. Set `TOKEN_ENCRYPTION_KEYS` only. The services can now read encrypted values,
+   but write nothing encrypted yet.
+3. Set `TOKEN_ENCRYPTION_SEAL=true`. Each boot then encrypts what is still
+   plain and logs `[secrets-backfill] total: N updated, 0 changed meanwhile, 0 failed`.
+
+The stages matter because old and new versions run side by side during a deploy,
+and an old one that met an encrypted value would damage it.
+
+**Rotating the key** follows the same pattern:
+
+1. Add the new key second (`k1:...,k2:...`) and restart.
+2. Move it first (`k2:...,k1:...`) and restart. Each boot re-encrypts to `k2`.
+3. Restart every service once more.
+4. Drop `k1` only after a boot logs
+   `[secrets-backfill] total: 0 updated, 0 changed meanwhile, 0 failed`.
+
+The full rules, and what exactly is encrypted, are in [`CLAUDE.md`](../CLAUDE.md)
+under "Secrets at rest".
+
+## 3. Decide who may sign up
+
+There are two sign-up modes:
+
+| Mode | Who can create an account |
+|---|---|
+| `open` (default) | Anyone with a verified email address |
+| `domains` | Only addresses at the domains you list, such as `yourcompany.com` |
+
+An admin sets the mode in **Admin → Settings → Sign-up**. Changes reach every
+service within 30 seconds.
+
+What the `domains` mode does and does not do:
+
+- **Accounts that already exist keep signing in,** whatever their domain.
+  Switching to `domains` stops new accounts; it does not lock anyone out.
+- **The domain is checked again when the confirmation link is clicked.** A link
+  sent before the switch stops working for an address outside the list.
+- **Admins from `ADMIN_EMAILS` are let through only where their address is
+  proven,** which means Google or Auth0 sign-in. An admin whose address is outside
+  the list cannot use the email-and-password form, so the list can never lock all
+  the admins out.
+
+## 4. Choose which connectors to offer
+
+What the server offers comes from its environment:
+
+- **Most connectors are always listed.** The OAuth ones need their client id and
+  secret before anyone can connect them; a few, like the Slack bot, Outline,
+  Redmine and PeopleForce, take an API token each user pastes instead. Set up the
+  ones you use, and turn the rest off as below.
+- **Supabase, Browserbase, Pinecone and PeopleForce v4 are not listed at all**
+  unless `SUPABASE_ENABLED`, `BROWSERBASE_ENABLED`, `PINECONE_ENABLED` or
+  `PEOPLEFORCE_V4_ENABLED` is exactly `true`. The Settings tab shows them greyed
+  out, and an admin cannot turn them on from there.
+
+On top of that, an admin can turn any listed connector off in
+**Admin → Settings → MCP servers**. A connector that is off:
+
+- disappears from the integrations page and from the list of services to
+  connect; existing connections stay in the dashboard, marked "Turned off by admin";
+- cannot be connected;
+- refuses every request with 403 `mcp_disabled`, on the MCP URL and on the REST
+  API, from the next request on (within 30 seconds on other services).
+
+People's connections are kept. Turning the connector back on makes them work
+again without reconnecting.
+
+## 5. Optional: starting values from a file
+
+Instead of clicking through the Settings tab, you can give a new install its
+starting values in a JSON file. Copy
+[`instance.config.example.json`](../instance.config.example.json) to
+`instance.config.json` in the working directory, or point `INSTANCE_CONFIG` at
+another path:
+
+```json
+{
+  "signup": { "mode": "domains", "domains": ["yourcompany.com"] },
+  "mcps": { "disabled": ["browserbase"] }
+}
+```
+
+`mcps.disabled` takes catalog slugs, the names in each connector's URL (for
+example `google-slides` or `hubspot`). Both keys are optional.
+
+How the file and the Settings tab interact:
+
+- **A value an admin saves in the Settings tab always wins.** For each setting the
+  order is: the admin's saved value, then this file, then the default (`open`
+  sign-up, every connector on). The file only gives starting values. Once an admin
+  saves a setting, the file no longer affects it, and editing the file changes
+  nothing for that setting.
+- **Restarts never overwrite an admin's change,** because nothing from the file is
+  copied into the database.
+- **A mistake in the file stops the boot,** with a message naming the problem: bad
+  JSON, an unknown key, an invalid domain, or the `domains` mode with an empty
+  list. So does an `INSTANCE_CONFIG` that points at a missing file. A typo cannot
+  quietly leave sign-up open.
+- **In Docker,** the image does not contain the file. Mount it and set the path:
+  `-v $PWD/instance.config.json:/app/config/instance.config.json:ro -e INSTANCE_CONFIG=/app/config/instance.config.json`.
+- **When you run several services,** give each the same file, or use the Settings
+  tab, which every service reads.
+
+## 6. Usage analytics
+
+The platform records which tools were called, by whom, how long each took and
+whether it failed, for **Admin → Usage** and the Admin connector. It never
+records prompts, and records arguments only from an allowlist. Details are in
+[`src/usage/CLAUDE.md`](../src/usage/CLAUDE.md). Analytics need Postgres; without
+it the Usage tab answers 503. Events are kept for 30 days (`USAGE_RETENTION_DAYS`,
+`0` keeps them forever). Set `USAGE_TRACKING=off` to record nothing.
+
+## Checklist
+
+- [ ] `ADMIN_EMAILS` set before the first sign-in
+- [ ] `TOKEN_ENCRYPTION_KEYS` and `TOKEN_ENCRYPTION_SEAL=true` set, and the key backed up outside the database
+- [ ] `COOKIE_SECRET` set to a long random value
+- [ ] `RESEND_API_KEY` and `MAIL_FROM` set, so sign-up confirmation mail is sent
+- [ ] Sign-up mode chosen in Admin → Settings, or in `instance.config.json`
+- [ ] Connectors you don't offer turned off in Admin → Settings
+- [ ] A boot log shows `[secrets-backfill] total: ... 0 failed`
