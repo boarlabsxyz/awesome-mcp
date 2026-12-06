@@ -29,6 +29,8 @@
 import { UserError } from 'fastmcp';
 import { UserSession } from '../userSession.js';
 import { appendQueryParams, customFieldEntries, type PeopleForceQueryParams } from '../peopleforce/apiHelpers.js';
+import { AccessRuleDenied } from '../accessRules/core.js';
+import { strippedByRules } from '../peopleforce/accessRules.js';
 
 /** v4 lives on its own version segment — NOT under /api/public/ like v1–v3. */
 const DEFAULT_BASE_URL = 'https://app.peopleforce.io/api/v4';
@@ -390,8 +392,12 @@ export function rangeParams(field: string, range?: { gte?: string; lte?: string 
 export class PeopleForceV4Client {
   public readonly baseUrl: string;
 
-  constructor(private token: string, baseUrl?: string) {
+  /** Applied to every parsed JSON response; the access rules strip hidden keys here (src/peopleforce/accessRules.ts). */
+  private readonly transformResponse?: (payload: unknown, path: string) => unknown;
+
+  constructor(private token: string, baseUrl?: string, options: { transformResponse?: (payload: unknown, path: string) => unknown } = {}) {
     this.baseUrl = resolveV4BaseUrl(baseUrl);
+    this.transformResponse = options.transformResponse;
   }
 
   private async request<T>(
@@ -442,7 +448,8 @@ export class PeopleForceV4Client {
     }
     if (res.status === 204) return undefined as unknown as T;
     if (res.headers.get('content-type')?.includes('application/json')) {
-      return (await res.json()) as T;
+      const json = await res.json();
+      return (this.transformResponse ? this.transformResponse(json, path) : json) as T;
     }
     return undefined as unknown as T;
   }
@@ -853,7 +860,10 @@ export function v4CustomFieldLines(raw: unknown): string[] {
 }
 
 function withheldFields(person: V4Person): string[] {
-  return PERSON_GRANTABLE_FIELDS.filter(f => !(f in person));
+  // A field this connection's access rules removed is not "withheld by the
+  // role"; saying so would send the reader to the wrong settings page.
+  const byRules = new Set(strippedByRules(person));
+  return PERSON_GRANTABLE_FIELDS.filter(f => !(f in person) && !byRules.has(f));
 }
 
 const personLabel = (p: V4Person): string =>
@@ -916,6 +926,11 @@ export function formatPerson(p: V4Person): string {
   // display name is what a reader wants. Empty values are dropped.
   const custom = v4CustomFieldLines(p.fields);
   if (custom.length) lines.push('', 'Custom fields:', ...custom.map((l) => `  ${l}`));
+
+  const hiddenByRules = strippedByRules(p);
+  if (hiddenByRules.length) {
+    lines.push('', `Hidden by this connection's access rules: ${hiddenByRules.join(', ')}.`);
+  }
 
   const withheld = withheldFields(p);
   if (withheld.length) {
@@ -1179,6 +1194,8 @@ export function getPeopleForceV4Client(session?: UserSession): PeopleForceV4Clie
  *         deleted record when the row is simply invisible to this key.
  */
 export function mapPeopleForceV4Error(prefix: string, error: any, log: PeopleForceV4ToolLog): never {
+  // The connection's own access rules already name the rule to edit.
+  if (error instanceof AccessRuleDenied) throw error;
   log.error(`${prefix}: ${error?.message ?? error}`);
   const status = error?.status;
   if (status === 401) {
