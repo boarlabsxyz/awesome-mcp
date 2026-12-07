@@ -190,6 +190,8 @@ h1,h2 { font-family:var(--serif); font-weight:400; letter-spacing:-.04em; }
   menu.addEventListener('click', () => {
     const open = menu.getAttribute('aria-expanded') !== 'true';
     menu.setAttribute('aria-expanded', String(open)); menu.textContent = open ? 'Close' : 'Menu'; nav.classList.toggle('is-open', open);
+    // The links come before the button, so Tab from it would skip them: start on the first one.
+    if (open) nav.querySelector('a')?.focus();
   });
   nav.addEventListener('click', e => { if (e.target.closest('a')) closeMenu(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') closeMenu(true); });

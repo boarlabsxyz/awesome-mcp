@@ -73,6 +73,17 @@ export function parseContactRequest(body: unknown): ContactParseResult {
   return { ok: true, question: { email, name, message, page }, spam };
 }
 
+/**
+ * Origins allowed to post the form from another site (CORS), from
+ * `CONTACT_FORM_ORIGINS` (comma-separated). Unset means our own landing,
+ * https://awesome-mcp.xyz, which is hosted apart from the app and posts to
+ * app.awesome-mcp.xyz. Set it to an empty value to allow none.
+ */
+export function contactFormOrigins(): Set<string> {
+  const raw = process.env.CONTACT_FORM_ORIGINS ?? 'https://awesome-mcp.xyz';
+  return new Set(raw.split(',').map(o => o.trim().replace(/\/+$/, '')).filter(Boolean));
+}
+
 /** Where questions go: `CONTACT_EMAIL`, or null when it isn't set. */
 export function contactRecipient(): string | null {
   const to = (process.env.CONTACT_EMAIL ?? '').trim();

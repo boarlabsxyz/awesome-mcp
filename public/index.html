@@ -606,6 +606,7 @@ img,svg { max-width:100%; }
 .tour-nav{display:flex;align-items:center;justify-content:center;gap:.4rem}
 .tour-arrow{display:grid;place-items:center;width:44px;height:44px;min-height:44px;border-radius:50%;border:1px solid #244C3E;background:#FFFEFA;color:#244C3E;padding:0}
 .tour-arrow:hover{background:#244C3E;color:#FFFEFA}
+.tour-pause{margin-left:.4rem}
 .tour-dots{display:flex;align-items:center}
 .tour-dot{position:relative;width:26px;height:44px;min-height:44px;border:0;background:none;padding:0}
 .tour-dot::before,.tour-dot::after{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;transform:translate(-50%,-50%);border-radius:999px;background:#CFC6B8}
@@ -728,7 +729,7 @@ img,svg { max-width:100%; }
 <div class="section-head"><p class="eyebrow">Beyond the built-ins</p>
 <h2 id="beyond-title">What the built-in connectors still don't do.</h2>
 <p>To be honest, the built-in connectors in Claude and ChatGPT got much better this year. Most of them can now write, not just read. So the gap is small, but it's there: a few things they still can't do, and some tools they don't cover at all.</p></div>
-<div class="web-first" role="note"><p class="wf-title">Works in the browser and on your phone.</p><p>Many MCP servers run only in a desktop app or a coding tool: Claude Desktop, Claude Code, Codex. Every Awesome MCP connector runs in the cloud. Add it once in claude.ai or chatgpt.com, and it works there and in the Claude and ChatGPT apps on your phone. Nothing to install.</p></div>
+<div class="web-first" role="note"><p class="wf-title">Works in the browser and on your phone.</p><p>Many MCP servers run only in a desktop app or a coding tool: Claude Desktop, Claude Code, Codex. Every Awesome MCP connector runs in the cloud. Add it once in claude.ai or chatgpt.com, and it works there. In Claude, it works in the phone app too. Nothing to install.</p></div>
 <table class="cmp">
 <caption class="sr-only">Built-in connectors in Claude and ChatGPT compared with Awesome MCP</caption>
 <thead><tr><th scope="col">Task</th><th scope="col">Claude web</th><th scope="col">ChatGPT web</th><th scope="col">Awesome MCP</th></tr></thead>
@@ -829,6 +830,8 @@ img,svg { max-width:100%; }
   menu.addEventListener('click', () => {
     const open = menu.getAttribute('aria-expanded') !== 'true';
     menu.setAttribute('aria-expanded', String(open)); menu.textContent = open ? 'Close' : 'Menu'; nav.classList.toggle('is-open', open);
+    // The links come before the button, so Tab from it would skip them: start on the first one.
+    if (open) nav.querySelector('a')?.focus();
   });
   nav.addEventListener('click', e => { if (e.target.closest('a')) closeMenu(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') closeMenu(true); });
@@ -999,7 +1002,27 @@ img,svg { max-width:100%; }
     var view=root.querySelector('.tour-view'), slides=[].slice.call(root.querySelectorAll('.tour-slide')), n=slides.length;
     var head=root.querySelector('.tour-head'), num=root.querySelector('.tour-num'), title=root.querySelector('.tour-title'), desc=root.querySelector('.tour-desc');
     var url=root.querySelector('.tour-url'), dots=root.querySelector('.tour-dots');
-    var tour={root:root, idx:0, t:0, auto:!reduce, visible:true};
+    var tour={root:root, idx:0, t:0, auto:!reduce, visible:true, paused:false};
+    // Pause keeps the current frame; it also stops the steps rotating (WCAG 2.2.2).
+    // Keyboard focus entering the walkthrough pauses it, so a step never changes while being read.
+    var pauseBtn=null;
+    function setPaused(p){
+      tour.paused=p;
+      if(!pauseBtn) return;
+      pauseBtn.setAttribute('aria-label', p?'Play walkthrough':'Pause walkthrough');
+      pauseBtn.innerHTML=p?'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>':'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>';
+    }
+    if(!reduce){
+      pauseBtn=document.createElement('button'); pauseBtn.type='button'; pauseBtn.className='tour-arrow tour-pause';
+      root.querySelector('.tour-nav').appendChild(pauseBtn);
+      setPaused(false);
+      pauseBtn.addEventListener('click',function(){ setPaused(!tour.paused); if(!tour.paused) tour.auto=true; });
+      root.addEventListener('focusin',function(e){
+        if(e.target===pauseBtn) return;
+        var keyboard=true; try{ keyboard=e.target.matches(':focus-visible'); }catch(_){}
+        if(keyboard) setPaused(true);
+      });
+    }
     function equalize(){ // every step's heading takes the same height, so nothing below it jumps
       head.style.minHeight='';
       var cur=[title.textContent, desc.textContent], max=0;
@@ -1020,7 +1043,8 @@ img,svg { max-width:100%; }
       var b=document.createElement('button'); b.type='button'; b.className='tour-dot'; b.setAttribute('aria-label','Step '+(i+1)+': '+s.dataset.title);
       b.addEventListener('click',function(){ user(); go(i); }); dots.appendChild(b); s.dot=b;
     });
-    function user(){ tour.auto=false; head.setAttribute('aria-live','polite'); }
+    // A chosen step plays through once and stays: no rotation after the visitor picks one.
+    function user(){ tour.auto=false; setPaused(false); head.setAttribute('aria-live','polite'); }
     function go(i){
       tour.idx=(i+n)%n; var s=slides[tour.idx];
       tour.t=reduce?s.dur:0;
@@ -1043,7 +1067,7 @@ img,svg { max-width:100%; }
     });
     if('IntersectionObserver' in window){ new IntersectionObserver(function(es){ tour.visible=es[0].isIntersecting; },{threshold:.25}).observe(view); }
     tour.step=function(dt){
-      if(reduce||!tour.visible||document.hidden) return;
+      if(reduce||tour.paused||!tour.visible||document.hidden) return;
       var s=slides[tour.idx]; tour.t+=dt;
       if(tour.t>=s.dur){ if(tour.auto){ go(tour.idx+1); return; } tour.t=s.dur; }
       draw();

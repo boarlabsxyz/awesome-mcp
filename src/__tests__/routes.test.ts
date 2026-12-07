@@ -105,6 +105,18 @@ describe('createWebOnlyApp routes', () => {
     return decodeURIComponent(parked.split(';')[0].split('=').slice(1).join('='));
   };
 
+  it('GET /dashboard?add=<slug> signed out parks the URL, so sign-in resumes that connector', async () => {
+    // The page itself may 404 here (tests have no built public/), the cookie is set first.
+    const res = await request(app).get('/dashboard?add=google-gmail');
+    assert.match(parkedIntent(res), /^s:\/dashboard\?add=google-gmail\./); // signed cookie: s:<value>.<signature>
+  });
+
+  it('GET /dashboard without ?add parks nothing', async () => {
+    const res = await request(app).get('/dashboard');
+    const setCookie: string[] = [].concat((res.headers['set-cookie'] as any) || []);
+    assert.ok(!setCookie.some(c => c.startsWith('post_login_redirect=')));
+  });
+
   it('GET /connect/:slug sends an unauthenticated user to log in', async () => {
     const res = await request(app).get('/connect/google-docs');
     assert.equal(res.status, 302);

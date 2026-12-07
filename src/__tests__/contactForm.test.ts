@@ -188,6 +188,71 @@ describe('POST /api/contact', () => {
     assert.equal(res.status, 503);
   });
 
+  describe('from the landing on its own domain (CORS)', () => {
+    const LANDING = 'https://awesome-mcp.xyz';
+    const savedOrigins = process.env.CONTACT_FORM_ORIGINS;
+    afterEach(() => {
+      if (savedOrigins === undefined) delete process.env.CONTACT_FORM_ORIGINS;
+      else process.env.CONTACT_FORM_ORIGINS = savedOrigins;
+    });
+
+    it('answers the preflight for POST with a JSON body', async () => {
+      delete process.env.CONTACT_FORM_ORIGINS;
+      const res = await request(app).options('/api/contact')
+        .set('Origin', LANDING)
+        .set('Access-Control-Request-Method', 'POST')
+        .set('Access-Control-Request-Headers', 'content-type');
+      assert.equal(res.status, 204);
+      assert.equal(res.headers['access-control-allow-origin'], LANDING);
+      assert.match(res.headers['access-control-allow-methods'], /POST/);
+      assert.match(res.headers['access-control-allow-headers'], /Content-Type/i);
+      assert.equal(res.headers['access-control-allow-credentials'], undefined);
+    });
+
+    it('lets the page read every answer, errors included', async () => {
+      delete process.env.CONTACT_FORM_ORIGINS;
+      process.env.CONTACT_EMAIL = 'team@example.com';
+      const ok = await request(app).post('/api/contact').set('Origin', LANDING).send(GOOD);
+      assert.equal(ok.status, 202);
+      assert.equal(ok.headers['access-control-allow-origin'], LANDING);
+      const bad = await request(app).post('/api/contact').set('Origin', LANDING).send({ ...GOOD, email: 'nope' });
+      assert.equal(bad.status, 400);
+      assert.equal(bad.headers['access-control-allow-origin'], LANDING);
+      const broken = await request(app).post('/api/contact').set('Origin', LANDING)
+        .set('Content-Type', 'application/json').send('{"email":');
+      assert.equal(broken.status, 400);
+      assert.equal(broken.headers['access-control-allow-origin'], LANDING);
+      for (let i = 0; i < CONTACT_LIMITS.PER_IP; i++) {
+        await request(app).post('/api/contact').set('Origin', LANDING).send(GOOD);
+      }
+      const limited = await request(app).post('/api/contact').set('Origin', LANDING).send(GOOD);
+      assert.equal(limited.status, 429);
+      assert.equal(limited.headers['access-control-allow-origin'], LANDING);
+    });
+
+    it('gives other origins no CORS headers', async () => {
+      delete process.env.CONTACT_FORM_ORIGINS;
+      const pre = await request(app).options('/api/contact')
+        .set('Origin', 'https://evil.example').set('Access-Control-Request-Method', 'POST');
+      assert.equal(pre.headers['access-control-allow-origin'], undefined);
+      assert.equal(pre.headers['access-control-allow-methods'], undefined);
+      const res = await request(app).post('/api/contact').set('Origin', 'https://evil.example').send(GOOD);
+      assert.equal(res.headers['access-control-allow-origin'], undefined);
+      assert.match(String(res.headers.vary), /Origin/);
+    });
+
+    it('takes its origins from CONTACT_FORM_ORIGINS, and an empty value allows none', async () => {
+      process.env.CONTACT_FORM_ORIGINS = 'https://www.example.com/, https://example.com';
+      const res = await request(app).options('/api/contact')
+        .set('Origin', 'https://www.example.com').set('Access-Control-Request-Method', 'POST');
+      assert.equal(res.headers['access-control-allow-origin'], 'https://www.example.com');
+      process.env.CONTACT_FORM_ORIGINS = '';
+      const none = await request(app).options('/api/contact')
+        .set('Origin', LANDING).set('Access-Control-Request-Method', 'POST');
+      assert.equal(none.headers['access-control-allow-origin'], undefined);
+    });
+  });
+
   it('in development without CONTACT_EMAIL, prints the question instead of sending', async () => {
     const res = await request(app).post('/api/contact').send(GOOD);
     assert.equal(res.status, 202);

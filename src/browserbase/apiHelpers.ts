@@ -141,6 +141,50 @@ export class BrowserbaseClient {
   }
 }
 
+/** Session statuses after which Browserbase no longer bills for the browser. */
+const ENDED_STATUSES = new Set(['COMPLETED', 'ERROR', 'TIMED_OUT']);
+
+let releaseCheckDelayMs = 500;
+/** Tests only: how long confirmSessionEnded waits between reads. */
+export function __setReleaseCheckDelayForTests(ms: number): void {
+  releaseCheckDelayMs = ms;
+}
+
+export interface SessionEndCheck {
+  /** true once Browserbase reports an ended status; null when it could not be confirmed. */
+  billingStopped: true | null;
+  /** The last status Browserbase gave, if any. */
+  status?: string;
+}
+
+/**
+ * Whether a released session has actually stopped. A release is only accepted:
+ * Browserbase answers REQUEST_RELEASE and closes the browser afterwards, so
+ * the answer to the release proves nothing. Re-read the session a few times
+ * and claim billing stopped only on COMPLETED, ERROR or TIMED_OUT. A session
+ * still RUNNING, or a read that fails, is unconfirmed (null), never false.
+ */
+export async function confirmSessionEnded(
+  client: BrowserbaseClient,
+  sessionId: string,
+  releasedStatus?: string,
+  attempts = 3,
+): Promise<SessionEndCheck> {
+  let status = releasedStatus;
+  if (status && ENDED_STATUSES.has(status)) return { billingStopped: true, status };
+  for (let i = 0; i < attempts; i++) {
+    if (i > 0 && releaseCheckDelayMs > 0) await new Promise(r => setTimeout(r, releaseCheckDelayMs));
+    try {
+      const session = await client.getSession(sessionId);
+      if (session?.status) status = session.status;
+      if (status && ENDED_STATUSES.has(status)) return { billingStopped: true, status };
+    } catch {
+      // Unreadable: stays unconfirmed.
+    }
+  }
+  return { billingStopped: null, status };
+}
+
 /** Build a REST client from the session. */
 export function getBrowserbaseClient(session?: UserSession): BrowserbaseClient {
   if (!session?.browserbaseAccessToken) {
