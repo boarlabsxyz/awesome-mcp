@@ -229,6 +229,18 @@ CREATE INDEX IF NOT EXISTS idx_oauth_tokens_family ON oauth_tokens(family_id);
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_expires ON oauth_tokens(expires_at);
 `;
 
+// Settings an admin changes at runtime (sign-up mode, available MCPs). One
+// row per key, written only by an admin: nothing seeds it, so a restart never
+// overwrites a choice. See src/instanceSettings.ts.
+const CREATE_INSTANCE_SETTINGS_TABLE = `
+CREATE TABLE IF NOT EXISTS instance_settings (
+  key        TEXT PRIMARY KEY,
+  value      JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_by TEXT NOT NULL
+);
+`;
+
 // Slack channel-event subscriptions.
 //
 // Unlike ClickUp there is no remote object to mirror: Slack event subscriptions
@@ -629,6 +641,8 @@ export async function initDatabase(): Promise<void> {
     // from colliding. The loser would fall back to file storage.
     await withSchemaLock(pool, (c) => c.query(CREATE_OAUTH_TOKENS_TABLE));
     console.error('OAuth tokens table ensured.');
+    await withSchemaLock(pool, (c) => c.query(CREATE_INSTANCE_SETTINGS_TABLE));
+    console.error('Instance settings table ensured.');
 
     // Seal stored credentials (or re-seal after a key rotation) before any
     // store reads them. Dynamic import: secretsBackfill imports nothing from

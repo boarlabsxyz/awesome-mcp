@@ -1440,7 +1440,7 @@ html { scroll-padding-top:7rem; }
             <li><strong>Repositories</strong> &mdash; list <code>owner/name</code> to limit the connector to those repositories, inside the organizations above: a repository must pass both. Repository searches, code and issue searches leave out everything else and say how many results they hid. Leave the list empty for every repository of the allowed organizations.</li>
             <li><strong>Read-only</strong> &mdash; every write is refused: files, commits, branches, issues and comments, pull requests, reviews, merges, forks and new repositories. Reads still work.</li>
             <li>To use one <span translate="no">GitHub</span> account for several workspaces, add one connector per workspace and tick a different set on each.</li>
-            <li><strong>REST (curl) calls do not pick a connector.</strong> Your API key and a minted bearer identify your account, not this connector, so every REST request uses your <em>oldest</em> <span translate="no">GitHub</span> connector and its rules &mdash; even a bearer minted from this one.</li>
+            <li><strong>Which connector a REST (curl) call uses.</strong> A bearer minted from this connector uses this connector and its rules. To pick another, send its instance id in the <code>X-Instance-Id</code> header. Your permanent API key names no connector, so without that header it uses your first <span translate="no">GitHub</span> connector.</li>
             <li><strong>A guardrail, not a security boundary.</strong> The token itself can still reach every organization and repository you granted, and can still write; only this connector refuses. For a limit <span translate="no">GitHub</span> enforces, connect with a fine-grained token scoped to the repositories you want, with read-only permissions.</li>
           </ul>
         </div>
@@ -2439,6 +2439,8 @@ html { scroll-padding-top:7rem; }
       rulesLoadAbort = loadAbort;
 
       try {
+        await settingsSaveSettled(`access-rules:${instanceId}`);
+        if (loadAbort.signal.aborted) return;
         const response = await fetch(`/api/instances/${instanceId}/access-rules`, { credentials: 'include', signal: loadAbort.signal });
         if (!response.ok) throw new Error('Failed to load');
         const data = await readAccessRulesStream(response, updateRulesLoading);
@@ -2745,6 +2747,24 @@ html { scroll-padding-top:7rem; }
       `).join('');
     }
 
+    // ---- Saves still in flight ----
+    //
+    // Keyed by dialog and connection. A dialog reopened while its save is still
+    // in flight waits for that save before loading, or it could show the rules
+    // from before the save with Save enabled, and saving that form would undo
+    // the change that just landed. The server stores a change before it answers,
+    // so once the POST has answered, a load reads the new rules.
+    const pendingSettingsSaves = new Map();
+    function trackSettingsSave(key, request) {
+      const settled = request.then(() => {}, () => {});
+      pendingSettingsSaves.set(key, settled);
+      settled.then(() => { if (pendingSettingsSaves.get(key) === settled) pendingSettingsSaves.delete(key); });
+      return request;
+    }
+    function settingsSaveSettled(key) {
+      return pendingSettingsSaves.get(key) || Promise.resolve();
+    }
+
     // ---- Browserbase domain rules ----
     //
     // Separate from the Slack access-rules functions above for the same reason
@@ -2771,6 +2791,8 @@ html { scroll-padding-top:7rem; }
       document.getElementById('domainRulesContent').innerHTML = '<p>Loading&hellip;</p>';
 
       try {
+        await settingsSaveSettled(`domain-rules:${instanceId}`);
+        if (opening !== domainRulesOpening) return;
         const response = await fetch(`/api/instances/${instanceId}/domain-rules`, { credentials: 'include' });
         if (!response.ok) throw new Error('Failed to load');
         const data = await response.json();
@@ -2884,12 +2906,12 @@ html { scroll-padding-top:7rem; }
         // Posts domainRulesState, NOT a re-read of the DOM: rebuilding a list
         // from rendered chips drops anything that failed to render, which is
         // the bug saveAccessRules had to be fixed for.
-        const response = await fetch(`/api/instances/${domainRulesInstanceId}/domain-rules`, {
+        const response = await trackSettingsSave(`domain-rules:${domainRulesInstanceId}`, fetch(`/api/instances/${domainRulesInstanceId}/domain-rules`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({ accessRules: domainRulesState }),
-        });
+        }));
         const data = await response.json().catch(() => ({}));
         // Closed, or reopened for another connection, while saving.
         if (opening !== domainRulesOpening) return;
@@ -2928,6 +2950,8 @@ html { scroll-padding-top:7rem; }
       btn.textContent = 'Save Settings';
       content.innerHTML = '<p>Loading&hellip;</p>';
       try {
+        await settingsSaveSettled(`browserbase-settings:${instanceId}`);
+        if (opening !== browserbaseSettingsOpening) return;
         const response = await fetch(`/api/instances/${instanceId}/browserbase-settings`, { credentials: 'include' });
         if (!response.ok) throw new Error('Failed to load');
         const s = (await response.json()).settings || {};
@@ -2981,12 +3005,12 @@ html { scroll-padding-top:7rem; }
         };
         if (typedKey) settings.modelApiKey = typedKey;
         else if (clear && clear.checked) settings.modelApiKey = null;
-        const response = await fetch(`/api/instances/${browserbaseSettingsInstanceId}/browserbase-settings`, {
+        const response = await trackSettingsSave(`browserbase-settings:${browserbaseSettingsInstanceId}`, fetch(`/api/instances/${browserbaseSettingsInstanceId}/browserbase-settings`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({ settings }),
-        });
+        }));
         const data = await response.json().catch(() => ({}));
         // Closed, or reopened for another connection, while saving: leave
         // that dialog and its button alone.
@@ -3029,6 +3053,8 @@ html { scroll-padding-top:7rem; }
       const content = document.getElementById('supabaseSettingsContent');
       content.innerHTML = '<p>Loading&hellip;</p>';
       try {
+        await settingsSaveSettled(`supabase-settings:${instanceId}`);
+        if (requestId !== supabaseSettingsRequestId) return;
         const response = await fetch(`/api/instances/${instanceId}/supabase-settings`, { credentials: 'include' });
         if (!response.ok) throw new Error('Failed to load');
         const data = await response.json();
@@ -3075,12 +3101,12 @@ html { scroll-padding-top:7rem; }
           readOnly: document.getElementById('supabaseReadOnly').checked,
           features: [...document.querySelectorAll('#supabaseSettingsContent .supabase-feature:checked')].map(el => el.value),
         };
-        const response = await fetch(`/api/instances/${supabaseSettingsInstanceId}/supabase-settings`, {
+        const response = await trackSettingsSave(`supabase-settings:${supabaseSettingsInstanceId}`, fetch(`/api/instances/${supabaseSettingsInstanceId}/supabase-settings`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({ settings }),
-        });
+        }));
         const data = await response.json().catch(() => ({}));
         // Closed, or reopened for another connection, while saving.
         if (requestId !== supabaseSettingsRequestId) return;
@@ -3168,6 +3194,9 @@ html { scroll-padding-top:7rem; }
       const content = document.getElementById('connectorRulesContent');
       content.innerHTML = '<p>Loading&hellip;</p>';
       try {
+        // A save still in flight for this connection lands first, so the form never shows the rules from before it.
+        await settingsSaveSettled(`connector-rules:${instanceId}`);
+        if (opening !== connectorRulesOpening) return;
         const response = await fetch(`/api/instances/${encodeURIComponent(instanceId)}/connector-rules`, { credentials: 'include' });
         const data = await response.json().catch(() => ({}));
         if (opening !== connectorRulesOpening) return;
@@ -3271,12 +3300,12 @@ html { scroll-padding-top:7rem; }
       btn.textContent = 'Saving…';
       setConnectorRulesStatus('');
       try {
-        const response = await fetch(`/api/instances/${encodeURIComponent(connectorRulesInstanceId)}/connector-rules`, {
+        const response = await trackSettingsSave(`connector-rules:${connectorRulesInstanceId}`, fetch(`/api/instances/${encodeURIComponent(connectorRulesInstanceId)}/connector-rules`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({ accessRules: connectorRulesState }),
-        });
+        }));
         const data = await response.json().catch(() => ({}));
         // Closed, or reopened for another connection, while saving.
         if (opening !== connectorRulesOpening) return;
@@ -3308,6 +3337,8 @@ html { scroll-padding-top:7rem; }
       document.getElementById('pineconeRulesContent').innerHTML = '<p>Loading&hellip;</p>';
 
       try {
+        await settingsSaveSettled(`pinecone-rules:${instanceId}`);
+        if (opening !== pineconeRulesOpening) return;
         const response = await fetch(`/api/instances/${instanceId}/pinecone-rules`, { credentials: 'include' });
         if (!response.ok) throw new Error('Failed to load');
         const data = await response.json();
@@ -3452,12 +3483,12 @@ html { scroll-padding-top:7rem; }
         // Posts pineconeRulesState, NOT a re-read of the DOM: rebuilding a
         // list from rendered chips drops anything that failed to render, and
         // would also lose the empty-string entry entirely.
-        const response = await fetch(`/api/instances/${pineconeRulesInstanceId}/pinecone-rules`, {
+        const response = await trackSettingsSave(`pinecone-rules:${pineconeRulesInstanceId}`, fetch(`/api/instances/${pineconeRulesInstanceId}/pinecone-rules`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({ accessRules: pineconeRulesState }),
-        });
+        }));
         const data = await response.json().catch(() => ({}));
         // Closed, or reopened for another connection, while saving.
         if (opening !== pineconeRulesOpening) return;
@@ -3501,6 +3532,8 @@ html { scroll-padding-top:7rem; }
       openModal(modal);
       document.getElementById('githubRulesContent').innerHTML = '<p>Loading organizations&hellip;</p>';
       try {
+        await settingsSaveSettled(`github-access-rules:${instanceId}`);
+        if (opening !== githubRulesOpening) return;
         const response = await fetch(`/api/instances/${instanceId}/github-access-rules`, { credentials: 'include' });
         const data = await response.json().catch(() => ({}));
         if (opening !== githubRulesOpening) return;
@@ -3756,12 +3789,12 @@ html { scroll-padding-top:7rem; }
             readOnly: !!githubRules.readOnly,
           },
         };
-        const response = await fetch(`/api/instances/${githubRulesInstanceId}/github-access-rules`, {
+        const response = await trackSettingsSave(`github-access-rules:${githubRulesInstanceId}`, fetch(`/api/instances/${githubRulesInstanceId}/github-access-rules`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify(body),
-        });
+        }));
         const data = await response.json().catch(() => ({}));
         // Closed, or reopened for another connection, while saving.
         if (opening !== githubRulesOpening) return;
@@ -3822,12 +3855,12 @@ html { scroll-padding-top:7rem; }
       const saveSession = rulesLoadAbort;
 
       try {
-        const response = await fetch(`/api/instances/${rulesInstanceId}/access-rules`, {
+        const response = await trackSettingsSave(`access-rules:${rulesInstanceId}`, fetch(`/api/instances/${rulesInstanceId}/access-rules`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({ accessRules: rulesState }),
-        });
+        }));
         if (!response.ok) {
           const err = await response.json();
           throw new Error(err.error || 'Failed to save');

@@ -101,7 +101,7 @@ h1,h2 { font-family:var(--serif); font-weight:400; letter-spacing:-.04em; }
       </div>
 
       <h2>Who we are</h2>
-      <p><span translate="no">Awesome MCP</span> is built by <span translate="no">Boar Labs</span>, a small team. The service is in public beta. The code is open source under the MIT license on <a href="https://github.com/boarlabsxyz/awesome-mcp"><span translate="no">GitHub</span></a>, so you can check how everything on this page works.</p>
+      <p><span translate="no">Awesome MCP</span> is built by <span translate="no">Boar Labs</span>, a small team. The service is in public beta. The code is available under the Elastic License 2.0 on <a href="https://github.com/boarlabsxyz/awesome-mcp"><span translate="no">GitHub</span></a>, so you can check how everything on this page works.</p>
       <p>To reach us, use the <a href="https://awesome-mcp.xyz/#ask">Ask a question</a> form or open an issue on <span translate="no">GitHub</span>.</p>
 
       <h2>What passes through and isn't stored</h2>
@@ -167,7 +167,7 @@ h1,h2 { font-family:var(--serif); font-weight:400; letter-spacing:-.04em; }
         <li><strong>Limit what the assistant reaches</strong> with access rules (for example, <span translate="no">Slack</span> channels).</li>
         <li><strong>Delete your account</strong> by asking us through the <a href="https://awesome-mcp.xyz/#ask">Ask a question</a> form. We delete the account and its connections.</li>
         <li><strong>Ask what we hold about you</strong>, or ask us to correct it, the same way.</li>
-        <li><strong>Run it yourself.</strong> The platform is open source; on your own servers, none of this involves us.</li>
+        <li><strong>Run it yourself.</strong> You can host the platform yourself; on your own servers, none of this involves us.</li>
       </ul>
 
       <h2>Security</h2>
@@ -178,7 +178,7 @@ h1,h2 { font-family:var(--serif); font-weight:400; letter-spacing:-.04em; }
 
       <h2>Changes</h2>
       <p>The service is in beta and this policy may change with it. We'll update this page and its date when it does.</p>
-    </article></main><footer class="cl-footer"><div class="cl-wrap"><div class="cl-footer-top"><a class="cl-brand" href="https://awesome-mcp.xyz/" aria-label="Awesome MCP home" translate="no"><svg class="cl-mark" viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg><span>Awesome MCP</span></a><nav class="cl-footer-links" aria-label="Footer navigation"><a href="https://awesome-mcp.xyz/">Home</a><a href="/integrations">Integrations</a><a href="https://awesome-mcp.xyz/#ask">Ask a question</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://github.com/boarlabsxyz/awesome-mcp">GitHub</a></nav></div><div class="cl-footer-bottom"><span>Built by Boar Labs · Open source under MIT</span></div></div></footer><script>
+    </article></main><footer class="cl-footer"><div class="cl-wrap"><div class="cl-footer-top"><a class="cl-brand" href="https://awesome-mcp.xyz/" aria-label="Awesome MCP home" translate="no"><svg class="cl-mark" viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg><span>Awesome MCP</span></a><nav class="cl-footer-links" aria-label="Footer navigation"><a href="https://awesome-mcp.xyz/">Home</a><a href="/integrations">Integrations</a><a href="https://awesome-mcp.xyz/#ask">Ask a question</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://github.com/boarlabsxyz/awesome-mcp">GitHub</a></nav></div><div class="cl-footer-bottom"><span>Built by Boar Labs · Source available under the Elastic License 2.0</span></div></div></footer><script>
 (() => {
   document.documentElement.classList.add('js');
   const menu = document.querySelector('.cl-menu');
@@ -190,6 +190,8 @@ h1,h2 { font-family:var(--serif); font-weight:400; letter-spacing:-.04em; }
   menu.addEventListener('click', () => {
     const open = menu.getAttribute('aria-expanded') !== 'true';
     menu.setAttribute('aria-expanded', String(open)); menu.textContent = open ? 'Close' : 'Menu'; nav.classList.toggle('is-open', open);
+    // The links come before the button, so Tab from it would skip them: start on the first one.
+    if (open) nav.querySelector('a')?.focus();
   });
   nav.addEventListener('click', e => { if (e.target.closest('a')) closeMenu(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') closeMenu(true); });

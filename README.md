@@ -15,7 +15,7 @@ The assistant works with the live account, not with an export, and only with
 the accounts you chose to connect.
 
 You can use the hosted version at **[awesome-mcp.xyz](https://awesome-mcp.xyz)**,
-or run the whole thing yourself. It's open source under the MIT license.
+or run the whole thing yourself. The code is source-available under the Elastic License 2.0.
 
 ---
 
@@ -175,4 +175,6 @@ server, and many people have improved it since. Thank you all.
 
 ## License
 
-[MIT](LICENSE). Use it, change it, run it for your company.
+[Elastic License 2.0](LICENSE). Use it, change it, run it for your company on your own
+servers. The one thing you can't do is offer it to others as a hosted or managed service.
+The code that came from Alain Bonus's original project keeps its MIT notice, see [NOTICE](NOTICE).

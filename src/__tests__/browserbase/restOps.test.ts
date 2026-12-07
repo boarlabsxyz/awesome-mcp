@@ -16,6 +16,9 @@ import {
 } from '../../browserbase/restOps.js';
 import { BrowserbaseAccessDenied } from '../../browserbase/accessRules.js';
 import type { BrowserbaseClient } from '../../browserbase/apiHelpers.js';
+import { __setReleaseCheckDelayForTests } from '../../browserbase/apiHelpers.js';
+
+__setReleaseCheckDelayForTests(0);
 
 function stubClient(overrides: Record<string, any> = {}): BrowserbaseClient {
   return {
@@ -187,16 +190,24 @@ describe('performListSessions / performGetSession / performReleaseSession', () =
     assert.deepEqual(await performGetSession(stubClient(), 'sess-1'), { id: 'sess-1', status: 'RUNNING' });
   });
 
-  it('reports the released id and the status upstream now gives', async () => {
+  it('reports the release as unconfirmed while the session still reads RUNNING', async () => {
     assert.deepEqual(await performReleaseSession(stubClient(), 'sess-1'), {
-      sessionId: 'sess-1', released: true, status: 'REQUEST_RELEASE',
+      sessionId: 'sess-1', released: true, status: 'RUNNING', billingStopped: null,
+    });
+  });
+
+  it('confirms billing stopped once the session reads as ended', async () => {
+    const client = stubClient({ getSession: async (id: string) => ({ id, status: 'COMPLETED' }) });
+    assert.deepEqual(await performReleaseSession(client, 'sess-1'), {
+      sessionId: 'sess-1', released: true, status: 'COMPLETED', billingStopped: true,
     });
   });
 
   it('still reports released when upstream answers with no status', async () => {
-    const client = stubClient({ releaseSession: async () => undefined });
+    const client = stubClient({ releaseSession: async () => undefined, getSession: async () => { throw new Error('boom'); } });
     const result = await performReleaseSession(client, 'sess-1');
     assert.equal(result.released, true);
     assert.equal(result.status, undefined);
+    assert.equal(result.billingStopped, null);
   });
 });

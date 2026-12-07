@@ -16,6 +16,10 @@ import {
 } from '../../browserbase/ops.js';
 import { BrowserbaseAccessDenied } from '../../browserbase/accessRules.js';
 import type { BrowserbaseClient, BrowserbaseSession } from '../../browserbase/apiHelpers.js';
+import { __setReleaseCheckDelayForTests } from '../../browserbase/apiHelpers.js';
+
+__setReleaseCheckDelayForTests(0);
+const ended = (id: string) => ({ id, status: 'COMPLETED' } as BrowserbaseSession);
 
 /** A client stub with only the methods the ops touch. */
 function stubClient(overrides: Partial<Record<keyof BrowserbaseClient, any>> = {}): BrowserbaseClient {
@@ -102,7 +106,7 @@ describe('opStart', () => {
 describe('opEnd', () => {
   it('reports a clean close', async () => {
     const { proxy, calls } = stubProxy({ end: '' });
-    const text = await opEnd(proxy, stubClient(), { sessionId: 'sess-1' });
+    const text = await opEnd(proxy, stubClient({ getSession: ended }), { sessionId: 'sess-1' });
     assert.deepEqual(calls[0], { name: 'end', args: { sessionId: 'sess-1' } });
     assert.match(text, /closed \(sess-1\)/);
     assert.match(text, /no longer billing/);
@@ -115,12 +119,49 @@ describe('opEnd', () => {
     let released: string | undefined;
     const client = stubClient({
       releaseSession: async (id: string) => { released = id; return { id, status: 'REQUEST_RELEASE' }; },
+      getSession: ended,
     });
     const text = await opEnd(proxy, client, { sessionId: 'sess-1' });
     assert.equal(released, 'sess-1');
     assert.match(text, /closed via the Browserbase REST API/);
     // Which path closed it matters for whether the browser is reusable.
     assert.match(text, /transport exploded/);
+  });
+
+  it('does not claim billing stopped while the released session still reads RUNNING', async () => {
+    // An accepted release answers REQUEST_RELEASE; only a re-read that shows an
+    // ended status proves the browser is gone.
+    let reads = 0;
+    const { proxy } = stubProxy({ end: '' });
+    const text = await opEnd(proxy, stubClient({ getSession: async (id: string) => { reads++; return { id, status: 'RUNNING' }; } }), { sessionId: 'sess-1' });
+    assert.equal(reads, 3);
+    assert.doesNotMatch(text, /no longer billing/);
+    assert.match(text, /still reports it as RUNNING/);
+    assert.match(text, /getBrowserSession/);
+  });
+
+  it('says the same after a REST fallback that is not yet confirmed', async () => {
+    const { proxy } = stubProxy({ end: new Error('transport exploded') });
+    const text = await opEnd(proxy, stubClient(), { sessionId: 'sess-1' });
+    assert.doesNotMatch(text, /no longer billing/);
+    assert.match(text, /release requested via the Browserbase REST API/);
+    assert.match(text, /transport exploded/);
+  });
+
+  it('confirms on a later read once the session has ended', async () => {
+    let reads = 0;
+    const { proxy } = stubProxy({ end: '' });
+    const text = await opEnd(proxy, stubClient({
+      getSession: async (id: string) => ({ id, status: ++reads < 2 ? 'RUNNING' : 'COMPLETED' }),
+    }), { sessionId: 'sess-1' });
+    assert.equal(reads, 2);
+    assert.match(text, /no longer billing/);
+  });
+
+  it('treats an unreadable session as unconfirmed, not ended', async () => {
+    const { proxy } = stubProxy({ end: '' });
+    const text = await opEnd(proxy, stubClient({ getSession: async () => { throw new Error('boom'); } }), { sessionId: 'sess-1' });
+    assert.doesNotMatch(text, /no longer billing/);
   });
 
   it('reports the session as possibly still billing when both paths fail', async () => {
@@ -235,7 +276,7 @@ describe('upstream payloads never reach the caller verbatim', () => {
     // beats redacting it: a close either happened or it did not, and the
     // payload is a CDP fragment that tells the caller nothing.
     const { proxy } = stubProxy({ end: LEAKY_NAVIGATE });
-    const text = await opEnd(proxy, stubClient(), { sessionId: 'sess-1' });
+    const text = await opEnd(proxy, stubClient({ getSession: ended }), { sessionId: 'sess-1' });
     assert.match(text, /closed \(sess-1\)/);
     assert.match(text, /no longer billing/);
     for (const trace of [KEY, 'eyJ', 'signingKey', 'cluster.local', 'connectUrl', 'redacted']) {

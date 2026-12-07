@@ -13,6 +13,7 @@ import { z } from 'zod';
 import {
   BrowserbaseClient,
   BrowserbaseSession,
+  confirmSessionEnded,
   sessionDashboardUrl,
 } from './apiHelpers.js';
 import {
@@ -216,11 +217,13 @@ export interface EndResult {
   /** `end` when the hosted call closed it; `release` when that failed and the REST release did. */
   closedVia: 'end' | 'release';
   /**
-   * true once Browserbase accepted a release. null when only the hosted end
-   * succeeded: a keep-alive session can survive it, so whether it still bills
-   * is unknown rather than false.
+   * true once Browserbase reports the session ended after the release. null
+   * when the release was refused (a keep-alive session can survive the hosted
+   * end) or the session still reads RUNNING: unknown rather than false.
    */
   billingStopped: true | null;
+  /** The last status Browserbase reported after the release. */
+  status?: string;
   /** Why the hosted end failed, when closedVia is release. */
   endError?: string;
   /** Why the follow-up release was refused, when billingStopped is null. */
@@ -255,8 +258,9 @@ export async function performEnd(
     endError = errorText(err);
   }
 
+  let released: BrowserbaseSession | undefined;
   try {
-    await client.releaseSession(sessionId);
+    released = await client.releaseSession(sessionId);
   } catch (releaseErr: any) {
     if (endError === undefined) {
       return { sessionId, closed: true, closedVia: 'end', billingStopped: null, releaseError: errorText(releaseErr), dashboardUrl };
@@ -270,9 +274,10 @@ export async function performEnd(
     throw err;
   }
 
+  const { billingStopped, status } = await confirmSessionEnded(client, sessionId, released?.status);
   return endError === undefined
-    ? { sessionId, closed: true, closedVia: 'end', billingStopped: true, dashboardUrl }
-    : { sessionId, closed: true, closedVia: 'release', billingStopped: true, endError, dashboardUrl };
+    ? { sessionId, closed: true, closedVia: 'end', billingStopped, status, dashboardUrl }
+    : { sessionId, closed: true, closedVia: 'release', billingStopped, status, endError, dashboardUrl };
 }
 
 /**
@@ -315,13 +320,21 @@ export async function opEnd(
     throw new UserError(err?.message ?? String(err));
   }
   const suffix = ` (${sessionId})`;
+  const stillRunning =
+    `Browserbase still reports it as ${result.status ?? 'not ended'}, so it may bill until the release finishes: ` +
+    `check getBrowserSession in a moment.`;
   if (result.closedVia === 'release') {
     return (
-      `Browser session ${sessionId} closed via the Browserbase REST API — it is no longer billing.\n\n` +
+      (result.billingStopped === true
+        ? `Browser session ${sessionId} closed via the Browserbase REST API — it is no longer billing.\n\n`
+        : `Browser session ${sessionId}: release requested via the Browserbase REST API. ${stillRunning}\n\n`) +
       `Note the browser-control call failed first (${result.endError}), so the session was released rather than shut down cleanly.`
     );
   }
   if (result.billingStopped === true) return `Browser session closed${suffix}. It is no longer billing.`;
+  if (result.releaseError === undefined) {
+    return `Browser session closed${suffix} and its release was requested. ${stillRunning}`;
+  }
   return (
     `Browser session closed${suffix}, but the follow-up release was not accepted (${result.releaseError}). ` +
     `If keep-alive is on it may still be running: check getBrowserSession and forceEndBrowserSession if needed.`
@@ -419,6 +432,12 @@ export async function opForceEndBrowserSession(
   args: z.infer<typeof forceEndBrowserSessionSchema>,
 ): Promise<string> {
   const session = await client.releaseSession(args.sessionId);
-  const status = session?.status ? ` Browserbase now reports it as ${session.status}.` : '';
-  return `Requested release of session ${args.sessionId} — it is no longer billing.${status}`;
+  const check = await confirmSessionEnded(client, args.sessionId, session?.status);
+  if (check.billingStopped === true) {
+    return `Released session ${args.sessionId}. Browserbase reports it as ${check.status}, so it is no longer billing.`;
+  }
+  return (
+    `Requested release of session ${args.sessionId}. Browserbase still reports it as ${check.status ?? 'not ended'}, ` +
+    `so billing has not been confirmed stopped: check getBrowserSession in a moment.`
+  );
 }
