@@ -1,0 +1,3903 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#F8F6F0">
+  <title>Awesome MCP - Dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%23F8F6F0'/%3E%3Cpath d='M10 29V17a10 10 0 0 1 20 0v12M10 20h20M20 20v10' fill='none' stroke='%23244C3E' stroke-width='5'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root { color-scheme: light; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    .hidden { display: none !important; }
+    body {
+      font-family:var(--sans);
+      background: var(--paper);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+
+    /* Shared a11y scaffolding */
+    :focus-visible {
+      outline: 2px solid var(--green);
+      outline-offset: 2px;
+      border-radius: 3px;
+    }
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 0;
+    }
+    .skip-link:focus {
+      left: 8px;
+      top: 8px;
+      z-index: 10000;
+      padding: 0.5rem 1rem;
+      background: var(--green);
+      color: var(--chalk);
+      border-radius: 3px;
+      text-decoration: none;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .page-container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 2rem;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 2rem;
+      padding: 1rem 0;
+      border-bottom: 1px solid var(--rule);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(12px);
+      background: rgba(0,0,0,0.8);
+    }
+    .header h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .header-nav {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .nav-link {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      padding: 0.4rem 0.6rem;
+      border-radius: 3px;
+      transition: background-color 0.2s, color 0.2s;
+      touch-action: manipulation;
+    }
+    .nav-link:hover {
+      background: var(--paper);
+      color: var(--ink);
+    }
+    .nav-separator {
+      width: 1px;
+      height: 1.25rem;
+      background: var(--rule);
+    }
+    .user-info {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .btn-logout {
+      padding: 0.5rem 1rem;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+      touch-action: manipulation;
+    }
+    .btn-logout:hover {
+      background: var(--paper);
+      color: var(--ink);
+    }
+
+    /* Alert styles */
+    .alert {
+      padding: 0.75rem 1rem;
+      border-radius: 3px;
+      margin-bottom: 1rem;
+      font-size: 0.9rem;
+    }
+    .alert-success {
+      background: var(--sage);
+      color: var(--green);
+      border: 1px solid var(--sage);
+    }
+    .alert-error {
+      background: var(--paper);
+      color: var(--ink);
+      border: 1px solid var(--paper);
+    }
+
+    /* Dashboard two-column layout */
+    .dashboard-layout {
+      display: flex;
+      gap: 2rem;
+    }
+    .main-content {
+      flex: 1;
+      min-width: 0;
+    }
+    .sidebar {
+      width: 300px;
+      flex-shrink: 0;
+    }
+
+    /* Section styles */
+    .section {
+      margin-bottom: 2rem;
+    }
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+    .section-header h2 {
+      font-size: 1.1rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: -0.02em;
+    }
+    .btn-add {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.6rem 1rem;
+      background: var(--green);
+      color: var(--chalk);
+      border: none;
+      border-radius: 3px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: background-color 0.2s;
+      touch-action: manipulation;
+    }
+    .btn-add:hover {
+      background: var(--ink);
+    }
+
+    /* Instance List (rows) */
+    .instance-list {
+      display: flex;
+      flex-direction: column;
+    }
+    .instance-row {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.85rem 0;
+      border-bottom: 1px solid var(--rule);
+      transition: background-color 0.15s;
+    }
+    .instance-row:hover {
+      background: var(--rule);
+    }
+    .instance-row:last-child {
+      border-bottom: none;
+    }
+    .instance-icon {
+      width: 40px;
+      height: 40px;
+      background: var(--rule);
+      border-radius: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.25rem;
+      flex-shrink: 0;
+    }
+    .instance-icon img {
+      width: 24px;
+      height: 24px;
+      object-fit: contain;
+    }
+    .instance-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .instance-name-group {
+      min-width: 0;
+    }
+    .instance-name {
+      font-size: 0.95rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      white-space: nowrap;
+    }
+    .instance-name input {
+      font-size: 0.95rem;
+      font-weight: 600;
+      padding: 0.2rem 0.4rem;
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      background: var(--paper);
+      color: var(--ink);
+      width: 140px;
+    }
+    .instance-email {
+      font-size: 0.85rem;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .token-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size:.875rem;
+      padding: 0.15rem 0.4rem;
+      border-radius: 3px;
+      white-space: nowrap;
+    }
+    .token-status.expired {
+      background: var(--paper);
+      color: var(--ink);
+    }
+    .token-status.warning {
+      background: var(--sage);
+      color: var(--ink);
+    }
+    .token-status.ok {
+      background: var(--sage);
+      color: var(--green);
+    }
+
+    .instance-row-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      flex-shrink: 0;
+    }
+    .btn-copy {
+      padding: 0.4rem 0.7rem;
+      background: var(--green);
+      color: var(--chalk);
+      border: none;
+      border-radius: 3px;
+      cursor: pointer;
+      font-size:.875rem;
+      white-space: nowrap;
+      transition: background-color 0.2s;
+      touch-action: manipulation;
+    }
+    .btn-copy:hover { background: var(--ink); }
+    .btn-copy.copied { background: var(--green); }
+    .btn-copy.copy-failed { background: var(--ink); }
+    .btn-rename {
+      padding: 0.4rem 0.6rem;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      cursor: pointer;
+      font-size:.875rem;
+      transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+      touch-action: manipulation;
+    }
+    .btn-rename:hover {
+      background: var(--paper);
+      color: var(--ink);
+    }
+    .btn-delete {
+      padding: 0.4rem 0.6rem;
+      background: transparent;
+      color: var(--ink);
+      border: 1px solid var(--paper);
+      border-radius: 3px;
+      cursor: pointer;
+      font-size:.875rem;
+      transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+      touch-action: manipulation;
+    }
+    .btn-delete:hover {
+      background: var(--ink);
+      color: var(--chalk);
+    }
+    /* The repair button is on every row now, so its resting state must read as
+       a normal action rather than a warning — a permanent amber button on a
+       healthy connection is what users learn to ignore. The health probe adds
+       .attention when the connection is actually broken. */
+    .btn-reconnect {
+      padding: 0.4rem 0.6rem;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      cursor: pointer;
+      font-size:.875rem;
+      transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+      touch-action: manipulation;
+    }
+    .btn-reconnect:hover {
+      background: var(--paper);
+      color: var(--ink);
+    }
+    .btn-reconnect.attention {
+      color: var(--ink);
+      border-color: var(--sage);
+    }
+    .btn-reconnect.attention:hover {
+      background: var(--ink);
+      color: var(--paper);
+    }
+
+    /* Sidebar */
+    .sidebar-card {
+      background: var(--rule);
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      padding: 1.5rem;
+      position: sticky;
+      top: 5rem;
+    }
+    .sidebar-card h3 {
+      font-size: 0.95rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+      color: var(--ink);
+    }
+    .sidebar-steps {
+      list-style: none;
+      counter-reset: steps;
+    }
+    .sidebar-steps li {
+      counter-increment: steps;
+      position: relative;
+      padding-left: calc(22px + 0.75rem);
+      margin-bottom: 0.85rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .sidebar-steps li::before {
+      content: counter(steps);
+      position: absolute;
+      left: 0;
+      top: 0.05rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      background: var(--sage);
+      color: var(--green);
+      border-radius: 50%;
+      font-size:.875rem;
+      font-weight: 600;
+    }
+    .sidebar-steps li:last-child {
+      margin-bottom: 0;
+    }
+    /* ClickUp image-upload note in the How-to-Connect sidebar (draft copy) */
+    .sidebar-note {
+      margin-top: 1.1rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--rule);
+      font-size: 0.8rem;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    .sidebar-note strong { color: var(--ink); font-weight: 600; }
+    .oauth-clients-hint { margin: 0.35rem 0 0.6rem; }
+    .oauth-clients-list { list-style: none; padding: 0; margin: 0; }
+    .oauth-clients-list li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.4rem 0;
+    }
+    .oauth-clients-list .oauth-client-meta { min-width: 0; overflow-wrap: anywhere; }
+    .oauth-clients-list .oauth-client-meta span { display: block; font-size:.875rem; color: var(--muted); }
+    /* Clickable "click to copy" domain chip (used in the tooltip and the note) */
+    .copy-domain {
+      cursor: pointer;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size:.875rem;
+      color: var(--green);
+      background: var(--sage);
+      padding: 0.05rem 0.3rem;
+      border-radius: 3px;
+      border: 1px solid var(--sage);
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+      white-space: nowrap;
+    }
+    .copy-domain:hover, .copy-domain:focus {
+      background: var(--sage);
+      border-color: var(--sage);
+      color: var(--green);
+      outline: none;
+    }
+    .copy-domain.copied {
+      background: var(--sage);
+      border-color: var(--sage);
+      color: var(--green);
+    }
+    /* invisible hover bridge so moving from the "?" into the tooltip doesn't close it */
+    .help-tip::before {
+      content: '';
+      position: absolute;
+      top: -10px;
+      left: 0;
+      right: 0;
+      height: 12px;
+    }
+
+    /* Empty state */
+    .empty-state {
+      text-align: center;
+      padding: 3rem;
+      color: var(--muted);
+      background: var(--chalk);
+      border-radius: 3px;
+      border: 2px dashed var(--rule);
+    }
+    .empty-state p {
+      margin-bottom: 1rem;
+    }
+
+    .loading {
+      text-align: center;
+      padding: 2rem;
+      color: var(--muted);
+    }
+    .error {
+      background: var(--paper);
+      border: 1px solid var(--paper);
+      border-radius: 3px;
+      padding: 1rem;
+      color: var(--ink);
+      margin-bottom: 1rem;
+    }
+
+    /* Add Tool Modal */
+    .modal-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0,0,0,0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+    .modal {
+      background: var(--chalk);
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      padding: 2rem;
+      width: 90%;
+      max-width: 500px;
+      max-height: 80vh;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1.5rem;
+    }
+    .modal-header h3 {
+      font-size: 1.2rem;
+      letter-spacing: -0.02em;
+    }
+    .btn-close {
+      background: none;
+      border: none;
+      font-size: 1.5rem;
+      cursor: pointer;
+      color: var(--muted);
+      padding: 0.25rem 0.5rem;
+      border-radius: 3px;
+      line-height: 1;
+      transition: background-color 0.2s, color 0.2s;
+    }
+    .btn-close:hover {
+      background: var(--rule);
+      color: var(--ink);
+    }
+    .modal-step {
+      display: none;
+    }
+    .modal-step.active {
+      display: block;
+      width: 100%;
+    }
+
+    /* MCP Type Selector */
+    .mcp-type-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      width: 100%;
+    }
+    .mcp-type-item {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      padding: 1rem;
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      cursor: pointer;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      width: 100%;
+      transition: background-color 0.2s, border-color 0.2s;
+    }
+    .mcp-type-item:hover,
+    .mcp-type-item:focus-visible {
+      border-color: var(--green);
+      background: var(--sage);
+    }
+    .mcp-type-icon {
+      width: 40px;
+      height: 40px;
+      background: var(--rule);
+      border-radius: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.25rem;
+    }
+    .mcp-type-icon img {
+      width: 24px;
+      height: 24px;
+    }
+    .mcp-type-info h4 {
+      font-size: 0.95rem;
+      margin-bottom: 0.25rem;
+    }
+    .mcp-type-info p {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    /* "?" help affordance (image-upload instructions on the ClickUp card) */
+    .help-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      margin-left: 0.4rem;
+      border-radius: 50%;
+      border: 1px solid var(--muted);
+      color: var(--muted);
+      font-size:.875rem;
+      font-weight: 700;
+      line-height: 1;
+      cursor: help;
+      position: relative;
+      vertical-align: middle;
+      user-select: none;
+      flex: none;
+    }
+    .help-badge:hover, .help-badge:focus, .help-badge:focus-within {
+      color: var(--ink);
+      border-color: var(--muted);
+      outline: none;
+    }
+    .help-tip {
+      display: none;
+      position: absolute;
+      top: 135%;
+      left: 0;
+      z-index: 50;
+      width: min(260px, 72vw);
+      padding: 0.6rem 0.7rem;
+      border-radius: 3px;
+      background: var(--chalk);
+      color: var(--ink);
+      border: 1px solid var(--muted);
+      box-shadow:none;
+      font-size:.875rem;
+      font-weight: 400;
+      line-height: 1.5;
+      text-align: left;
+      white-space: normal;
+    }
+    .help-badge:hover .help-tip, .help-badge:focus .help-tip, .help-badge:focus-within .help-tip {
+      display: block;
+    }
+    .help-tip b { color: var(--green); font-weight: 600; }
+
+    /* Name Input Step */
+    .name-input-section {
+      margin-bottom: 1.5rem;
+    }
+    .name-input-section label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 0.5rem;
+    }
+    .name-input-section input {
+      width: 100%;
+      padding: 0.75rem;
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      font-size: 1rem;
+      background: var(--paper);
+      color: var(--ink);
+    }
+    .name-input-section input:focus-visible {
+      border-color: var(--green);
+    }
+    .name-suggestion {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 0.5rem;
+    }
+    .btn-connect-google {
+      width: 100%;
+      padding: 0.75rem;
+      background: var(--green);
+      color: var(--chalk);
+      border: none;
+      border-radius: 3px;
+      cursor: pointer;
+      font-size: 1rem;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      transition: background-color 0.2s;
+      touch-action: manipulation;
+    }
+    .btn-connect-google:hover {
+      background: var(--ink);
+    }
+    .btn-connect-google:disabled {
+      background: var(--muted);
+      cursor: not-allowed;
+    }
+
+    /* Access Rules */
+    .rules-help-toggle {
+      cursor: pointer;
+      color: var(--green);
+      font-size:.875rem;
+      user-select: none;
+      background: none;
+      border: none;
+      padding: 0;
+      font-family: inherit;
+    }
+    .rules-help-body {
+      margin-top: 8px;
+      padding: 12px;
+      background: var(--paper);
+      border: 1px solid var(--muted);
+      border-radius: 3px;
+      font-size:.875rem;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+    .rules-help-body ul {
+      margin: 0 0 0 16px;
+      padding: 0;
+    }
+    .rules-help-body code {
+      background: var(--sage);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+    .rules-section {
+      border-top: 1px solid var(--muted);
+      padding-top: 12px;
+    }
+    .rules-section:first-child {
+      border-top: none;
+      padding-top: 0;
+    }
+    .rules-section-label {
+      font-weight: 600;
+      font-size:.875rem;
+      margin-bottom: 6px;
+    }
+    .rules-input {
+      flex: 1;
+      padding: 6px 10px;
+      border: 1px solid var(--muted);
+      border-radius: 3px;
+      background: var(--chalk);
+      color: var(--ink);
+      font-size:.875rem;
+    }
+    .rules-add-btn {
+      padding: 6px 12px;
+      border: 1px solid var(--muted);
+      border-radius: 3px;
+      background: var(--sage);
+      color: var(--ink);
+      cursor: pointer;
+      transition: background-color 0.2s;
+    }
+    .rules-add-btn:hover { background: var(--sage); }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--muted);
+      border-radius: 3px;
+      padding: 3px 6px 3px 10px;
+      font-size:.875rem;
+      margin: 2px;
+    }
+    .chip-whitelist { background: var(--sage); }
+    .chip-blacklist { background: var(--paper); }
+    .chip-remove {
+      background: none;
+      border: none;
+      cursor: pointer;
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1;
+      padding: 0 4px;
+      border-radius: 3px;
+    }
+    .chip-remove:hover { color: var(--chalk); }
+    .user-search-result {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      padding: 5px 8px;
+      cursor: pointer;
+      font-size:.875rem;
+      border-radius: 3px;
+      background: transparent;
+      border: none;
+      color: inherit;
+      font-family: inherit;
+      text-align: left;
+      transition: background-color 0.15s;
+    }
+    .user-search-result:hover,
+    .user-search-result:focus-visible {
+      background: var(--muted);
+    }
+    .user-search-result .uname {
+      color: var(--muted);
+      font-size:.875rem;
+    }
+    .access-rules-content {
+      max-height: 55vh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .access-rules-content .scroll-list {
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .rules-loading {
+      display: flex;
+      gap: 12px;
+      padding: 4px 0;
+    }
+    .rules-loading-body {
+      flex: 1;
+      min-width: 0;
+    }
+    .rules-loading-label {
+      margin: 0;
+      color: var(--ink);
+      font-size:.875rem;
+    }
+    .rules-loading-detail {
+      min-height: 16px;
+      margin: 2px 0 8px;
+      color: var(--muted);
+      font-size:.875rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .rules-spinner {
+      flex-shrink: 0;
+      width: 16px;
+      height: 16px;
+      border: 2px solid var(--rule);
+      border-top-color: var(--green);
+      border-radius: 50%;
+      animation: rules-spin 0.8s linear infinite;
+    }
+    @keyframes rules-spin {
+      to { transform: rotate(360deg); }
+    }
+    .rules-progress {
+      display: block;
+      width: 100%;
+      height: 4px;
+      border: none;
+      border-radius: 3px;
+      overflow: hidden;
+      background: var(--rule);
+      appearance: none;
+    }
+    .rules-progress::-webkit-progress-bar { background: var(--rule); }
+    .rules-progress::-webkit-progress-value { background: var(--green); transition: width 0.2s; }
+    .rules-progress::-moz-progress-bar { background: var(--green); }
+
+    /* Login overlay */
+    .login-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0,0,0,0.95);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 2000;
+    }
+    .login-card {
+      background: var(--chalk);
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      padding: 2.5rem;
+      box-shadow:none;
+      text-align: center;
+      max-width: 420px;
+      width: 90%;
+    }
+    .login-card h2 {
+      font-size: 1.5rem;
+      margin-bottom: 0.5rem;
+      letter-spacing: -0.02em;
+    }
+    .login-card .login-subtitle {
+      color: var(--muted);
+      margin-bottom: 2rem;
+      line-height: 1.5;
+    }
+    .btn-google-login {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+      width: 100%;
+      padding: 0.85rem 1.5rem;
+      background: var(--chalk);
+      color: var(--muted);
+      border: 1px solid var(--green);
+      border-radius: 3px;
+      font-size: 1rem;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background-color 0.2s, border-color 0.2s;
+      touch-action: manipulation;
+    }
+    .btn-google-login:hover {
+      background: var(--paper);
+      border-color: var(--ink);
+    }
+    .btn-google-login svg {
+      width: 20px;
+      height: 20px;
+    }
+    .login-alt {
+      margin-top: 1.25rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .login-alt a {
+      color: var(--green);
+      text-decoration: underline;
+    }
+    .login-footer {
+      margin-top: 1.5rem;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    /* Responsive */
+    @media (max-width: 768px) {
+      .dashboard-layout {
+        flex-direction: column;
+      }
+      .sidebar {
+        width: 100%;
+      }
+      .instance-info {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.25rem;
+      }
+      .instance-row {
+        flex-wrap: wrap;
+      }
+      .instance-row-actions {
+        width: 100%;
+        margin-top: 0.5rem;
+        padding-left: 3.5rem;
+        /* Every row now carries a repair button, so a Slack row is Copy URL +
+           Reconnect + Access Rules + Delete as its steady state rather than
+           only while broken — four buttons no longer fit one narrow line. */
+        flex-wrap: wrap;
+      }
+      .header {
+        flex-wrap: wrap;
+        gap: 0.75rem;
+      }
+      .header-right {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      .nav-separator {
+        display: none;
+      }
+    }
+    @media (max-width: 480px) {
+      .user-info {
+        display: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  
+
+/* Common Line: shared public shell. Kept inline for drop-in pages. */
+:root { color-scheme:light; --paper:#F8F6F0; --chalk:#FFFEFA; --ink:#302723; --muted:#665C55; --green:#244C3E; --sage:#E4EBDD; --rule:#A99A8D; --serif:Georgia,'Times New Roman',serif; --sans:'Public Sans',Arial,sans-serif; }
+*,*::before,*::after { box-sizing:border-box; }
+html { scroll-padding-top:1.5rem; }
+body { margin:0; background:var(--paper); color:var(--ink); font:1rem/1.65 var(--sans); min-height:100vh; overflow-wrap:anywhere; -webkit-font-smoothing:antialiased; }
+::selection { background:var(--green); color:var(--paper); }
+a { color:var(--green); text-underline-offset:.25em; }
+button,input,select,textarea { font-family:var(--sans); }
+button,a,summary { touch-action:manipulation; }
+button { cursor:pointer; }
+button:disabled { cursor:wait; }
+:focus-visible { outline:3px solid var(--green)!important; outline-offset:4px; }
+input:focus-visible,textarea:focus-visible,select:focus-visible { outline:3px solid var(--green)!important; outline-offset:3px; }
+[hidden],.hidden { display:none!important; }
+img,svg { max-width:100%; }
+.cl-wrap { width:min(1296px,calc(100% - 112px)); margin-inline:auto; }
+.cl-header { background:var(--paper); position:relative; z-index:100; }
+.cl-header-inner { display:flex; align-items:center; gap:1.35rem; min-height:100px; border-bottom:1px solid var(--rule); }
+.cl-brand { display:inline-flex; align-items:center; flex-shrink:0; gap:.625rem; color:var(--green); text-decoration:none; }
+.cl-brand span { font:bold 1.5rem/1 var(--serif); letter-spacing:-.065em; }
+.cl-mark { display:block; width:34px; height:38px; flex-shrink:0; }
+.cl-nav { display:flex; align-items:center; gap:1.25rem; margin-left:auto; }
+.cl-nav>a,.cl-actions>a:not(.cl-button):not(.btn-primary) { color:var(--ink); font-size:.875rem; font-weight:600; text-decoration:none; padding-block:.75rem; }
+.cl-nav>a:hover,.cl-nav>a[aria-current],.cl-actions>a:not(.cl-button):hover { text-decoration:underline; }
+.cl-actions { display:flex; align-items:center; gap:1.25rem; }
+.cl-button,.cl-actions .btn-primary { display:inline-flex; align-items:center; justify-content:center; min-height:52px; width:auto; padding:.75rem 1.5rem; border:1.5px solid var(--green); border-radius:0; background:var(--green); color:var(--chalk); font:600 .9375rem/1.5 var(--sans); text-decoration:none; transition:background-color 150ms; }
+.cl-button:hover,.cl-actions .btn-primary:hover { background:var(--ink); border-color:var(--ink); }
+.cl-button.cl-small,.cl-actions .btn-primary { min-height:44px; padding:.5rem 1rem; font-size:.875rem; }
+.cl-menu { display:none; flex:none; color:var(--green); border:1px solid var(--green); background:transparent; min-height:44px; min-width:48px; font-size:.875rem; padding:.375rem .625rem; }
+.cl-footer { border-top:1px solid var(--rule); padding-block:2.25rem 1.5rem; margin-top:0; background:var(--paper); }
+.cl-footer-top { display:flex; justify-content:space-between; align-items:flex-start; gap:3rem; }
+.cl-footer-links { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:.25rem 1.5rem; max-width:50rem; }
+.cl-footer-links a { display:inline-block; color:var(--green); font-size:.875rem; padding-block:.625rem; }
+.cl-footer-bottom { margin-top:1.75rem; padding-top:1.25rem; border-top:1px solid var(--rule); display:flex; flex-wrap:wrap; justify-content:space-between; gap:.75rem; color:var(--muted); font-size:.8125rem; }
+.skip-link,.skip { position:absolute; left:1rem; top:1rem; transform:translateY(-200%); z-index:10000; background:var(--green); color:var(--chalk); padding:.75rem 1rem; }
+.skip-link:focus,.skip:focus { left:1rem; top:1rem; transform:none; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); clip-path:inset(50%); white-space:nowrap; border:0; }
+@media(max-width:1250px) {
+ .cl-wrap { width:calc(100% - 64px); }
+ .cl-header-inner { flex-wrap:wrap; gap:1.25rem; padding-block:1.125rem; min-height:88px; }
+ .cl-actions { margin-left:auto; }
+ .cl-nav { order:4; width:100%; margin:0; flex-wrap:wrap; border-top:1px solid var(--rule); padding-top:.75rem; gap:.375rem 1.75rem; }
+ .js .cl-nav { display:none; }
+ .js .cl-nav.is-open { display:flex; }
+ .js .cl-menu { display:inline-flex; align-items:center; justify-content:center; }
+}
+@media(max-width:900px) { .cl-footer-links { max-width:30rem; } }
+@media(max-width:620px) {
+ .cl-wrap { width:calc(100% - 40px); }
+ .cl-header-inner { gap:.75rem; padding-block:1rem; min-height:80px; }
+ .cl-brand { gap:.4375rem; }
+ .cl-brand span { font-size:1.25rem; }
+ .cl-mark { width:28px; height:31px; }
+ .cl-actions { gap:.75rem; }
+ .cl-actions .cl-button { display:none; }
+ .cl-actions>a:not(.cl-button):not(.btn-primary) { font-size:.8125rem; }
+ .cl-actions .btn-primary { font-size:.8125rem; padding:.375rem .5rem; }
+ .cl-menu { font-size:.8125rem; min-width:44px; padding-inline:.375rem; }
+ .cl-footer-top { flex-direction:column; gap:1.5rem; }
+ .cl-footer-links { justify-content:flex-start; max-width:none; gap:.25rem 1.375rem; }
+}
+@media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto!important; } *,*::before,*::after { animation:none!important; transition:none!important; } }
+
+
+h1,h2 { font-family:var(--serif); font-weight:400; letter-spacing:-.04em; }
+.btn-primary,.btn-add,.btn-copy,.btn-connect-google { background:var(--green); color:var(--chalk); border:1px solid var(--green); border-radius:0; }
+.btn-primary:hover:not(:disabled),.btn-add:hover,.btn-copy:hover,.btn-connect-google:hover { background:var(--ink); color:var(--chalk); }
+button,input,select,textarea,.integration-cta { min-height:44px; }
+input,select,textarea { min-width:0; max-width:100%; color:var(--ink); border:1px solid var(--muted); background:var(--chalk); padding:.625rem .75rem; font-size:1rem; accent-color:var(--green)!important; }
+input[type=checkbox],input[type=radio] { min-height:20px; min-width:20px; width:20px; height:20px; padding:0; flex-shrink:0; }
+input::placeholder,textarea::placeholder { color:var(--muted); opacity:1; }
+.btn-google-login { border-color:var(--muted); color:var(--ink); }
+.form-notice,.form-error { border-color:var(--green); }
+.form-error { border-color:var(--ink); }
+
+
+[style*="color:" i] { color:var(--muted)!important; }
+[style*="color: #dc3545" i],[style*="color: #f87171" i],[style*="color:#f87171" i] { color:var(--ink)!important; }
+[style*="color: #6ee7b7" i],[style*="color:#6ee7b7" i],[style*="color: #a78bfa" i],[style*="color: #4f8df7" i] { color:var(--green)!important; }
+[style*="color: #fbbf24" i],[style*="color: #f59e0b" i] { color:var(--ink)!important; }
+[style*="font-size: 11px"],[style*="font-size:11px"],[style*="font-size: 12px"],[style*="font-size:12px"],[style*="font-size: 13px"],[style*="font-size:13px"] { font-size:.875rem!important; }
+[style*="opacity:0.7"],[style*="opacity: 0.7"] { opacity:1!important; }
+
+/* A quieter, denser app surface in the same identity. */
+.page-container { max-width:1400px; padding:0 2.5rem 3rem; }
+.header { background:var(--paper); backdrop-filter:none; padding-block:1.25rem; border-color:var(--rule); min-height:90px; margin-bottom:2.5rem; gap:1rem; }
+.header .cl-brand { color:var(--green)!important; }
+.app-intro { margin-bottom:2rem; border-bottom:1px solid var(--rule); padding-bottom:1.5rem; }
+.app-intro h1 { font-size:2.75rem; line-height:1.1; margin:0 0 .75rem; }
+.app-intro p { max-width:44rem; color:var(--muted); }
+.section-header { gap:1rem; flex-wrap:wrap; }
+.section-header h2 { font:400 1.75rem/1.2 var(--serif); text-transform:none; color:var(--ink); }
+.instance-list { border-top:1px solid var(--green); }
+.instance-row { gap:.75rem; padding:1rem .75rem; background:var(--chalk); }
+.instance-row:hover { background:var(--sage); }
+.instance-name { white-space:normal; flex-wrap:wrap; font-size:1rem; }
+.instance-name-group { min-width:0; }
+.instance-row-actions { flex-wrap:wrap; max-width:64%; gap:.375rem; }
+.instance-row-actions button,.oauth-clients button { font-size:.875rem; padding:.375rem .625rem; min-height:40px; }
+.btn-rename,.btn-reconnect,.btn-logout { color:var(--green); border-color:var(--green); border-radius:0; background:transparent; }
+.btn-reconnect.attention { color:var(--ink); border-color:var(--ink); background:var(--sage); }
+.btn-reconnect.attention:hover { background:var(--ink); color:var(--chalk); }
+.btn-delete { color:var(--ink); border-color:var(--ink); border-radius:0; }
+.btn-delete:hover { background:var(--ink); color:var(--chalk); }
+.btn-copy.copy-failed { background:var(--ink); }
+.token-status { font-size:.8125rem; }
+.token-status.expired,.alert-error,.error { color:var(--ink); border-color:var(--ink); }
+.sidebar { width:310px; }
+.sidebar-card { top:7rem; background:var(--sage); border:1px solid var(--green); border-radius:0; padding:1.25rem; }
+.sidebar-card h3 { color:var(--ink); font-size:1.125rem; }
+.sidebar-steps li,.sidebar-note { color:var(--muted); font-size:.875rem; }
+.sidebar-steps li::before { background:var(--paper); color:var(--green); }
+.copy-domain { color:var(--green); background:var(--paper); border-color:var(--green); white-space:normal; overflow-wrap:anywhere; font-size:.875rem; }
+.copy-domain:hover,.copy-domain:focus { color:var(--green); background:var(--chalk); border-color:var(--green); }
+.oauth-clients-list li { align-items:flex-start; }
+.oauth-clients-list .oauth-client-meta span { color:var(--muted); font-size:.8125rem; }
+.empty-state { border:1px dashed var(--green); border-radius:0; }
+.empty-state .btn-add { margin-inline:auto; }
+.modal-overlay { background:rgba(48,39,35,.55); padding:1rem; }
+.modal { width:100%; background:var(--chalk); border:1px solid var(--green); border-radius:0; max-height:calc(100dvh - 2rem); padding:1.5rem; }
+.modal-header h3 { font:400 1.75rem/1.2 var(--serif); color:var(--ink); }
+.modal input:not([type=checkbox]):not([type=radio]),.modal select { background:var(--paper); border:1px solid var(--muted); font-size:1rem; }
+.mcp-type-item { border:1px solid var(--muted); border-radius:0; }
+.mcp-type-item:hover { border-color:var(--green); background:var(--sage); }
+.mcp-type-icon { flex-shrink:0; }
+.mcp-type-info { min-width:0; }
+.mcp-type-info p { font-size:.875rem; }
+.help-badge { min-width:24px; height:24px; font-size:.875rem; color:var(--green); border-color:var(--green); }
+.help-tip { color:var(--ink); background:var(--chalk); border-color:var(--green); font-size:.875rem; box-shadow:none; }
+.rules-help-toggle,.rules-section-label,.rules-input,.rules-add-btn,.chip,.user-search-result,.rules-help-body { font-size:.875rem; }
+.rules-help-body { border-color:var(--muted); }
+.rules-input { width:0; }
+.rules-section { padding-top:1rem; margin-top:1rem; border-color:var(--rule); }
+.rules-section:first-child { margin-top:0; }
+.rules-section label { line-height:1.6; }
+.chip { background:var(--sage); color:var(--ink); border:1px solid var(--muted); border-radius:0; max-width:100%; overflow-wrap:anywhere; }
+.chip-remove { color:var(--green); min-width:28px; min-height:28px; flex-shrink:0; }
+.chip-remove:hover { color:var(--ink); }
+.rules-loading-label,.rules-loading-detail { color:var(--muted); }
+.rules-spinner { border-color:var(--rule); border-top-color:var(--green); }
+.login-overlay { background:var(--paper); }
+.login-card { border:1px solid var(--green); border-radius:0; box-shadow:none; }
+.login-card h2 { font:400 2.5rem/1.15 var(--serif); }
+.app-footer { border-top:1px solid var(--rule); padding-block:1.5rem; display:flex; gap:1rem 2rem; flex-wrap:wrap; font-size:.875rem; }
+@media(max-width:1100px) { .dashboard-layout { flex-direction:column; } .sidebar { width:100%; } .sidebar-card { position:static; } }
+@media(max-width:768px) { .page-container { padding-inline:1.25rem; } .header { position:relative; } .instance-row-actions { max-width:100%; padding-left:0; margin-top:.25rem; } .instance-info { flex:1; } .header-right { width:100%; justify-content:space-between; } .user-info { max-width:100%; overflow-wrap:anywhere; } .modal { padding:1.25rem; } .access-rules-content { max-height:60dvh; } }
+html { scroll-padding-top:7rem; }
+@media(max-width:768px) { html { scroll-padding-top:1.5rem; } }
+.copy-domain.copied { color:var(--green); background:var(--sage); border-color:var(--green); }
+.help-badge:focus-visible { outline:3px solid var(--green)!important; outline-offset:3px; }
+</style>
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to content</a>
+  <div class="page-container">
+    <div class="header">
+      <a class="cl-brand" href="/" aria-label="Awesome MCP home" translate="no"><svg class="cl-mark" viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg><span>Awesome MCP</span></a>
+      <div class="header-right">
+        <nav class="header-nav" aria-label="Primary">
+          <a href="/integrations" class="nav-link">Integrations</a>
+          <a href="/updates" class="nav-link">Updates</a>
+        </nav>
+        <span class="nav-separator" aria-hidden="true"></span>
+        <span class="user-info">
+          <span id="userInfo"></span>
+        </span>
+        <button class="btn-logout" type="button" onclick="logout()">Sign out</button>
+      </div>
+    </div>
+
+    <main id="main">
+      <div class="app-intro"><h1>Your connections</h1><p>Choose which accounts your assistant can reach. Manage each connection and connected app on its own.</p></div>
+      <div id="loading" class="loading" aria-live="polite">Loading…</div>
+      <div id="error" class="error hidden" role="alert" aria-live="polite"></div>
+      <div id="successAlert" class="alert alert-success hidden" role="status" aria-live="polite"></div>
+      <span id="copyStatus" class="sr-only" aria-live="polite" role="status"></span>
+
+      <div id="content" class="hidden">
+        <div class="dashboard-layout">
+          <!-- Main content: instance list -->
+          <div class="main-content">
+            <div class="section">
+              <div class="section-header">
+                <h2>Your Connected Tools</h2>
+                <button class="btn-add" type="button" onclick="openAddToolModal()">+ Add Tool</button>
+              </div>
+              <div id="instanceList" class="instance-list">
+                <!-- Instance rows will be inserted here -->
+              </div>
+              <div id="emptyState" class="empty-state hidden">
+                <p>No tools connected yet.</p>
+                <button class="btn-add" type="button" onclick="openAddToolModal()">+ Add Your First Tool</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sidebar: How to Connect -->
+          <div class="sidebar">
+            <div class="sidebar-card">
+              <h3>How to Connect</h3>
+              <ol class="sidebar-steps">
+                <li>Click "+ Add Tool"</li>
+                <li>Choose your MCP type (e.g., <span translate="no">Google Docs</span>)</li>
+                <li>Name your instance and connect with <span translate="no">Google</span></li>
+                <li>Press the "Copy URL" button</li>
+                <li>In <span translate="no">Claude</span> or <span translate="no">ChatGPT</span>, add the URL as a custom MCP connector</li>
+                <li>On first use, you'll be asked to log in with <span translate="no">Google</span> via <span translate="no">Auth0</span></li>
+                <li>After login, your tools are ready to use</li>
+              </ol>
+              <p class="sidebar-note">
+                <strong>Uploading images to ClickUp Docs:</strong> in Claude, open
+                <strong>Settings → Capabilities</strong>, scroll down to
+                <strong>Domain allowlist</strong>, and add
+                <code class="copy-domain" translate="no" tabindex="0" role="button" title="Click to copy"
+                  onclick="copyClickUpDomain(event, this)"
+                  onkeydown="if(event.key==='Enter'||event.key===' ')copyClickUpDomain(event, this)">clickup.awesome-mcp.xyz</code>
+                (click to copy). Then ask Claude to upload an image to a doc.
+              </p>
+              <!-- Apps holding OAuth tokens (Claude, ChatGPT, ...). Hidden until there is one. -->
+              <div id="oauthClientsSection" class="sidebar-note oauth-clients hidden">
+                <strong>Connected apps</strong>
+                <p class="oauth-clients-hint">Apps signed in to your account. Disconnecting one signs it out at once; the others keep working.</p>
+                <ul id="oauthClientsList" class="oauth-clients-list"></ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+    <footer class="app-footer"><a href="/">Awesome MCP home</a><a href="/#control">Data and security</a><a href="/#ask">Ask a question</a><a href="https://github.com/boarlabsxyz/awesome-mcp#readme">README</a></footer>
+  </div>
+
+  <!-- Add Tool Modal -->
+  <div id="addToolModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="addToolModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="addToolModalTitle">Add Tool</h3>
+        <button class="btn-close" type="button" onclick="closeAddToolModal()" aria-label="Close dialog">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+
+      <!-- Step 1: Select MCP Type -->
+      <div id="step1" class="modal-step active">
+        <div class="mcp-type-list" id="mcpTypeList">
+          <!-- MCP types will be inserted here -->
+        </div>
+      </div>
+
+      <!-- Step 2: Name Instance -->
+      <div id="step2" class="modal-step">
+        <div class="name-input-section" id="nameInputSection">
+          <label for="instanceNameInput">Name this instance</label>
+          <input type="text" id="instanceNameInput" placeholder="e.g., Work Account, Personal…" autocomplete="off" />
+          <p class="name-suggestion" id="nameSuggestion">Tip: Use a name that helps you identify which <span translate="no">Google</span> account this is for.</p>
+        </div>
+
+        <!-- URL input for providers that need a base URL (e.g., Outline self-hosted) -->
+        <div id="urlInputSection" class="name-input-section" style="display:none;">
+          <label for="urlInput">Instance URL</label>
+          <input type="url" id="urlInput" placeholder="https://wiki.example.com" autocomplete="off" spellcheck="false" />
+          <p class="name-suggestion" id="urlHint">The URL where your instance lives (no trailing slash). Example: <code translate="no">https://wiki.example.com</code></p>
+        </div>
+
+        <!-- Token input for direct-token providers (e.g., Slack, Outline) -->
+        <div id="tokenInputSection" class="name-input-section" style="display:none;">
+          <label id="tokenLabel" for="tokenInput">Bot Token</label>
+          <input type="password" id="tokenInput" placeholder="xoxb-…" autocomplete="off" spellcheck="false" />
+          <p class="name-suggestion" id="tokenHint">
+            Create a <span translate="no">Slack</span> App, add bot scopes (<code translate="no">channels:history</code>, <code translate="no">channels:read</code>, <code translate="no">groups:history</code>, <code translate="no">groups:read</code>, <code translate="no">chat:write</code>, <code translate="no">users:read</code>, <code translate="no">files:read</code>; for creating channels, reactions, uploads, canvases and lists also <code translate="no">channels:manage</code>, <code translate="no">groups:write</code>, <code translate="no">im:write</code>, <code translate="no">mpim:write</code>, <code translate="no">reactions:write</code>, <code translate="no">files:write</code>, <code translate="no">users.profile:read</code>, <code translate="no">users:read.email</code>, <code translate="no">canvases:read</code>, <code translate="no">canvases:write</code>, <code translate="no">lists:read</code>, <code translate="no">lists:write</code>), install to workspace, then paste the Bot User OAuth Token here. The bot only sees channels where it's been /invited.
+          </p>
+        </div>
+
+        <button class="btn-connect-google" type="button" id="connectGoogleBtn" onclick="startOAuth()">
+          Connect with <span translate="no">Google</span>
+        </button>
+        <button class="btn-connect-google" type="button" id="connectTokenBtn" onclick="connectWithToken()" style="display:none;">
+          Connect
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Access Rules Modal (for Slack user OAuth) -->
+  <div id="accessRulesModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="accessRulesModalTitle">
+    <div class="modal" style="max-width: 550px;">
+      <div class="modal-header">
+        <h3 id="accessRulesModalTitle">Access Rules</h3>
+        <button class="btn-close" type="button" onclick="closeAccessRules()" aria-label="Close dialog">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <!-- Help toggle -->
+      <div style="margin-bottom: 10px;">
+        <button type="button" class="rules-help-toggle" onclick="document.getElementById('rulesHelp').classList.toggle('hidden')" aria-expanded="false" aria-controls="rulesHelp">&#9432; How access rules work</button>
+        <div id="rulesHelp" class="rules-help-body hidden">
+          <ul>
+            <li><strong style="color: #a78bfa;">Allowed Orgs</strong> &mdash; your org is always included. Check external orgs to see their shared channels and DMs.</li>
+            <li><strong style="color: #f87171;">Blacklist Users</strong> &mdash; search by name. Blocks their DMs and any group DM they're in.</li>
+            <li><strong style="color: #6ee7b7;">Whitelist Patterns</strong> &mdash; glob patterns for channel names. Use <code>*</code> for all, <code>eng-*</code> for prefix match.</li>
+            <li><strong style="color: #f59e0b;">Blacklist Patterns</strong> &mdash; channels matching these are blocked even if whitelisted.</li>
+            <li><strong>Public Only</strong> &mdash; hides all private channels.</li>
+          </ul>
+        </div>
+      </div>
+      <div id="accessRulesContent" class="access-rules-content">
+        <p>Loading…</p>
+      </div>
+      <div style="margin-top: 12px;">
+        <button class="btn-connect-google" type="button" id="saveRulesBtn" onclick="saveAccessRules()">Save Rules</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="domainRulesModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="domainRulesModalTitle">
+    <div class="modal" style="max-width: 550px;">
+      <div class="modal-header">
+        <h3 id="domainRulesModalTitle">Domain Rules</h3>
+        <button class="btn-close" type="button" onclick="closeDomainRules()" aria-label="Close dialog">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div style="margin-bottom: 10px;">
+        <button type="button" class="rules-help-toggle" onclick="document.getElementById('domainRulesHelp').classList.toggle('hidden')" aria-expanded="false" aria-controls="domainRulesHelp">&#9432; How domain rules work</button>
+        <div id="domainRulesHelp" class="rules-help-body hidden">
+          <ul>
+            <li><strong style="color: #6ee7b7;">Allowed</strong> &mdash; while this list is non-empty, the browser may only open these sites. Leave it empty to allow any site.</li>
+            <li><strong style="color: #f87171;">Blocked</strong> &mdash; these sites are never opened, even if also allowed.</li>
+            <li>Enter <strong>hostnames</strong>, not URLs. A hostname covers its subdomains: <code>example.com</code> matches <code>app.example.com</code> but not <code>notexample.com</code>.</li>
+            <li><strong>These rules apply to <code>navigate</code> only.</strong> It is the one tool that names a destination, so an <code>act</code> call can still follow a link off-list. Treat this as a guardrail that keeps an agent on task, not as a security boundary.</li>
+          </ul>
+        </div>
+      </div>
+      <div id="domainRulesContent" class="access-rules-content">
+        <p>Loading&hellip;</p>
+      </div>
+      <div style="margin-top: 12px;">
+        <button class="btn-connect-google" type="button" id="saveDomainRulesBtn" onclick="saveDomainRules()">Save Rules</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="browserbaseSettingsModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="browserbaseSettingsModalTitle">
+    <div class="modal" style="max-width: 550px;">
+      <div class="modal-header">
+        <h3 id="browserbaseSettingsModalTitle">Browserbase Settings</h3>
+        <button class="btn-close" type="button" onclick="closeBrowserbaseSettings()" aria-label="Close dialog">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div id="browserbaseSettingsContent" class="access-rules-content">
+        <p>Loading&hellip;</p>
+      </div>
+      <div style="margin-top: 12px;">
+        <button class="btn-connect-google" type="button" id="saveBrowserbaseSettingsBtn" onclick="saveBrowserbaseSettings()">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="supabaseSettingsModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="supabaseSettingsModalTitle">
+    <div class="modal" style="max-width: 550px;">
+      <div class="modal-header">
+        <h3 id="supabaseSettingsModalTitle">Supabase Settings</h3>
+        <button class="btn-close" type="button" onclick="closeSupabaseSettings()" aria-label="Close dialog">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <p style="margin: 0 0 10px; color: #aaa; font-size: 13px;">These limit what this connection may do, on top of what its token can reach. Supabase enforces them, and so does this connector.</p>
+      <div id="supabaseSettingsContent" class="access-rules-content">
+        <p>Loading&hellip;</p>
+      </div>
+      <div style="margin-top: 12px;">
+        <button class="btn-connect-google" type="button" id="saveSupabaseSettingsBtn" onclick="saveSupabaseSettings()">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pineconeRulesModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pineconeRulesModalTitle">
+    <div class="modal" style="max-width: 600px;">
+      <div class="modal-header">
+        <h3 id="pineconeRulesModalTitle">Access Rules</h3>
+        <button class="btn-close" type="button" onclick="closePineconeRules()" aria-label="Close dialog">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div style="margin-bottom: 10px;">
+        <button type="button" class="rules-help-toggle" onclick="document.getElementById('pineconeRulesHelp').classList.toggle('hidden')" aria-expanded="false" aria-controls="pineconeRulesHelp">&#9432; How Pinecone access rules work</button>
+        <div id="pineconeRulesHelp" class="rules-help-body hidden">
+          <ul>
+            <li><strong style="color: #6ee7b7;">Allowed</strong> &mdash; while a list is non-empty, only those indexes or namespaces may be used. Leave it empty to allow all of them.</li>
+            <li><strong style="color: #f87171;">Blocked</strong> &mdash; never used, even if also allowed.</li>
+            <li>Index names are matched <strong>exactly</strong> and are always lowercase. There are no wildcards &mdash; list the names.</li>
+            <li>Namespace rules apply <strong>across every allowed index</strong>. They are case-sensitive.</li>
+            <li>Pinecone&rsquo;s <strong>default namespace has no name</strong> &mdash; use the checkbox to include it, not a blank row.</li>
+            <li>A hidden index is still reported as hidden rather than missing, and <code>describe-index</code> names the rule that hides it.</li>
+            <li><strong>Read-only</strong> refuses <code>create-index-for-model</code> and <code>upsert-records</code>. These rules bind every tool in this connector; they do <strong>not</strong> limit the API key itself, which you can still use directly.</li>
+          </ul>
+        </div>
+      </div>
+      <div id="pineconeRulesContent" class="access-rules-content">
+        <p>Loading&hellip;</p>
+      </div>
+      <div style="margin-top: 12px;">
+        <button class="btn-connect-google" type="button" id="savePineconeRulesBtn" onclick="savePineconeRules()">Save Rules</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GitHub Access Rules Modal -->
+  <div id="githubRulesModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="githubRulesModalTitle">
+    <div class="modal" style="max-width: 550px;">
+      <div class="modal-header">
+        <h3 id="githubRulesModalTitle">Access Rules</h3>
+        <button class="btn-close" type="button" onclick="closeGithubRules()" aria-label="Close dialog">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div style="margin-bottom: 10px;">
+        <button type="button" class="rules-help-toggle" onclick="this.setAttribute('aria-expanded', String(document.getElementById('githubRulesHelp').classList.toggle('hidden') === false))" aria-expanded="false" aria-controls="githubRulesHelp">&#9432; How access rules work</button>
+        <div id="githubRulesHelp" class="rules-help-body hidden">
+          <ul>
+            <li><strong>All organizations</strong> &mdash; no restriction: the connector reaches everything this <span translate="no">GitHub</span> account granted it. This is the default.</li>
+            <li><strong>Only the ticked ones</strong> &mdash; every tool and REST call into any other owner is refused, and search results from them are left out. Your own account is always included.</li>
+            <li>To use one <span translate="no">GitHub</span> account for several workspaces, add one connector per workspace and tick a different set on each.</li>
+            <li><strong>REST (curl) calls do not pick a connector.</strong> Your API key and a minted bearer identify your account, not this connector, so every REST request uses your <em>oldest</em> <span translate="no">GitHub</span> connector and its rules &mdash; even a bearer minted from this one.</li>
+            <li><strong>A guardrail, not a security boundary.</strong> The token itself can still reach every organization you granted; only this connector refuses. For a limit <span translate="no">GitHub</span> enforces, connect with a fine-grained token scoped to one organization instead.</li>
+          </ul>
+        </div>
+      </div>
+      <div id="githubRulesContent" class="access-rules-content">
+        <p>Loading&hellip;</p>
+      </div>
+      <div style="margin-top: 12px;">
+        <button class="btn-connect-google" type="button" id="saveGithubRulesBtn" onclick="saveGithubRules()">Save Rules</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Login Overlay (shown when not authenticated) -->
+  <div id="loginOverlay" class="login-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="loginOverlayTitle">
+    <div class="login-card">
+      <h2 id="loginOverlayTitle">Sign in to continue</h2>
+      <p class="login-subtitle">Sign in to access the MCP Dashboard.</p>
+      <!-- google-signin:start -->
+      <a href="/auth/google" class="btn-google-login">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+        Sign in with <span translate="no">Google</span>
+      </a>
+      <!-- google-signin:end -->
+      <p class="login-alt">
+        or <a href="/login">sign in with email</a> &middot; <a href="/login?mode=register">create an account</a>
+      </p>
+      <p class="login-footer">Signing in connects nothing. You choose each tool from the dashboard. <a href="/#control">See how we handle data.</a></p>
+    </div>
+  </div>
+
+  <script>
+    const baseUrl = window.location.origin;
+    let currentUser = null;
+    let catalogs = [];
+    let instances = [];
+    let authMode = 'dual'; // 'dual' = apiKey in URL, 'jwt' = bare URL (Auth0)
+    let selectedMcpType = null;
+
+    // ====== Modal helpers (focus management) ======
+    const modalState = new WeakMap();
+
+    function getFocusables(modal) {
+      return Array.from(modal.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )).filter(el => !el.closest('.hidden') && el.offsetParent !== null);
+    }
+
+    function openModal(modalEl) {
+      const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      modalState.set(modalEl, { opener });
+      modalEl.classList.remove('hidden');
+      setTimeout(() => {
+        const focusables = getFocusables(modalEl);
+        if (focusables.length) focusables[0].focus();
+      }, 0);
+    }
+
+    function closeModal(modalEl) {
+      modalEl.classList.add('hidden');
+      const state = modalState.get(modalEl);
+      if (state && state.opener && document.body.contains(state.opener)) {
+        state.opener.focus();
+      }
+      modalState.delete(modalEl);
+    }
+
+    function getTopmostOpenModal() {
+      const candidates = ['accessRulesModal', 'domainRulesModal', 'browserbaseSettingsModal', 'supabaseSettingsModal', 'pineconeRulesModal', 'githubRulesModal', 'addToolModal', 'loginOverlay'];
+      for (const id of candidates) {
+        const el = document.getElementById(id);
+        if (el && !el.classList.contains('hidden')) return el;
+      }
+      return null;
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const topmost = getTopmostOpenModal();
+      if (!topmost) return;
+      if (topmost.id === 'addToolModal') closeAddToolModal();
+      else if (topmost.id === 'accessRulesModal') closeAccessRules();
+      else if (topmost.id === 'domainRulesModal') closeDomainRules();
+      else if (topmost.id === 'browserbaseSettingsModal') closeBrowserbaseSettings();
+      else if (topmost.id === 'supabaseSettingsModal') closeSupabaseSettings();
+      else if (topmost.id === 'pineconeRulesModal') closePineconeRules();
+      else if (topmost.id === 'githubRulesModal') closeGithubRules();
+      // loginOverlay is not dismissible — sign-in required
+    });
+
+    function attachFocusTrap(modalId) {
+      const modal = document.getElementById(modalId);
+      if (!modal) return;
+      modal.addEventListener('keydown', (e) => {
+        if (e.key !== 'Tab') return;
+        const focusables = getFocusables(modal);
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      });
+    }
+    attachFocusTrap('addToolModal');
+    attachFocusTrap('accessRulesModal');
+    attachFocusTrap('domainRulesModal');
+    attachFocusTrap('browserbaseSettingsModal');
+    attachFocusTrap('supabaseSettingsModal');
+    attachFocusTrap('pineconeRulesModal');
+    attachFocusTrap('githubRulesModal');
+    attachFocusTrap('loginOverlay');
+
+    function announce(message) {
+      const el = document.getElementById('copyStatus');
+      if (!el) return;
+      el.textContent = '';
+      setTimeout(() => { el.textContent = message; }, 50);
+    }
+
+    function showLoginOverlay() {
+      const overlay = document.getElementById('loginOverlay');
+      overlay.classList.remove('hidden');
+      document.getElementById('loading').classList.add('hidden');
+      setTimeout(() => {
+        // The Google button may be stripped server-side (HIDE_GOOGLE_SIGNIN),
+        // so fall back to the email link rather than focusing nothing.
+        const link = overlay.querySelector('.btn-google-login, .login-alt a');
+        if (link) link.focus();
+      }, 0);
+    }
+
+    async function loadUserData() {
+      try {
+        const response = await fetch('/api/me', { credentials: 'same-origin' });
+        if (response.status === 401) {
+          showLoginOverlay();
+          return null;
+        }
+        if (!response.ok) {
+          throw new Error('Failed to load user data');
+        }
+        return await response.json();
+      } catch (err) {
+        throw err;
+      }
+    }
+
+    async function loadCatalogs() {
+      const response = await fetch('/api/v1/catalogs');
+      if (!response.ok) {
+        throw new Error('Failed to load catalogs');
+      }
+      const data = await response.json();
+      console.log('Loaded catalogs:', data.catalogs);
+      return data.catalogs || [];
+    }
+
+    function getIconForMcp(mcp) {
+      const icons = {
+        'google-docs': '\u{1F4C4}',      // 📄
+        'google-calendar': '\u{1F4C5}',  // 📅
+        'clickup': '✅',             // ✅
+        'github': '\u{1F419}',           // 🐙
+        'slack-bot': '\u{1F916}',        // 🤖
+        'slack': '\u{1F4AC}',            // 💬
+        'notion': '\u{1F4D3}',           // 📓
+      };
+      return icons[mcp.slug] || '\u{1F50C}'; // 🔌
+    }
+
+    function getMcpUrl(mcpSlug, instanceId) {
+      const mcp = catalogs.find(c => c.slug === mcpSlug);
+      if (!mcp) return '';
+
+      let mcpFullUrl;
+      if (mcp.mcpUrl.startsWith('http://') || mcp.mcpUrl.startsWith('https://')) {
+        mcpFullUrl = mcp.mcpUrl;
+      } else {
+        const mcpPath = mcp.mcpUrl.startsWith('/') ? mcp.mcpUrl : '/' + mcp.mcpUrl;
+        mcpFullUrl = baseUrl + mcpPath;
+      }
+
+      // The instance goes in the path, in both auth modes: Claude Code gets its
+      // connector list without query strings and dedups by URL, so instances
+      // told apart only by the query collapse into one (src/mcpInstancePath.ts).
+      const url = new URL(mcpFullUrl);
+      url.pathname = url.pathname.replace(/\/$/, '') + '/' + encodeURIComponent(instanceId);
+      if (authMode !== 'jwt') {
+        url.searchParams.set('apiKey', currentUser.apiKey + '.' + instanceId);
+      }
+      return url.toString();
+    }
+
+    function getTokenStatusHtml(instance) {
+      const ts = instance.tokenStatus;
+      if (!ts) return '';
+      // Non-Google providers (e.g. ClickUp) use long-lived tokens — no refresh needed
+      if (instance.provider && instance.provider !== 'google') return '';
+      if (ts.isExpired) {
+        return '<span class="token-status expired">Expired</span>';
+      }
+      if (!ts.hasRefreshToken) {
+        return '<span class="token-status warning">Expiring soon</span>';
+      }
+      return '';
+    }
+
+    /**
+     * The "Outdated permissions" badge.
+     *
+     * The gap this closes: a Slack token is frozen at the scopes it was minted
+     * with, so adding files:read / search:read / reactions:read to the catalog
+     * leaves every existing connection working for every older tool while the
+     * new ones fail one at a time telling the user to reconnect — and the row
+     * looked perfectly healthy. The Reconnect button was already here; what
+     * was missing was anything saying to press it.
+     *
+     * Names the missing scopes rather than saying "outdated": the user can
+     * then check the Slack app actually offers them, instead of re-consenting
+     * repeatedly against a consent screen that cannot grant them.
+     */
+    function getScopeGapHtml(instance) {
+      const missing = scopeGapFor(instance);
+      if (!missing.length) return '';
+      const title = 'This connection was authorized before some permissions the tools now need: '
+        + missing.join(', ')
+        + '. Reconnect to re-consent \u2014 your settings and access rules are preserved.';
+      return '<span class="token-status warning" title="' + escapeAttr(title) + '">'
+        + 'Outdated permissions</span>';
+    }
+
+    // Is re-running OAuth consent *possible* for this connection?
+    //
+    // Deliberately separate from needsReconnect(), which asks whether the
+    // connection is visibly broken. Two things make "possible" the right test:
+    //
+    //  1. A revoked grant is invisible from stored state. computeTokenStatus
+    //     forces isExpired=false whenever a refresh_token exists — correct,
+    //     because a refresh token normally self-heals an expired access token.
+    //     But a refresh token that Google has REVOKED still sits in the record
+    //     looking healthy, and only fails at call time with invalid_grant. So a
+    //     Google connection could be completely dead while the dashboard showed
+    //     no badge and no button.
+    //  2. Scopes are frozen at connect time. Adding a scope to the catalog
+    //     (search:read, files:read, reactions:read) only takes effect after the
+    //     user re-consents, and nothing about the stored token indicates that.
+    //
+    // The fallback — delete and re-add — is not equivalent: the MCP URL embeds
+    // instanceId, so recreating hands the user a different URL and they must
+    // re-add the connector in Claude.
+    //
+    // Every Google MCP is OAuth by definition; non-Google ones qualify only
+    // when the catalog gives them an authorize endpoint (paste-token providers
+    // like slack-bot and peopleforce have none, and /connect/:slug rejects
+    // them, so offering the button there would be a dead end).
+    function canReauthorize(instance, mcp) {
+      const isGoogleProvider = !instance.provider || instance.provider === 'google';
+      return isGoogleProvider || !!(mcp && mcp.oauthAuthorizationUrl);
+    }
+
+    // Health verdicts by instanceId, filled in after render. 'reauth' is the
+    // only value that highlights the button; it no longer decides whether the
+    // button exists.
+    //
+    // Whether re-consent is POSSIBLE (canReauthorize) and whether it is NEEDED
+    // are different questions. The row draws the button on the first and uses
+    // the probe for the second, which is why the resting style is neutral: a
+    // permanent amber warning on every healthy connector is noise, but hiding
+    // the button until something is provably broken makes the repair
+    // unreachable exactly when the breakage is undetectable from stored state.
+    const connectionHealth = new Map();
+    // Scopes the catalog now asks for that a connection's stored grant does not
+    // hold, by instanceId. Deliberately a SECOND map rather than a richer
+    // verdict: it answers a different question from connectionHealth. The
+    // credential works — it is just narrower than the tools now need, which is
+    // why every probe reported 'healthy' while downloadFile and searchMessages
+    // failed one by one and the row said nothing.
+    const connectionScopeGaps = new Map();
+    // Bumped per sweep so a slow probe from a superseded sweep cannot overwrite
+    // a newer verdict.
+    let healthSweepGeneration = 0;
+
+    // Absent and empty both mean "nothing to report": a connection we have not
+    // probed, or one the provider would not tell us about, must not render as
+    // outdated.
+    function scopeGapFor(instance) {
+      return connectionScopeGaps.get(instance.instanceId) || [];
+    }
+
+    // Absent or 'unknown' both mean "no evidence of a problem": an unreachable
+    // provider is not proof the user must reconnect, and a row that shouts on
+    // every blip trains them to ignore it.
+    function healthSaysReauth(instance) {
+      return connectionHealth.get(instance.instanceId) === 'reauth';
+    }
+
+    // Is the repair button drawn on this row? Yes wherever re-consent is
+    // possible at all — the probe no longer decides.
+    //
+    // Gating visibility on a 'reauth' verdict hid the repair in the two cases
+    // that need it most and detect it least: a scope added to the catalog
+    // (search:read, files:read, reactions:read) leaves the stored token working
+    // for everything except the new tools, so every probe reports 'healthy'
+    // while those tools fail; and a provider we cannot reach reports 'unknown'.
+    // In both, the tool output says "reconnect from the dashboard" and the
+    // dashboard offered no button — the same dead end the showReauthorize
+    // branch was originally added to remove. The verdict still does real work,
+    // it just picks the styling now (see reauthNeedsAttention).
+    function needsReauthNow(instance, mcp) {
+      return canReauthorize(instance, mcp);
+    }
+
+    // Should the always-present repair button be highlighted as broken? Either
+    // the live probe rejected the credential, or the stored Google token is
+    // expired/refresh-less, which is conclusive without a probe.
+    function reauthNeedsAttention(instance) {
+      return healthSaysReauth(instance)
+        || needsReconnect(instance)
+        || scopeGapFor(instance).length > 0;
+    }
+
+    /**
+     * Which repair this row offers: 'reconnect' for anything that can re-run
+     * OAuth consent, 'reenter' for paste-token connections, 'none' only when
+     * neither is actually reachable (no catalog entry, so no authorize URL and
+     * no token form to point at — a button there would dead-end).
+     *
+     * Both answers are unconditional now. Re-consent is a repair the user
+     * should be able to reach without first proving something is broken, and
+     * the two failure modes that most need it are invisible to the probe: a
+     * revoked-but-present refresh token, and a catalog scope the stored token
+     * predates.
+     *
+     * Still the value the health sweep compares against, so a verdict that
+     * changes nothing on screen does not trigger a re-render.
+     */
+    function reauthAffordance(instance, mcp) {
+      if (needsReauthNow(instance, mcp)) return 'reconnect';
+      if (usesPastedToken(instance, mcp)) return 'reenter';
+      return 'none';
+    }
+
+    // Probe each connection after the rows are on screen, then re-render only
+    // if a verdict actually changed something. Deliberately not part of the
+    // initial load: these are live calls to third parties and the dashboard
+    // must not wait on the slowest one.
+    async function refreshConnectionHealth() {
+      // Sweeps can overlap: replacing a credential starts a new one while the
+      // page-load sweep may still be in flight, and a probe can take up to the
+      // full 8s timeout. Without this, a stale 'reauth' from the old sweep can
+      // land after the new 'healthy' and put the button back — which is exactly
+      // the "still there after reconnecting" symptom, reintroduced by a race.
+      const generation = ++healthSweepGeneration;
+
+      // Each verdict is applied as it settles rather than at the end: probes
+      // run in parallel but a single slow provider would otherwise hold every
+      // other row's answer hostage. The aggregate await is kept only so callers
+      // can tell when the sweep is done.
+      const checks = (instances || []).map(async (instance) => {
+        try {
+          const res = await fetch(
+            `/api/me/connections/${encodeURIComponent(instance.instanceId)}/health`,
+            { credentials: 'include' },
+          );
+          if (generation !== healthSweepGeneration) return;
+          if (!res.ok) return;
+          const data = await res.json();
+          if (generation !== healthSweepGeneration) return;
+
+          // Compare the RENDERED decision, not the raw state. renderInstances()
+          // rebuilds the whole list via innerHTML, and 'healthy', 'unknown' and
+          // undefined all draw the same row — so keying off the state string
+          // meant N healthy connections triggered N full rebuilds producing
+          // byte-identical HTML, discarding any focus or transient DOM state.
+          //
+          // The verdict now changes the button's emphasis rather than its
+          // existence, so the highlight has to be part of what is compared —
+          // otherwise the affordance is identical either way and a 'reauth'
+          // verdict would never repaint the row it applies to.
+          const mcp = catalogs.find(c => c.slug === instance.mcpSlug);
+          // The scope gap is part of what the row draws, so it has to be part
+          // of the comparison — otherwise a verdict that only changed the
+          // badge would never repaint the row the badge belongs to.
+          const rendered = (i) =>
+            `${reauthAffordance(i, mcp)}:${reauthNeedsAttention(i)}:${scopeGapFor(i).join(',')}`;
+          const before = rendered(instance);
+          connectionHealth.set(instance.instanceId, data.state);
+          connectionScopeGaps.set(
+            instance.instanceId,
+            Array.isArray(data.missingScopes) ? data.missingScopes : [],
+          );
+          if (before !== rendered(instance)) renderInstances();
+        } catch {
+          // Network trouble on our side is not the user's problem.
+        }
+      });
+      await Promise.all(checks);
+    }
+
+    // Does the STORED record already prove this connection is broken? Feeds
+    // reauthNeedsAttention, so it now decides emphasis, not visibility — every
+    // row that can be repaired shows the button regardless.
+    function needsReconnect(instance) {
+      const ts = instance.tokenStatus;
+      // Non-Google providers (e.g. ClickUp) use long-lived tokens, so an
+      // expiry field means nothing for them; only the live probe can tell.
+      if (instance.provider && instance.provider !== 'google') return false;
+      return !!(ts && (ts.isExpired || !ts.hasRefreshToken));
+    }
+
+    // Image-upload help, shown as a "?" beside the ClickUp name (connected-instance
+    // header and the "Add tool" picker). Draft copy. stopPropagation so a click on
+    // the "?" inside a clickable card doesn't trigger the card's action.
+    const CLICKUP_IMAGE_HELP =
+      '<span class="help-badge" tabindex="0" role="button" aria-label="How to upload images to ClickUp docs" onclick="event.stopPropagation()">?' +
+      '<span class="help-tip">To let Claude add local image files to your ClickUp Docs, open ' +
+      '<b>Settings → Capabilities</b> in Claude, scroll down to <b>Domain allowlist</b>, and add ' +
+      '<code class="copy-domain" tabindex="0" role="button" title="Click to copy" ' +
+      'onclick="copyClickUpDomain(event,this)" ' +
+      'onkeydown="if(event.key===&#39;Enter&#39;||event.key===&#39; &#39;)copyClickUpDomain(event,this)">clickup.awesome-mcp.xyz</code> ' +
+      '(click to copy). Then ask Claude to upload an image to a doc.</span></span>';
+
+    // Copy the image-upload domain to the clipboard, with brief "Copied!" feedback.
+    function copyClickUpDomain(ev, el) {
+      ev.stopPropagation();
+      ev.preventDefault();
+      const domain = 'clickup.awesome-mcp.xyz';
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(domain).catch(function () {});
+      }
+      el.classList.add('copied');
+      el.textContent = 'Copied!';
+      setTimeout(function () { el.textContent = domain; el.classList.remove('copied'); }, 1200);
+    }
+
+    function renderInstanceRow(instance) {
+      const mcp = catalogs.find(c => c.slug === instance.mcpSlug);
+      const mcpName = mcp?.name || instance.mcpSlug;
+      const safeIcon = mcp?.iconUrl ? safeIconUrl(mcp.iconUrl) : '';
+      const mcpIcon = safeIcon
+        ? `<img src="${escapeAttr(safeIcon)}" alt="" width="24" height="24" loading="lazy">`
+        : getIconForMcp({ slug: instance.mcpSlug });
+      // The repair sits alongside Copy URL, never instead of it: an expired
+      // token does not stop the URL being worth copying, and Reconnect used to
+      // REPLACE Copy URL on those rows, so the one row that needed both offered
+      // one. Paste-token connections have no OAuth flow to re-run, so they get
+      // the equivalent repair — paste a fresh credential onto the SAME
+      // instance. Delete-and-re-add is not a substitute: the MCP URL embeds
+      // instanceId, so recreating means re-adding the connector in Claude.
+      const affordance = reauthAffordance(instance, mcp);
+      const repairClass = reauthNeedsAttention(instance) ? 'btn-reconnect attention' : 'btn-reconnect';
+      const tokenHtml = getTokenStatusHtml(instance);
+      const scopeHtml = getScopeGapHtml(instance);
+      const eid = escapeAttr(instance.instanceId);
+      const ename = escapeAttr(instance.instanceName);
+      const eslug = escapeAttr(instance.mcpSlug);
+
+      return `
+        <div class="instance-row" data-instance-id="${eid}" data-instance-name="${ename}" data-mcp-slug="${eslug}">
+          <div class="instance-icon" aria-hidden="true">
+            ${mcpIcon}
+          </div>
+          <div class="instance-info">
+            <div class="instance-name-group">
+              <div class="instance-name">
+                <span id="name-${eid}">${escapeHtml(instance.instanceName)}</span>${instance.mcpSlug === 'clickup' ? CLICKUP_IMAGE_HELP : ''}
+                ${tokenHtml}
+                ${scopeHtml}
+              </div>
+            </div>
+          </div>
+          <div class="instance-row-actions">
+            <button class="btn-copy" type="button" data-action="copy">Copy URL</button>
+            ${affordance === 'reconnect'
+              ? `<button class="${repairClass}" type="button" data-action="reconnect" title="Re-run the OAuth consent flow. Needed after new permissions are added, or if the connection stops working — your settings and access rules are preserved.">Reconnect</button>`
+              : ''}
+            ${affordance === 'reenter'
+              ? `<button class="${repairClass}" type="button" data-action="reenter-token" title="Paste a fresh API key or token for this connection. Replaces the credential in place, so the MCP URL you already configured keeps working.">Re-enter token</button>`
+              : ''}
+            ${instance.provider === 'slack' ? `<button class="btn-rename" type="button" data-action="access-rules">Access Rules</button>` : ''}
+            ${instance.provider === 'github' ? `<button class="btn-rename" type="button" data-action="github-access-rules" title="Limit which organizations this connector may reach. A guardrail, not a security boundary \u2014 see the note in the dialog.">Access Rules</button>` : ''}
+            ${instance.provider === 'browserbase' ? `<button class="btn-rename" type="button" data-action="browserbase-settings" title="Choose the automation model (with your own model API key), keep-alive, proxies and verified browsers.">Settings</button>` : ''}
+            ${instance.provider === 'supabase' ? `<button class="btn-rename" type="button" data-action="supabase-settings" title="Limit this connection to one project, make it read-only, or choose its feature groups.">Settings</button>` : ''}
+            ${instance.provider === 'browserbase' ? `<button class="btn-rename" type="button" data-action="domain-rules" title="Limit which sites this browser may navigate to. A guardrail, not a security boundary \u2014 see the note in the dialog.">Domain Rules</button>` : ''}
+            ${instance.provider === 'pinecone' ? `<button class="btn-rename" type="button" data-action="pinecone-rules" title="Limit which indexes and namespaces this connection may use, and switch it to read-only.">Access Rules</button>` : ''}
+            <button class="btn-delete" type="button" data-action="delete">Delete</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderInstances() {
+      const list = document.getElementById('instanceList');
+      const emptyState = document.getElementById('emptyState');
+
+      if (instances.length === 0) {
+        list.innerHTML = '';
+        emptyState.classList.remove('hidden');
+      } else {
+        emptyState.classList.add('hidden');
+        list.innerHTML = instances.map(renderInstanceRow).join('');
+      }
+    }
+
+    // Set while the token form is repairing an existing paste-token connection
+    // rather than creating a new one. Sent to /api/connect-token as instanceId,
+    // which updates that instance in place instead of adding a duplicate.
+    let reauthInstanceId = null;
+
+    // Paste-token connections re-authenticate by pasting a fresh credential —
+    // there is no OAuth round-trip to send them through, so the Reconnect
+    // button deliberately excludes them and this is their equivalent. Mirrors
+    // the isTokenProvider test in selectMcpType().
+    function usesPastedToken(instance, mcp) {
+      if (!mcp) return false;
+      const provider = instance.provider;
+      const pasteCapable =
+        provider === 'slack-bot' || provider === 'outline' ||
+        provider === 'peopleforce' || provider === 'peopleforce-v4' || provider === 'hubspot' ||
+        provider === 'redmine' || provider === 'browserbase' || provider === 'github' || provider === 'pinecone' ||
+        provider === 'supabase';
+      return pasteCapable && !mcp.oauthAuthorizationUrl;
+    }
+
+    // Open the token form pointed at an existing instance. Same form as the
+    // add flow; the instanceId is what turns it from "create" into "replace".
+    function reenterToken(instanceId) {
+      const instance = instances.find(i => i.instanceId === instanceId);
+      if (!instance) return;
+      openAddToolModal();
+      reauthInstanceId = instanceId;
+      selectMcpType(instance.mcpSlug);
+      document.getElementById('addToolModalTitle').textContent = 'Re-enter token';
+      const btn = document.getElementById('connectTokenBtn');
+      if (btn) btn.textContent = 'Save token';
+      // The name belongs to the existing instance and is not editable here:
+      // this repairs a credential, it does not rename or re-point anything.
+      const nameSection = document.getElementById('nameInputSection');
+      if (nameSection) nameSection.style.display = 'none';
+    }
+
+    function openAddToolModal() {
+      selectedMcpType = null;
+      reauthInstanceId = null;
+      document.getElementById('step1').classList.add('active');
+      document.getElementById('step2').classList.remove('active');
+      document.getElementById('addToolModalTitle').textContent = 'Add Tool';
+      document.getElementById('instanceNameInput').value = '';
+
+      console.log('Opening modal with catalogs:', catalogs, 'count:', catalogs.length);
+
+      // Render MCP type list as buttons (was <div onclick> before)
+      const list = document.getElementById('mcpTypeList');
+      const htmlItems = [];
+      for (const mcp of catalogs) {
+        console.log('Rendering MCP:', mcp.slug, mcp.name);
+        const safeIcon = mcp.iconUrl ? safeIconUrl(mcp.iconUrl) : '';
+        const icon = safeIcon
+          ? `<img src="${escapeAttr(safeIcon)}" alt="" width="24" height="24" loading="lazy">`
+          : getIconForMcp(mcp);
+        htmlItems.push(`
+          <button type="button" class="mcp-type-item" onclick="selectMcpType('${escapeAttr(mcp.slug)}')">
+            <span class="mcp-type-icon" aria-hidden="true">${icon}</span>
+            <span class="mcp-type-info">
+              <h4 translate="no">${escapeHtml(mcp.name || 'Unknown')}${mcp.slug === 'clickup' ? CLICKUP_IMAGE_HELP : ''}</h4>
+              <p>${escapeHtml(mcp.description || '')}</p>
+            </span>
+          </button>
+        `);
+      }
+      console.log('Generated', htmlItems.length, 'MCP items');
+      list.innerHTML = htmlItems.join('');
+      console.log('List children count:', list.children.length);
+
+      openModal(document.getElementById('addToolModal'));
+    }
+
+    function closeAddToolModal() {
+      closeModal(document.getElementById('addToolModal'));
+      // Undo the re-auth framing so the next Add Tool opens as a create.
+      reauthInstanceId = null;
+      const btn = document.getElementById('connectTokenBtn');
+      if (btn) btn.textContent = 'Connect';
+      const nameSection = document.getElementById('nameInputSection');
+      if (nameSection) nameSection.style.display = '';
+    }
+
+    function selectMcpType(slug) {
+      selectedMcpType = catalogs.find(c => c.slug === slug);
+      if (!selectedMcpType) return;
+
+      const provider = selectedMcpType.provider;
+      // Any provider without an OAuth authorize URL goes through /api/connect-token.
+      // slack-bot and peopleforce are always paste-token. Outline is dual-mode:
+      // it uses the OAuth "Connect" flow when the deployment has configured an
+      // authorize URL (OUTLINE_CLIENT_ID/SECRET/BASE_URL), otherwise it falls
+      // back to the URL + API key paste form.
+      const isTokenProvider =
+        (provider === 'slack-bot' || provider === 'outline' || provider === 'peopleforce'
+          || provider === 'peopleforce-v4' || provider === 'hubspot' || provider === 'redmine'
+          || provider === 'browserbase' || provider === 'github' || provider === 'pinecone'
+          || provider === 'supabase')
+        && !selectedMcpType.oauthAuthorizationUrl;
+
+      // For OAuth providers, skip naming step — name is auto-generated on the backend
+      if (!isTokenProvider) {
+        closeAddToolModal();
+        window.location.href = `/connect/${selectedMcpType.slug}`;
+        return;
+      }
+
+      // Token providers (Slack Bot, Outline) still need Step 2 for token input
+      document.getElementById('step1').classList.remove('active');
+      document.getElementById('step2').classList.add('active');
+      document.getElementById('addToolModalTitle').textContent = `Add ${selectedMcpType.name}`;
+
+      document.getElementById('connectGoogleBtn').style.display = 'none';
+      document.getElementById('connectTokenBtn').style.display = '';
+      document.getElementById('tokenInputSection').style.display = '';
+      document.getElementById('tokenInput').value = '';
+
+      // Per-provider label / placeholder / hint / URL visibility, plus whether
+      // the user enters an instance name (Slack) or the backend auto-generates
+      // one from the upstream team/email (Outline, matching OAuth providers).
+      const tokenLabel = document.getElementById('tokenLabel');
+      const tokenInput = document.getElementById('tokenInput');
+      const tokenHint = document.getElementById('tokenHint');
+      const urlSection = document.getElementById('urlInputSection');
+      const urlInput = document.getElementById('urlInput');
+      const nameSection = document.getElementById('nameInputSection');
+      const nameInput = document.getElementById('instanceNameInput');
+
+      if (provider === 'outline') {
+        tokenLabel.textContent = 'API Key';
+        tokenInput.placeholder = 'ol_pat_…';
+        tokenHint.innerHTML =
+          'In Outline: <strong>Preferences → API and Access → New API Key</strong>. ' +
+          'Paste the generated token here. The key is scoped to your own user and can be revoked at any time.';
+        urlSection.style.display = '';
+        urlInput.value = '';
+        urlInput.placeholder = 'https://wiki.example.com';
+        document.getElementById('urlHint').innerHTML =
+          'The URL where your instance lives (no trailing slash). Example: <code translate="no">https://wiki.example.com</code>';
+        // Auto-name from team/email upstream (same UX as OAuth providers).
+        nameSection.style.display = 'none';
+        nameInput.value = '';
+        urlInput.focus();
+      } else if (provider === 'peopleforce') {
+        tokenLabel.textContent = 'API Key';
+        tokenInput.placeholder = 'Your PeopleForce API key';
+        tokenHint.innerHTML =
+          'In PeopleForce: <strong>Settings → API keys → Generate API key</strong>. ' +
+          'Choose the <strong>Company</strong> key type — a <strong>Service account</strong> key only works with ' +
+          'PeopleForce API v4, which this connector does not use, so it will be rejected. ' +
+          'Paste the key here; any compensation / candidate / IP restrictions set on the key still apply.';
+        urlSection.style.display = 'none';
+        // Match Outline's UX: no user-entered name — backend falls back to the
+        // service name via buildPeopleForceInstanceName.
+        nameSection.style.display = 'none';
+        nameInput.value = '';
+        tokenInput.focus();
+      } else if (provider === 'peopleforce-v4') {
+        tokenLabel.textContent = 'Service Account API Key';
+        tokenInput.placeholder = 'Your PeopleForce service account key';
+        tokenHint.innerHTML =
+          'In PeopleForce: <strong>Settings &rarr; API keys &rarr; Generate API key</strong>, type ' +
+          '<strong>Service account</strong> (a Company key will not work &mdash; it cannot call API v4). ' +
+          'The key has <strong>no permissions of its own</strong>: attach it to a Service account role under ' +
+          '<strong>Settings &rarr; Roles &amp; permissions</strong>, or every list comes back empty.';
+        urlSection.style.display = 'none';
+        nameSection.style.display = 'none';
+        nameInput.value = '';
+        tokenInput.focus();
+      } else if (provider === 'redmine') {
+        tokenLabel.textContent = 'API Key';
+        tokenInput.placeholder = 'Your Redmine API access key';
+        tokenHint.innerHTML =
+          'In <span translate="no">Redmine</span>: open <strong>My account</strong> and copy the ' +
+          '<strong>API access key</strong> from the right-hand panel (click <em>Show</em> first). ' +
+          'If no such panel appears, an administrator has not enabled the REST API — they need to tick ' +
+          '<strong>Administration → Settings → API → Enable REST API</strong>. ' +
+          'The key acts as your own user, so it can only reach what you can already see.';
+        urlSection.style.display = '';
+        urlInput.value = '';
+        urlInput.placeholder = 'https://redmine.example.com';
+        document.getElementById('urlHint').innerHTML =
+          'The root URL of your Redmine (no trailing slash, no /projects path). Example: <code translate="no">https://redmine.example.com</code>';
+        // Auto-name from the instance host (same UX as the OAuth providers).
+        nameSection.style.display = 'none';
+        nameInput.value = '';
+        urlInput.focus();
+      } else if (provider === 'hubspot') {
+        tokenLabel.textContent = 'Access Token';
+        tokenInput.placeholder = 'pat-…';
+        tokenHint.innerHTML =
+          'In <span translate="no">HubSpot</span>: <strong>Settings → Integrations → Private Apps → Create a private app</strong>. ' +
+          'Grant read scopes for lookups and write scopes for create/update — at minimum ' +
+          '<code translate="no">crm.objects.contacts.read</code>, <code translate="no">crm.objects.contacts.write</code>, ' +
+          '<code translate="no">crm.objects.companies.read</code>, <code translate="no">crm.objects.companies.write</code>. ' +
+          'For the property tools also grant <code translate="no">crm.schemas.contacts.read</code>, ' +
+          '<code translate="no">crm.schemas.contacts.write</code>, <code translate="no">crm.schemas.companies.read</code>, ' +
+          '<code translate="no">crm.schemas.companies.write</code>; for the ticket &amp; conversation tools add ' +
+          '<code translate="no">tickets</code> and <code translate="no">conversations.read</code>. ' +
+          'Then copy the private-app <strong>Access Token</strong> and paste it here.';
+        urlSection.style.display = 'none';
+        // No user-entered name — backend falls back to the service name via
+        // buildHubSpotInstanceName.
+        nameSection.style.display = 'none';
+        nameInput.value = '';
+        tokenInput.focus();
+      } else if (provider === 'browserbase') {
+        tokenLabel.textContent = 'API Key';
+        tokenInput.placeholder = 'bb_live_\u2026';
+        tokenHint.innerHTML =
+          'In <span translate="no">Browserbase</span>: <strong>Dashboard \u2192 Settings \u2192 API Key</strong> ' +
+          '(<a href="https://www.browserbase.com/settings" target="_blank" rel="noopener">browserbase.com/settings</a>), ' +
+          'then copy the key and paste it here. No project id is needed \u2014 it is inferred from the key. ' +
+          'Note a browser session <strong>bills until it is closed</strong> or hits your project\u2019s default timeout, so set ' +
+          '<strong>Settings \u2192 Session timeout</strong> to a value you are comfortable with.';
+        // SaaS: one API host, so no URL field (unlike Outline and Redmine).
+        urlSection.style.display = 'none';
+        // No user-entered name — the backend names it after the Browserbase
+        // project, which is what the user sees in their own dashboard.
+        nameSection.style.display = 'none';
+        nameInput.value = '';
+        tokenInput.focus();
+      } else if (provider === 'github') {
+        tokenLabel.textContent = 'Personal Access Token';
+        tokenInput.placeholder = 'github_pat_\u2026 or ghp_\u2026';
+        tokenHint.innerHTML =
+          'In <span translate="no">GitHub</span>: <strong>Settings \u2192 Developer settings \u2192 Personal access tokens</strong> ' +
+          '(<a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">github.com/settings/personal-access-tokens</a>). ' +
+          'A <strong>fine-grained</strong> token is safest: pick the repositories, then grant <strong>Contents</strong>, ' +
+          '<strong>Issues</strong> and <strong>Pull requests</strong> (read for lookups, read and write to commit, file issues or merge), ' +
+          'plus <strong>Checks</strong> and <strong>Commit statuses</strong> (read) for CI results. ' +
+          'A classic token needs the <code translate="no">repo</code> scope for private repositories, and <code translate="no">read:org</code> to list your organizations. ' +
+          'For an organization that uses SAML single sign-on, also authorize the token for that organization.';
+        // github.com only: one API host, so no URL field.
+        urlSection.style.display = 'none';
+        // No user-entered name — the backend names it after the GitHub login.
+        nameSection.style.display = 'none';
+        nameInput.value = '';
+        tokenInput.focus();
+      } else if (provider === 'pinecone') {
+        tokenLabel.textContent = 'API Key';
+        tokenInput.placeholder = 'pcsk_\u2026';
+        tokenHint.innerHTML =
+          'In <span translate="no">Pinecone</span>: <strong>Console \u2192 API Keys</strong> ' +
+          '(<a href="https://app.pinecone.io/organizations/-/keys" target="_blank" rel="noopener">app.pinecone.io</a>), ' +
+          'then copy the key and paste it here. A key is <strong>scoped to one project</strong>, so pick the project ' +
+          'holding the indexes you want to reach \u2014 indexes in other projects will not be visible.';
+        // SaaS: one control-plane host, so no URL field (unlike Outline and
+        // Redmine). The per-index data hosts come from Pinecone's own responses.
+        urlSection.style.display = 'none';
+        // No user-entered name \u2014 the backend names it after the indexes the
+        // key can see, since a Pinecone key names no project of its own.
+        nameSection.style.display = 'none';
+        nameInput.value = '';
+        tokenInput.focus();
+      } else if (provider === 'supabase') {
+        tokenLabel.textContent = 'Personal Access Token';
+        tokenInput.placeholder = 'sbp_\u2026';
+        tokenHint.innerHTML =
+          'In <span translate="no">Supabase</span>: <strong>Account \u2192 Access Tokens</strong> ' +
+          '(<a href="https://supabase.com/dashboard/account/tokens" target="_blank" rel="noopener">supabase.com/dashboard/account/tokens</a>), ' +
+          'then generate a token and paste it here. This is your <strong>account</strong> token, not a project key such as ' +
+          '<code translate="no">anon</code> or <code translate="no">service_role</code>. It reaches every organization and project your account can, ' +
+          'and the tools can run SQL and apply migrations \u2014 Supabase\u2019s own confirmation prompt for destructive SQL does not run through this connector.';
+        // SaaS: one API host, so no URL field.
+        urlSection.style.display = 'none';
+        // No user-entered name — the backend names it after the organizations the token reaches.
+        nameSection.style.display = 'none';
+        nameInput.value = '';
+        tokenInput.focus();
+      } else {
+        tokenLabel.textContent = 'Bot Token';
+        tokenInput.placeholder = 'xoxb-…';
+        tokenHint.innerHTML =
+          'Create a <span translate="no">Slack</span> App, add bot scopes (<code translate="no">channels:history</code>, ' +
+          '<code translate="no">channels:read</code>, <code translate="no">groups:history</code>, ' +
+          '<code translate="no">groups:read</code>, <code translate="no">chat:write</code>, ' +
+          '<code translate="no">users:read</code>, <code translate="no">files:read</code>; for creating channels, reactions, ' +
+          'uploads, canvases and lists also <code translate="no">channels:manage</code>, <code translate="no">groups:write</code>, ' +
+          '<code translate="no">im:write</code>, <code translate="no">mpim:write</code>, <code translate="no">reactions:write</code>, ' +
+          '<code translate="no">files:write</code>, <code translate="no">users.profile:read</code>, <code translate="no">users:read.email</code>, ' +
+          '<code translate="no">canvases:read</code>, <code translate="no">canvases:write</code>, <code translate="no">lists:read</code>, ' +
+          '<code translate="no">lists:write</code>), ' +
+          'install to workspace, then paste the Bot User OAuth Token here. ' +
+          "The bot only sees channels where it's been /invited.";
+        urlSection.style.display = 'none';
+        nameSection.style.display = '';
+        const existingCount = instances.filter(i => i.mcpSlug === slug).length;
+        nameInput.value = existingCount === 0
+          ? selectedMcpType.name
+          : `${selectedMcpType.name} ${existingCount + 1}`;
+        document.getElementById('nameSuggestion').textContent = 'Tip: Use a name like "Engineering" or "My Startup" to identify the workspace.';
+        nameInput.focus();
+      }
+    }
+
+    function startOAuth() {
+      const name = document.getElementById('instanceNameInput').value.trim();
+      if (!name) {
+        alert('Please enter a name for this instance');
+        return;
+      }
+      if (!selectedMcpType) {
+        alert('Please select an MCP type');
+        return;
+      }
+
+      // Redirect to OAuth flow with instance name
+      window.location.href = `/connect/${selectedMcpType.slug}?name=${encodeURIComponent(name)}`;
+    }
+
+    async function connectWithToken() {
+      if (!selectedMcpType) { alert('Please select an MCP type'); return; }
+      const provider = selectedMcpType.provider;
+      // Providers that auto-name (no user-entered name): outline (from upstream
+      // team/email) and peopleforce (falls back to service name). Slack Bot
+      // still asks the user because bot tokens don't carry workspace metadata
+      // we can display.
+      const isOutline = provider === 'outline';
+      const isRedmine = provider === 'redmine';
+      const autoName = isOutline || isRedmine || provider === 'peopleforce' || provider === 'peopleforce-v4' || provider === 'hubspot' || provider === 'browserbase' || provider === 'github' || provider === 'pinecone' || provider === 'supabase';
+      const name = autoName ? '' : document.getElementById('instanceNameInput').value.trim();
+      if (!autoName && !name) { alert('Please enter a name for this instance'); return; }
+      const token = document.getElementById('tokenInput').value.trim();
+      if (!token) {
+        const provider = selectedMcpType.provider;
+        const msg = provider === 'outline' ? 'Please enter your Outline API key'
+                  : provider === 'peopleforce' ? 'Please enter your PeopleForce API key'
+                  : provider === 'peopleforce-v4' ? 'Please enter your PeopleForce service account API key'
+                  : provider === 'hubspot' ? 'Please enter your HubSpot access token'
+                  : provider === 'redmine' ? 'Please enter your Redmine API access key'
+                  : provider === 'browserbase' ? 'Please enter your Browserbase API key'
+                  : provider === 'github' ? 'Please enter your GitHub personal access token'
+                  : provider === 'pinecone' ? 'Please enter your Pinecone API key'
+                  : provider === 'supabase' ? 'Please enter your Supabase personal access token'
+                  : 'Please enter a bot token';
+        alert(msg);
+        return;
+      }
+
+      // Providers that need a per-connection base URL: outline and redmine.
+      // Both are self-hosted, so there is no default host to fall back to.
+      let baseUrl;
+      if (isOutline || isRedmine) {
+        baseUrl = document.getElementById('urlInput').value.trim();
+        if (!baseUrl) {
+          alert(isRedmine ? 'Please enter the Redmine instance URL' : 'Please enter the Outline instance URL');
+          return;
+        }
+      }
+
+      const btn = document.getElementById('connectTokenBtn');
+      btn.disabled = true;
+      btn.textContent = 'Connecting…';
+
+      try {
+        const body = { mcpSlug: selectedMcpType.slug, token };
+        // Presence of instanceId is what makes the backend replace rather than
+        // create — without it a rotated credential would add a duplicate
+        // connection and leave the dead one in place.
+        if (reauthInstanceId) body.instanceId = reauthInstanceId;
+        // Only send instanceName when the user entered one — the backend
+        // auto-generates a name from upstream metadata when it's omitted.
+        if (name) body.instanceName = name;
+        if (baseUrl) body.baseUrl = baseUrl;
+        const response = await fetch('/api/connect-token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify(body),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          alert(data.error || 'Failed to connect');
+          return;
+        }
+        closeAddToolModal();
+        // Reload user data to pick up the new connection
+        const user = await loadUserData();
+        if (user) {
+          currentUser = user;
+          instances = user.connections || [];
+          renderInstances();
+          // The credential just changed, and the server dropped its cached
+          // verdict — re-probe so a successful re-auth clears the button now
+          // rather than looking like it did nothing.
+          void refreshConnectionHealth();
+        }
+      } catch (err) {
+        alert('Connection failed: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Connect';
+      }
+    }
+
+    // === Access Rules ===
+    let rulesInstanceId = null;
+    let rulesState = { allowedOrgs: [], blacklistUsers: [], whitelistChannels: [], blacklistChannels: [], allowPublicOnly: false };
+    let rulesBlacklistUserDetails = []; // { id, name } for display
+    let rulesCurrentOrgId = null; // Always included in allowedOrgs
+    // Whether the server could enumerate every reachable org, plus why not.
+    let rulesOrgDiscovery = { truncated: false, notes: [] };
+    // Kept so addOrgById() can re-render the form without refetching.
+    let rulesCurrentOrg = { id: '', name: 'Unknown' };
+    let rulesConnectedOrgs = [];
+    let searchDebounce = null;
+    let rulesLoadAbort = null;
+
+    // Same order the server sweeps them. Stages can be skipped: a cached org
+    // sweep goes straight to blacklistUsers, or to the result.
+    const RULES_LOAD_STEPS = [
+      { stage: 'channels', label: 'Scanning workspace channels' },
+      { stage: 'memberChannels', label: 'Scanning your channels' },
+      { stage: 'dms', label: 'Scanning direct messages' },
+      { stage: 'users', label: 'Scanning users' },
+      { stage: 'channelInfo', label: 'Inspecting shared channels' },
+      { stage: 'dmUsers', label: 'Resolving DM contacts' },
+      { stage: 'names', label: 'Resolving organisation names' },
+      { stage: 'blacklistUsers', label: 'Looking up blacklisted users' },
+    ];
+
+    function renderRulesLoading() {
+      document.getElementById('accessRulesContent').innerHTML = `
+        <div class="rules-loading">
+          <span class="rules-spinner" aria-hidden="true"></span>
+          <div class="rules-loading-body">
+            <p id="rulesLoadLabel" class="rules-loading-label" role="status">Connecting to Slack…</p>
+            <p id="rulesLoadDetail" class="rules-loading-detail"></p>
+            <progress id="rulesLoadBar" class="rules-progress" max="${RULES_LOAD_STEPS.length}" value="0" aria-label="Access rules loading progress"></progress>
+          </div>
+        </div>`;
+    }
+
+    function updateRulesLoading({ stage, done, total }) {
+      const index = RULES_LOAD_STEPS.findIndex(step => step.stage === stage);
+      const label = document.getElementById('rulesLoadLabel');
+      if (index === -1 || !label) return;
+      // Only on a step change: page counts tick too fast to read out loud.
+      const text = `Step ${index + 1} of ${RULES_LOAD_STEPS.length}: ${RULES_LOAD_STEPS[index].label}…`;
+      if (label.textContent !== text) label.textContent = text;
+      let detail = '';
+      if (total) detail = `${done} of ${total}`;
+      else if (total === undefined && done) detail = `${done} ${done === 1 ? 'page' : 'pages'} scanned`;
+      document.getElementById('rulesLoadDetail').textContent = detail;
+      document.getElementById('rulesLoadBar').value = index + (total ? done / total : 0);
+    }
+
+    // The response is NDJSON: progress lines, then one result or error line. A
+    // stream that ends without either was cut off, and must not read as loaded.
+    async function readAccessRulesStream(response, onProgress) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffered = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        buffered += decoder.decode(value, { stream: !done });
+        const lines = buffered.split('\n');
+        buffered = lines.pop();
+        for (const line of lines) {
+          if (!line) continue;
+          const event = JSON.parse(line);
+          if (event.type === 'progress') onProgress(event);
+          else if (event.type === 'error') throw new Error(event.error);
+          else if (event.type === 'result') return event;
+        }
+        if (done) throw new Error('The connection closed before loading finished');
+      }
+    }
+
+    async function openAccessRules(instanceId) {
+      rulesInstanceId = instanceId;
+      const modal = document.getElementById('accessRulesModal');
+      const helpToggle = modal.querySelector('.rules-help-toggle');
+      if (helpToggle) helpToggle.setAttribute('aria-expanded', 'false');
+      document.getElementById('rulesHelp').classList.add('hidden');
+      openModal(modal);
+      renderRulesLoading();
+      // rulesState still holds the last instance's rules (or the empty defaults)
+      // until this load lands; saving now would write those over this instance's.
+      const saveBtn = document.getElementById('saveRulesBtn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Save Rules';
+      rulesLoadAbort?.abort();
+      const loadAbort = new AbortController();
+      rulesLoadAbort = loadAbort;
+
+      try {
+        await settingsSaveSettled(`access-rules:${instanceId}`);
+        if (loadAbort.signal.aborted) return;
+        const response = await fetch(`/api/instances/${instanceId}/access-rules`, { credentials: 'include', signal: loadAbort.signal });
+        if (!response.ok) throw new Error('Failed to load');
+        const data = await readAccessRulesStream(response, updateRulesLoading);
+
+        rulesState = data.currentRules || { allowedOrgs: [], blacklistUsers: [], whitelistChannels: [], blacklistChannels: [], allowPublicOnly: false };
+        rulesBlacklistUserDetails = data.blacklistUserDetails || [];
+        rulesCurrentOrgId = data.currentOrg?.id || null;
+
+        rulesOrgDiscovery = data.orgDiscovery || { truncated: false, notes: [] };
+
+        renderAccessRulesForm(data.currentOrg, data.connectedOrgs);
+        saveBtn.disabled = false;
+      } catch (err) {
+        // Closed, or reopened on another instance: nothing here is theirs to see.
+        if (err.name === 'AbortError') return;
+        document.getElementById('accessRulesContent').innerHTML = `<p style="color: #dc3545;" role="alert">Error: ${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    function renderAccessRulesForm(currentOrg, connectedOrgs) {
+      rulesCurrentOrg = currentOrg;
+      rulesConnectedOrgs = connectedOrgs;
+      const orgsHtml = [
+        `<label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; opacity: 0.7;">
+          <input type="checkbox" checked disabled style="width: 16px; height: 16px; accent-color: #4f8df7;" />
+          <span>${escapeHtml(currentOrg.name)} <span style="color: #666; font-size: 11px;">(current)</span></span>
+        </label>`,
+        ...connectedOrgs.map(org => {
+          // An unnamed org is normal, not an error: team.info on a foreign
+          // workspace fails even with team:read, so the ID is the only label
+          // Slack will give us. Say that rather than printing a bare T0… .
+          const label = org.nameResolved
+            ? escapeHtml(org.name)
+            : `${escapeHtml(org.id)} <span style="color: #666; font-size: 11px;">(external workspace)</span>`;
+          const savedNote = org.manual
+            ? ' <span style="color: #666; font-size: 11px;">(added by ID)</span>'
+            : org.saved
+              ? ' <span style="color: #666; font-size: 11px;">(saved — not seen in this scan)</span>'
+              : '';
+          return `
+          <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;">
+            <input type="checkbox" data-org-id="${escapeAttr(org.id)}" ${rulesState.allowedOrgs.includes(org.id) ? 'checked' : ''} style="width: 16px; height: 16px; accent-color: #4f8df7;" />
+            <span>${label}${savedNote}</span>
+          </label>
+        `;
+        })
+      ].join('');
+
+      const orgWarningHtml = rulesOrgDiscovery.truncated
+        ? `<p role="status" style="color: #fbbf24; font-size: 11px; margin: 6px 0 0;">
+             Some organisations may be missing from this list:
+             <br />${rulesOrgDiscovery.notes.map(n => escapeHtml(n)).join('<br />')}
+           </p>`
+        : '';
+
+      // Every cap in org discovery is reported rather than hidden, but a
+      // reported cap still leaves the user with no checkbox to tick. This is the
+      // way out: paste the workspace ID Slack names in the access-denied message
+      // (or in Slack's own Connections page) and allow it directly.
+      const orgManualHtml = `
+        <div style="display: flex; gap: 6px; margin-top: 8px;">
+          <input type="text" id="orgIdInput" placeholder="Or add a workspace ID, e.g. T01ABCDEF" autocomplete="off" spellcheck="false" class="rules-input" aria-label="Allow an organisation by workspace ID" />
+          <button type="button" onclick="addOrgById()" class="rules-add-btn">Add</button>
+        </div>
+        <p id="orgIdError" role="alert" style="color: #f87171; font-size: 11px; margin: 4px 0 0; display: none;"></p>`;
+
+      const blacklistHtml = rulesBlacklistUserDetails.map(u => `
+        <span class="chip">
+          ${escapeHtml(u.name)}
+          <button type="button" class="chip-remove" data-action="remove-user" data-uid="${escapeAttr(u.id)}" aria-label="Remove ${escapeAttr(u.name)}">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </span>
+      `).join('');
+
+      const whitelistChips = rulesState.whitelistChannels.map((p, i) => `
+        <span class="chip chip-whitelist">
+          ${escapeHtml(p)}
+          <button type="button" class="chip-remove" data-action="remove-pattern" data-type="whitelist" data-index="${i}" aria-label="Remove pattern ${escapeAttr(p)}">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </span>
+      `).join('');
+
+      const blacklistChips = rulesState.blacklistChannels.map((p, i) => `
+        <span class="chip chip-blacklist">
+          ${escapeHtml(p)}
+          <button type="button" class="chip-remove" data-action="remove-pattern" data-type="blacklist" data-index="${i}" aria-label="Remove pattern ${escapeAttr(p)}">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </span>
+      `).join('');
+
+      document.getElementById('accessRulesContent').innerHTML = `
+        <div style="display: flex; flex-direction: column; gap: 16px;">
+          <div class="rules-section">
+            <div class="rules-section-label" style="color: #a78bfa;">Allowed Organisations</div>
+            ${orgsHtml}
+            ${orgWarningHtml}
+            ${orgManualHtml}
+          </div>
+
+          <div class="rules-section">
+            <label class="rules-section-label" for="userSearchInput" style="color: #f87171; display: block;">Blacklist Users</label>
+            <div style="display: flex; gap: 6px; margin-bottom: 6px;">
+              <input type="text" id="userSearchInput" placeholder="Search users…" oninput="debouncedUserSearch()" autocomplete="off" spellcheck="false" class="rules-input" />
+            </div>
+            <div id="userSearchResults" class="scroll-list"></div>
+            <div id="blacklistUserChips" style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 2px;">${blacklistHtml}</div>
+          </div>
+
+          <div class="rules-section">
+            <label class="rules-section-label" for="whitelistInput" style="color: #6ee7b7; display: block;">Whitelist Channel Patterns</label>
+            <div style="display: flex; gap: 6px; margin-bottom: 6px;">
+              <input type="text" id="whitelistInput" placeholder="e.g. * or eng-*" autocomplete="off" spellcheck="false" class="rules-input" />
+              <button type="button" onclick="addPattern('whitelist')" class="rules-add-btn">Add</button>
+            </div>
+            <div id="whitelistChips" style="display: flex; flex-wrap: wrap; gap: 2px;">${whitelistChips}</div>
+          </div>
+
+          <div class="rules-section">
+            <label class="rules-section-label" for="blacklistInput" style="color: #f59e0b; display: block;">Blacklist Channel Patterns</label>
+            <div style="display: flex; gap: 6px; margin-bottom: 6px;">
+              <input type="text" id="blacklistInput" placeholder="e.g. secret-*" autocomplete="off" spellcheck="false" class="rules-input" />
+              <button type="button" onclick="addPattern('blacklist')" class="rules-add-btn">Add</button>
+            </div>
+            <div id="blacklistChannelChips" style="display: flex; flex-wrap: wrap; gap: 2px;">${blacklistChips}</div>
+          </div>
+
+          <div class="rules-section">
+            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+              <input type="checkbox" id="allowPublicOnly" ${rulesState.allowPublicOnly ? 'checked' : ''} style="width: 16px; height: 16px; accent-color: #4f8df7;" />
+              <span style="font-size: 13px;">Allow only public channels</span>
+            </label>
+          </div>
+        </div>
+      `;
+    }
+
+    function handleAccessRulesClick(e) {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      if (action === 'remove-user') {
+        removeBlacklistUser(btn.dataset.uid);
+      } else if (action === 'remove-pattern') {
+        removePattern(btn.dataset.type, parseInt(btn.dataset.index, 10));
+      }
+    }
+
+    // Help toggle exposes its expanded state for screen readers
+    document.addEventListener('click', (e) => {
+      const toggle = e.target.closest('.rules-help-toggle');
+      if (!toggle) return;
+      const expanded = !document.getElementById(toggle.getAttribute('aria-controls')).classList.contains('hidden');
+      toggle.setAttribute('aria-expanded', String(expanded));
+    });
+
+    /**
+     * Fold the org and "public only" checkboxes into rulesState before the
+     * form is rebuilt from it. Orgs with no checkbox in this render stay as
+     * they are, for the reason saveAccessRules keeps them.
+     */
+    function captureAccessRulesCheckboxes() {
+      const boxes = Array.from(document.querySelectorAll('#accessRulesContent input[data-org-id]'));
+      if (boxes.length) {
+        const rendered = new Set(boxes.map(cb => cb.getAttribute('data-org-id')));
+        const ticked = boxes.filter(cb => cb.checked).map(cb => cb.getAttribute('data-org-id'));
+        const unrendered = (rulesState.allowedOrgs || []).filter(id => !rendered.has(id) && !ticked.includes(id));
+        rulesState.allowedOrgs = [...ticked, ...unrendered];
+      }
+      const publicOnly = document.getElementById('allowPublicOnly');
+      if (publicOnly) rulesState.allowPublicOnly = publicOnly.checked;
+    }
+
+    /**
+     * Allow an organisation discovery did not offer a checkbox for.
+     *
+     * Slack workspace IDs start with T; an Enterprise Grid org ID starts with E.
+     * A wrong ID is harmless — it matches no channel — so this validates shape
+     * only and never tries to confirm the workspace exists: team.info on a
+     * foreign org fails by design, so a confirmation step would reject exactly
+     * the IDs this control exists to accept.
+     */
+    function addOrgById() {
+      const input = document.getElementById('orgIdInput');
+      const error = document.getElementById('orgIdError');
+      const showError = (msg) => { error.textContent = msg; error.style.display = msg ? 'block' : 'none'; };
+      const val = (input.value || '').trim().toUpperCase();
+      if (!val) return;
+      if (!/^[TE][A-Z0-9]{2,}$/.test(val)) {
+        showError('That does not look like a Slack workspace ID — they start with T (or E for an Enterprise Grid org), e.g. T01ABCDEF.');
+        return;
+      }
+      showError('');
+      input.value = '';
+
+      if (val === rulesCurrentOrg.id) return; // the current workspace is always allowed
+      captureAccessRulesCheckboxes();
+      if (!rulesState.allowedOrgs.includes(val)) rulesState.allowedOrgs.push(val);
+      if (!rulesConnectedOrgs.some(o => o.id === val)) {
+        rulesConnectedOrgs = rulesConnectedOrgs.concat([{ id: val, name: val, nameResolved: false, manual: true }]);
+      }
+      renderAccessRulesForm(rulesCurrentOrg, rulesConnectedOrgs);
+    }
+
+    function addPattern(type) {
+      const inputId = type === 'whitelist' ? 'whitelistInput' : 'blacklistInput';
+      const val = document.getElementById(inputId).value.trim();
+      if (!val) return;
+      if (type === 'whitelist') {
+        rulesState.whitelistChannels.push(val);
+      } else {
+        rulesState.blacklistChannels.push(val);
+      }
+      document.getElementById(inputId).value = '';
+      renderPatternChips(type);
+    }
+
+    function removePattern(type, index) {
+      if (type === 'whitelist') {
+        rulesState.whitelistChannels.splice(index, 1);
+      } else {
+        rulesState.blacklistChannels.splice(index, 1);
+      }
+      renderPatternChips(type);
+    }
+
+    function renderPatternChips(type) {
+      const list = type === 'whitelist' ? rulesState.whitelistChannels : rulesState.blacklistChannels;
+      const cssClass = type === 'whitelist' ? 'chip chip-whitelist' : 'chip chip-blacklist';
+      const containerId = type === 'whitelist' ? 'whitelistChips' : 'blacklistChannelChips';
+      const container = document.getElementById(containerId);
+      container.innerHTML = list.map((p, i) => `
+        <span class="${cssClass}">
+          ${escapeHtml(p)}
+          <button type="button" class="chip-remove" data-action="remove-pattern" data-type="${type}" data-index="${i}" aria-label="Remove pattern ${escapeAttr(p)}">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </span>
+      `).join('');
+    }
+
+    function debouncedUserSearch() {
+      clearTimeout(searchDebounce);
+      searchDebounce = setTimeout(() => searchUsers(), 300);
+    }
+
+    async function searchUsers() {
+      const q = document.getElementById('userSearchInput').value.trim();
+      const resultsEl = document.getElementById('userSearchResults');
+      if (!q || q.length < 2) { resultsEl.innerHTML = ''; return; }
+
+      try {
+        const response = await fetch(`/api/instances/${rulesInstanceId}/users/search?q=${encodeURIComponent(q)}`, { credentials: 'include' });
+        if (!response.ok) return;
+        const data = await response.json();
+
+        const filtered = data.users.filter(u => !rulesState.blacklistUsers.includes(u.id));
+        resultsEl.innerHTML = filtered.length === 0
+          ? '<p style="color: #666; font-size: 12px; padding: 4px 8px;">No results</p>'
+          : filtered.map(u => {
+              const displayName = u.display_name || u.real_name || u.name;
+              return `<button type="button" data-uid="${escapeAttr(u.id)}" data-uname="${escapeAttr(displayName)}" class="user-search-result">
+                <span>${escapeHtml(displayName)}</span>
+                <span class="uname">@${escapeHtml(u.name)}</span>
+              </button>`;
+            }).join('');
+        // Attach click handlers via event delegation
+        resultsEl.querySelectorAll('.user-search-result').forEach(el => {
+          el.addEventListener('click', () => {
+            addBlacklistUser(el.getAttribute('data-uid'), el.getAttribute('data-uname'));
+          });
+        });
+      } catch (err) {
+        console.error('[user search] error:', err);
+        resultsEl.innerHTML = `<p style="color: #f87171; font-size: 12px; padding: 4px 8px;" role="alert">Search failed</p>`;
+      }
+    }
+
+    function addBlacklistUser(id, name) {
+      if (rulesState.blacklistUsers.includes(id)) return;
+      rulesState.blacklistUsers.push(id);
+      rulesBlacklistUserDetails.push({ id, name });
+      document.getElementById('userSearchInput').value = '';
+      document.getElementById('userSearchResults').innerHTML = '';
+      renderBlacklistChips();
+    }
+
+    function removeBlacklistUser(id) {
+      rulesState.blacklistUsers = rulesState.blacklistUsers.filter(uid => uid !== id);
+      rulesBlacklistUserDetails = rulesBlacklistUserDetails.filter(u => u.id !== id);
+      renderBlacklistChips();
+    }
+
+    function renderBlacklistChips() {
+      document.getElementById('blacklistUserChips').innerHTML = rulesBlacklistUserDetails.map(u => `
+        <span class="chip">
+          ${escapeHtml(u.name)}
+          <button type="button" class="chip-remove" data-action="remove-user" data-uid="${escapeAttr(u.id)}" aria-label="Remove ${escapeAttr(u.name)}">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </span>
+      `).join('');
+    }
+
+    // ---- Saves still in flight ----
+    //
+    // Keyed by dialog and connection. A dialog reopened while its save is still
+    // in flight waits for that save before loading, or it could show the rules
+    // from before the save with Save enabled, and saving that form would undo
+    // the change that just landed. The server stores a change before it answers,
+    // so once the POST has answered, a load reads the new rules.
+    const pendingSettingsSaves = new Map();
+    function trackSettingsSave(key, request) {
+      const settled = request.then(() => {}, () => {});
+      pendingSettingsSaves.set(key, settled);
+      settled.then(() => { if (pendingSettingsSaves.get(key) === settled) pendingSettingsSaves.delete(key); });
+      return request;
+    }
+    function settingsSaveSettled(key) {
+      return pendingSettingsSaves.get(key) || Promise.resolve();
+    }
+
+    // ---- Browserbase domain rules ----
+    //
+    // Separate from the Slack access-rules functions above for the same reason
+    // the routes are separate: the two share no field, no validation and no
+    // renderer. Two small self-contained flows beat one branching on provider.
+    let domainRulesInstanceId = null;
+    let domainRulesState = { allowedDomains: [], blockedDomains: [] };
+    // Bumped on every open and close: a load or save answers only the opening
+    // that started it, as for Browserbase.
+    let domainRulesOpening = 0;
+
+    async function openDomainRules(instanceId) {
+      const opening = ++domainRulesOpening;
+      // Nothing to save until this connection's rules have loaded.
+      const saveBtn = document.getElementById('saveDomainRulesBtn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Save Rules';
+      domainRulesInstanceId = instanceId;
+      const modal = document.getElementById('domainRulesModal');
+      const helpToggle = modal.querySelector('.rules-help-toggle');
+      if (helpToggle) helpToggle.setAttribute('aria-expanded', 'false');
+      document.getElementById('domainRulesHelp').classList.add('hidden');
+      openModal(modal);
+      document.getElementById('domainRulesContent').innerHTML = '<p>Loading&hellip;</p>';
+
+      try {
+        await settingsSaveSettled(`domain-rules:${instanceId}`);
+        if (opening !== domainRulesOpening) return;
+        const response = await fetch(`/api/instances/${instanceId}/domain-rules`, { credentials: 'include' });
+        if (!response.ok) throw new Error('Failed to load');
+        const data = await response.json();
+        if (opening !== domainRulesOpening) return;
+        domainRulesState = {
+          allowedDomains: (data.currentRules && data.currentRules.allowedDomains) || [],
+          blockedDomains: (data.currentRules && data.currentRules.blockedDomains) || [],
+        };
+        renderDomainRulesForm();
+        saveBtn.disabled = false;
+      } catch (err) {
+        if (opening !== domainRulesOpening) return;
+        document.getElementById('domainRulesContent').innerHTML =
+          `<p style="color: #dc3545;" role="alert">Error: ${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    function domainListSection(kind, label, color, placeholder) {
+      return `
+        <div class="rules-section">
+          <label for="${kind}DomainInput" style="display:block; font-weight:600; color:${color}; margin-bottom:6px;">${label}</label>
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="${kind}DomainInput" placeholder="${placeholder}" style="flex:1;"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();addDomain('${kind}');}" />
+            <button type="button" class="btn-rename" onclick="addDomain('${kind}')">Add</button>
+          </div>
+          <div id="${kind}DomainChips" style="margin-top:8px;"></div>
+        </div>`;
+    }
+
+    function renderDomainRulesForm() {
+      document.getElementById('domainRulesContent').innerHTML =
+        domainListSection('allowed', 'Allowed domains', '#6ee7b7', 'example.com') +
+        domainListSection('blocked', 'Blocked domains', '#f87171', 'ads.example.com');
+      renderDomainChips('allowed');
+      renderDomainChips('blocked');
+    }
+
+    function domainListFor(kind) {
+      return kind === 'allowed' ? domainRulesState.allowedDomains : domainRulesState.blockedDomains;
+    }
+
+    function renderDomainChips(kind) {
+      const list = domainListFor(kind);
+      const container = document.getElementById(`${kind}DomainChips`);
+      if (!container) return;
+      if (!list.length) {
+        container.innerHTML = kind === 'allowed'
+          ? '<span style="opacity:0.7; font-size:0.9em;">Empty &mdash; any site may be opened.</span>'
+          : '<span style="opacity:0.7; font-size:0.9em;">Empty &mdash; nothing is blocked.</span>';
+        return;
+      }
+      // Reuses the existing .chip / .chip-remove styles rather than inventing
+      // a class, so these read identically to the Slack rules chips.
+      container.innerHTML = list.map((domain, index) => `
+        <span class="chip">
+          ${escapeHtml(domain)}
+          <button type="button" class="chip-remove" data-action="remove-domain" data-kind="${kind}" data-index="${index}" aria-label="Remove ${escapeAttr(domain)}">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </span>
+      `).join('');
+    }
+
+    function addDomain(kind) {
+      const input = document.getElementById(`${kind}DomainInput`);
+      let value = input.value.trim().toLowerCase();
+      if (!value) return;
+      // Accept a pasted URL and keep the host: a user copying from the address
+      // bar is the common case, and the server rejects anything with a path, so
+      // silently saving "https://example.com/pricing" would be a dead rule.
+      if (value.includes('://')) {
+        try { value = new URL(value).hostname; } catch { /* leave it and let the server explain */ }
+      }
+      const list = domainListFor(kind);
+      if (!list.includes(value)) list.push(value);
+      input.value = '';
+      renderDomainChips(kind);
+    }
+
+    function removeDomain(kind, index) {
+      domainListFor(kind).splice(index, 1);
+      renderDomainChips(kind);
+    }
+
+    // Bound once on the container rather than inside the render, same as
+    // handleAccessRulesClick — re-rendering would otherwise stack listeners.
+    function handleDomainRulesClick(e) {
+      const btn = e.target.closest('button[data-action="remove-domain"]');
+      if (!btn) return;
+      removeDomain(btn.dataset.kind, parseInt(btn.dataset.index, 10));
+    }
+
+    function closeDomainRules() {
+      domainRulesOpening++;
+      closeModal(document.getElementById('domainRulesModal'));
+      domainRulesInstanceId = null;
+    }
+
+    async function saveDomainRules() {
+      if (!domainRulesInstanceId) {
+        alert('Error: no instance selected. Please close and reopen Domain Rules.');
+        return;
+      }
+      const btn = document.getElementById('saveDomainRulesBtn');
+      const original = btn.textContent;
+      const opening = domainRulesOpening;
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      try {
+        // Posts domainRulesState, NOT a re-read of the DOM: rebuilding a list
+        // from rendered chips drops anything that failed to render, which is
+        // the bug saveAccessRules had to be fixed for.
+        const response = await trackSettingsSave(`domain-rules:${domainRulesInstanceId}`, fetch(`/api/instances/${domainRulesInstanceId}/domain-rules`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ accessRules: domainRulesState }),
+        }));
+        const data = await response.json().catch(() => ({}));
+        // Closed, or reopened for another connection, while saving.
+        if (opening !== domainRulesOpening) return;
+        if (!response.ok) throw new Error(data.error || 'Failed to save domain rules');
+        closeDomainRules();
+        await loadUserData();
+        renderInstances();
+      } catch (err) {
+        if (opening === domainRulesOpening) alert(err.message);
+      } finally {
+        if (opening === domainRulesOpening) {
+          btn.disabled = false;
+          btn.textContent = original;
+        }
+      }
+    }
+
+    // ---- Browserbase settings ----
+    //
+    // The model API key is write-only: the server only says whether one is set,
+    // so the field starts empty and an empty field means "keep the stored key".
+    let browserbaseSettingsInstanceId = null;
+    // Bumped on every open and close. A load or save answers only the opening
+    // that started it: a late answer for A must not fill, close or report into
+    // the dialog since reopened for B, or the next save writes A's settings to B.
+    let browserbaseSettingsOpening = 0;
+
+    async function openBrowserbaseSettings(instanceId) {
+      const opening = ++browserbaseSettingsOpening;
+      browserbaseSettingsInstanceId = instanceId;
+      openModal(document.getElementById('browserbaseSettingsModal'));
+      const content = document.getElementById('browserbaseSettingsContent');
+      const btn = document.getElementById('saveBrowserbaseSettingsBtn');
+      // No form yet (or a failed load) means nothing to save.
+      btn.disabled = true;
+      btn.textContent = 'Save Settings';
+      content.innerHTML = '<p>Loading&hellip;</p>';
+      try {
+        await settingsSaveSettled(`browserbase-settings:${instanceId}`);
+        if (opening !== browserbaseSettingsOpening) return;
+        const response = await fetch(`/api/instances/${instanceId}/browserbase-settings`, { credentials: 'include' });
+        if (!response.ok) throw new Error('Failed to load');
+        const s = (await response.json()).settings || {};
+        if (opening !== browserbaseSettingsOpening) return;
+        content.innerHTML = `
+          <div class="rules-section">
+            <label for="bbModelName" style="display:block; font-weight:600; margin-bottom:6px;">Automation model</label>
+            <input type="text" id="bbModelName" placeholder="${escapeHtml(s.defaultModel || '')} (Browserbase default)" value="${escapeHtml(s.modelName || '')}" style="width:100%;" />
+            <p style="margin:4px 0 0; color:#aaa; font-size:12px;">provider/model, e.g. openai/gpt-4.1. Leave empty for Browserbase's default, which needs no key.</p>
+          </div>
+          <div class="rules-section">
+            <label for="bbModelApiKey" style="display:block; font-weight:600; margin-bottom:6px;">Model API key</label>
+            <input type="password" id="bbModelApiKey" autocomplete="off" placeholder="${s.modelApiKeySet ? 'A key is saved — type a new one to replace it' : 'Your key for that model provider'}" style="width:100%;" />
+            ${s.modelApiKeySet ? '<label style="display:block; margin-top:4px;"><input type="checkbox" id="bbClearKey" /> Remove the saved key <span style="color:#aaa;">(also clear the model above: only the default model runs without a key)</span></label>' : ''}
+            <p style="margin:4px 0 0; color:#aaa; font-size:12px;">Stored with this connection and sent only to Browserbase. It is never shown again.</p>
+          </div>
+          <div class="rules-section">
+            <label style="display:block;"><input type="checkbox" id="bbKeepAlive" ${s.keepAlive ? 'checked' : ''} /> Keep sessions alive across disconnects <span style="color:#aaa;">(they keep billing until ended or timed out)</span></label>
+            <label style="display:block;"><input type="checkbox" id="bbProxies" ${s.proxies ? 'checked' : ''} /> Use Browserbase proxies</label>
+            <label style="display:block;"><input type="checkbox" id="bbVerified" ${s.verified ? 'checked' : ''} /> Verified browser (anti-bot)</label>
+            <p style="margin:4px 0 0; color:#aaa; font-size:12px;">Keep-alive, proxies and verified depend on your Browserbase plan.</p>
+          </div>`;
+        btn.disabled = false;
+      } catch (err) {
+        if (opening !== browserbaseSettingsOpening) return;
+        content.innerHTML = `<p style="color: #dc3545;" role="alert">Error: ${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    function closeBrowserbaseSettings() {
+      browserbaseSettingsOpening++;
+      closeModal(document.getElementById('browserbaseSettingsModal'));
+      browserbaseSettingsInstanceId = null;
+    }
+
+    async function saveBrowserbaseSettings() {
+      if (!browserbaseSettingsInstanceId) return;
+      const opening = browserbaseSettingsOpening;
+      const btn = document.getElementById('saveBrowserbaseSettingsBtn');
+      const original = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      try {
+        const typedKey = (document.getElementById('bbModelApiKey').value || '').trim();
+        const clear = document.getElementById('bbClearKey');
+        const settings = {
+          modelName: (document.getElementById('bbModelName').value || '').trim(),
+          keepAlive: document.getElementById('bbKeepAlive').checked,
+          proxies: document.getElementById('bbProxies').checked,
+          verified: document.getElementById('bbVerified').checked,
+        };
+        if (typedKey) settings.modelApiKey = typedKey;
+        else if (clear && clear.checked) settings.modelApiKey = null;
+        const response = await trackSettingsSave(`browserbase-settings:${browserbaseSettingsInstanceId}`, fetch(`/api/instances/${browserbaseSettingsInstanceId}/browserbase-settings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ settings }),
+        }));
+        const data = await response.json().catch(() => ({}));
+        // Closed, or reopened for another connection, while saving: leave
+        // that dialog and its button alone.
+        if (opening !== browserbaseSettingsOpening) return;
+        if (!response.ok) throw new Error(data.error || 'Failed to save Browserbase settings');
+        closeBrowserbaseSettings();
+      } catch (err) {
+        if (opening === browserbaseSettingsOpening) alert(err.message);
+      } finally {
+        if (opening === browserbaseSettingsOpening) {
+          btn.disabled = false;
+          btn.textContent = original;
+        }
+      }
+    }
+
+    // ---- Supabase connection settings ----
+    //
+    // Three options Supabase takes on its hosted URL. The server validates and
+    // stores them (normalizeSupabaseSettings); this form only collects them.
+    let supabaseSettingsInstanceId = null;
+    // Bumped on every open and close: a load that answers after its dialog was
+    // closed or reopened for another connection must not fill the form, or the
+    // next save writes one connection's settings onto another.
+    let supabaseSettingsRequestId = 0;
+    const SUPABASE_GROUP_LABELS = {
+      docs: 'Docs', account: 'Account (projects, organizations, costs)', database: 'Database', debugging: 'Debugging (logs, advisors)',
+      development: 'Development (URLs, keys, types)', functions: 'Edge Functions', branching: 'Branching (paid plans)',
+      storage: 'Storage', notebooks: 'Notebooks', feedback: 'Feedback to Supabase',
+    };
+
+    async function openSupabaseSettings(instanceId) {
+      const requestId = ++supabaseSettingsRequestId;
+      // Nothing to save until this connection's settings have loaded.
+      const saveBtn = document.getElementById('saveSupabaseSettingsBtn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Save Settings';
+      supabaseSettingsInstanceId = instanceId;
+      openModal(document.getElementById('supabaseSettingsModal'));
+      const content = document.getElementById('supabaseSettingsContent');
+      content.innerHTML = '<p>Loading&hellip;</p>';
+      try {
+        await settingsSaveSettled(`supabase-settings:${instanceId}`);
+        if (requestId !== supabaseSettingsRequestId) return;
+        const response = await fetch(`/api/instances/${instanceId}/supabase-settings`, { credentials: 'include' });
+        if (!response.ok) throw new Error('Failed to load');
+        const data = await response.json();
+        if (requestId !== supabaseSettingsRequestId) return;
+        const s = data.settings || {};
+        const groups = data.featureGroups || [];
+        content.innerHTML = `
+          <div class="rules-section">
+            <label for="supabaseProjectRef" style="display:block; font-weight:600; margin-bottom:6px;">Limit to one project</label>
+            <input type="text" id="supabaseProjectRef" placeholder="project ref, e.g. abcdefghijklmnopqrst" value="${escapeHtml(s.projectRef || '')}" style="width:100%;" />
+            <p style="margin:4px 0 0; color:#aaa; font-size:12px;">Leave empty for every project the token reaches. When set, account tools (projects, organizations, costs) are off.</p>
+          </div>
+          <div class="rules-section">
+            <label><input type="checkbox" id="supabaseReadOnly" ${s.readOnly ? 'checked' : ''} /> Read-only</label>
+            <p style="margin:4px 0 0; color:#aaa; font-size:12px;">SQL runs as a read-only database user; migrations, deploys, branch changes and other writes are refused.</p>
+          </div>
+          <fieldset class="rules-section" style="border:none; padding:0;">
+            <legend style="font-weight:600; margin-bottom:6px;">Feature groups</legend>
+            ${groups.map(g => `<label style="display:block;"><input type="checkbox" class="supabase-feature" value="${escapeHtml(g)}" ${(s.features || []).includes(g) ? 'checked' : ''} /> ${escapeHtml(SUPABASE_GROUP_LABELS[g] || g)}</label>`).join('')}
+          </fieldset>`;
+        saveBtn.disabled = false;
+      } catch (err) {
+        if (requestId !== supabaseSettingsRequestId) return;
+        content.innerHTML = `<p style="color: #dc3545;" role="alert">Error: ${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    function closeSupabaseSettings() {
+      supabaseSettingsRequestId++;
+      closeModal(document.getElementById('supabaseSettingsModal'));
+      supabaseSettingsInstanceId = null;
+    }
+
+    async function saveSupabaseSettings() {
+      if (!supabaseSettingsInstanceId) return;
+      const btn = document.getElementById('saveSupabaseSettingsBtn');
+      const original = btn.textContent;
+      const requestId = supabaseSettingsRequestId;
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      try {
+        const settings = {
+          projectRef: (document.getElementById('supabaseProjectRef').value || '').trim(),
+          readOnly: document.getElementById('supabaseReadOnly').checked,
+          features: [...document.querySelectorAll('#supabaseSettingsContent .supabase-feature:checked')].map(el => el.value),
+        };
+        const response = await trackSettingsSave(`supabase-settings:${supabaseSettingsInstanceId}`, fetch(`/api/instances/${supabaseSettingsInstanceId}/supabase-settings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ settings }),
+        }));
+        const data = await response.json().catch(() => ({}));
+        // Closed, or reopened for another connection, while saving.
+        if (requestId !== supabaseSettingsRequestId) return;
+        if (!response.ok) throw new Error(data.error || 'Failed to save Supabase settings');
+        closeSupabaseSettings();
+      } catch (err) {
+        if (requestId === supabaseSettingsRequestId) alert(err.message);
+      } finally {
+        if (requestId === supabaseSettingsRequestId) {
+          btn.disabled = false;
+          btn.textContent = original;
+        }
+      }
+    }
+
+    // ---- Pinecone access rules ----
+    //
+    // A third self-contained flow, for the reason the Browserbase one is
+    // separate from Slack's: these share no field, no validation and no
+    // renderer with either.
+    //
+    // THE ONE THING TO BE CAREFUL WITH is the default namespace. Pinecone's
+    // default namespace is literally the empty string, so it cannot be a text
+    // row — an empty input is indistinguishable from one the user has not
+    // filled in yet. It is a checkbox here, and '' is stored in the list like
+    // any other entry. The server's toNamespaceList preserves it; the generic
+    // blank-dropping normaliser the domain rules use would delete it on save.
+    let pineconeRulesInstanceId = null;
+    // Bumped on every open and close: a load or save answers only the opening
+    // that started it, as for Browserbase.
+    let pineconeRulesOpening = 0;
+    let pineconeRulesState = {
+      allowedIndexes: [], blockedIndexes: [],
+      allowedNamespaces: [], blockedNamespaces: [], readOnly: false,
+    };
+
+    const PINECONE_LIST_KINDS = {
+      allowedIndexes:    { label: 'Allowed indexes',    color: '#6ee7b7', placeholder: 'company-docs', empty: 'Empty &mdash; every index may be used.' },
+      blockedIndexes:    { label: 'Blocked indexes',    color: '#f87171', placeholder: 'production-secrets', empty: 'Empty &mdash; no index is blocked.' },
+      allowedNamespaces: { label: 'Allowed namespaces', color: '#6ee7b7', placeholder: 'hr', empty: 'Empty &mdash; every namespace may be used.' },
+      blockedNamespaces: { label: 'Blocked namespaces', color: '#f87171', placeholder: 'scratch', empty: 'Empty &mdash; no namespace is blocked.' },
+    };
+
+    async function openPineconeRules(instanceId) {
+      const opening = ++pineconeRulesOpening;
+      // Nothing to save until this connection's rules have loaded.
+      const saveBtn = document.getElementById('savePineconeRulesBtn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Save Rules';
+      pineconeRulesInstanceId = instanceId;
+      const modal = document.getElementById('pineconeRulesModal');
+      const helpToggle = modal.querySelector('.rules-help-toggle');
+      if (helpToggle) helpToggle.setAttribute('aria-expanded', 'false');
+      document.getElementById('pineconeRulesHelp').classList.add('hidden');
+      openModal(modal);
+      document.getElementById('pineconeRulesContent').innerHTML = '<p>Loading&hellip;</p>';
+
+      try {
+        await settingsSaveSettled(`pinecone-rules:${instanceId}`);
+        if (opening !== pineconeRulesOpening) return;
+        const response = await fetch(`/api/instances/${instanceId}/pinecone-rules`, { credentials: 'include' });
+        if (!response.ok) throw new Error('Failed to load');
+        const data = await response.json();
+        if (opening !== pineconeRulesOpening) return;
+        const current = data.currentRules || {};
+        pineconeRulesState = {
+          allowedIndexes: current.allowedIndexes || [],
+          blockedIndexes: current.blockedIndexes || [],
+          allowedNamespaces: current.allowedNamespaces || [],
+          blockedNamespaces: current.blockedNamespaces || [],
+          readOnly: Boolean(current.readOnly),
+        };
+        renderPineconeRulesForm();
+        saveBtn.disabled = false;
+      } catch (err) {
+        if (opening !== pineconeRulesOpening) return;
+        document.getElementById('pineconeRulesContent').innerHTML =
+          `<p style="color: #dc3545;" role="alert">Error: ${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    function pineconeListSection(kind) {
+      const meta = PINECONE_LIST_KINDS[kind];
+      return `
+        <div class="rules-section">
+          <label for="${kind}Input" style="display:block; font-weight:600; color:${meta.color}; margin-bottom:6px;">${meta.label}</label>
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="${kind}Input" placeholder="${meta.placeholder}" style="flex:1;"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();addPineconeEntry('${kind}');}" />
+            <button type="button" class="btn-rename" onclick="addPineconeEntry('${kind}')">Add</button>
+          </div>
+          <div id="${kind}Chips" style="margin-top:8px;"></div>
+        </div>`;
+    }
+
+    function renderPineconeRulesForm() {
+      const defaultNsChecked = pineconeRulesState.allowedNamespaces.includes('') ? ' checked' : '';
+      document.getElementById('pineconeRulesContent').innerHTML =
+        pineconeListSection('allowedIndexes') +
+        pineconeListSection('blockedIndexes') +
+        pineconeListSection('allowedNamespaces') +
+        `<div class="rules-section">
+           <label style="display:flex; align-items:center; gap:8px;">
+             <input type="checkbox" id="pineconeDefaultNs"${defaultNsChecked} onchange="togglePineconeDefaultNamespace(this.checked)" />
+             <span>Include the default namespace in the allowed list</span>
+           </label>
+           <div style="opacity:0.7; font-size:0.9em; margin-top:4px;">
+             Pinecone&rsquo;s default namespace has no name, so it cannot be typed into the list above.
+             This only matters while <em>Allowed namespaces</em> is non-empty.
+           </div>
+         </div>` +
+        pineconeListSection('blockedNamespaces') +
+        `<div class="rules-section">
+           <label style="display:flex; align-items:center; gap:8px;">
+             <input type="checkbox" id="pineconeReadOnly"${pineconeRulesState.readOnly ? ' checked' : ''} onchange="pineconeRulesState.readOnly = this.checked" />
+             <span><strong>Read-only</strong> &mdash; refuse create-index-for-model and upsert-records</span>
+           </label>
+         </div>`;
+      Object.keys(PINECONE_LIST_KINDS).forEach(renderPineconeChips);
+    }
+
+    /** The default namespace is '' in the stored list, and a checkbox in the UI. */
+    function togglePineconeDefaultNamespace(checked) {
+      const list = pineconeRulesState.allowedNamespaces;
+      const at = list.indexOf('');
+      if (checked && at === -1) list.push('');
+      if (!checked && at !== -1) list.splice(at, 1);
+      renderPineconeChips('allowedNamespaces');
+    }
+
+    function renderPineconeChips(kind) {
+      const list = pineconeRulesState[kind];
+      const container = document.getElementById(`${kind}Chips`);
+      if (!container) return;
+      if (!list.length) {
+        container.innerHTML = `<span style="opacity:0.7; font-size:0.9em;">${PINECONE_LIST_KINDS[kind].empty}</span>`;
+        return;
+      }
+      // Reuses the existing .chip / .chip-remove styles, so these read
+      // identically to the Slack and Browserbase rules chips.
+      container.innerHTML = list.map((entry, index) => {
+        // '' is a real entry, and rendering it as nothing would look like a
+        // broken chip — it gets the same label the tools print.
+        const shown = entry === '' ? '(default namespace)' : entry;
+        return `
+        <span class="chip">
+          ${escapeHtml(shown)}
+          <button type="button" class="chip-remove" data-action="remove-pinecone-entry" data-kind="${kind}" data-index="${index}" aria-label="Remove ${escapeAttr(shown)}">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </span>`;
+      }).join('');
+    }
+
+    function addPineconeEntry(kind) {
+      const input = document.getElementById(`${kind}Input`);
+      // Index names are lowercased (Pinecone stores them that way, so an
+      // uppercase rule could never match); namespaces are NOT, because they
+      // are opaque user strings where Prod and prod are different namespaces.
+      const raw = input.value.trim();
+      const value = kind.endsWith('Indexes') ? raw.toLowerCase() : raw;
+      if (!value) return;
+      const list = pineconeRulesState[kind];
+      if (!list.includes(value)) list.push(value);
+      input.value = '';
+      renderPineconeChips(kind);
+    }
+
+    // Bound once on the container rather than inside the render, same as
+    // handleDomainRulesClick — re-rendering would otherwise stack listeners.
+    function handlePineconeRulesClick(e) {
+      const btn = e.target.closest('button[data-action="remove-pinecone-entry"]');
+      if (!btn) return;
+      const kind = btn.dataset.kind;
+      pineconeRulesState[kind].splice(parseInt(btn.dataset.index, 10), 1);
+      renderPineconeChips(kind);
+      // The default-namespace checkbox mirrors a list entry, so removing that
+      // chip has to un-tick it or the two disagree until the modal reopens.
+      if (kind === 'allowedNamespaces') {
+        const box = document.getElementById('pineconeDefaultNs');
+        if (box) box.checked = pineconeRulesState.allowedNamespaces.includes('');
+      }
+    }
+
+    function closePineconeRules() {
+      pineconeRulesOpening++;
+      closeModal(document.getElementById('pineconeRulesModal'));
+      pineconeRulesInstanceId = null;
+    }
+
+    async function savePineconeRules() {
+      if (!pineconeRulesInstanceId) {
+        alert('Error: no instance selected. Please close and reopen Access Rules.');
+        return;
+      }
+      const btn = document.getElementById('savePineconeRulesBtn');
+      const original = btn.textContent;
+      const opening = pineconeRulesOpening;
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      try {
+        // Posts pineconeRulesState, NOT a re-read of the DOM: rebuilding a
+        // list from rendered chips drops anything that failed to render, and
+        // would also lose the empty-string entry entirely.
+        const response = await trackSettingsSave(`pinecone-rules:${pineconeRulesInstanceId}`, fetch(`/api/instances/${pineconeRulesInstanceId}/pinecone-rules`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ accessRules: pineconeRulesState }),
+        }));
+        const data = await response.json().catch(() => ({}));
+        // Closed, or reopened for another connection, while saving.
+        if (opening !== pineconeRulesOpening) return;
+        if (!response.ok) throw new Error(data.error || 'Failed to save access rules');
+        closePineconeRules();
+        await loadUserData();
+        renderInstances();
+      } catch (err) {
+        if (opening === pineconeRulesOpening) alert(err.message);
+      } finally {
+        if (opening === pineconeRulesOpening) {
+          btn.disabled = false;
+          btn.textContent = original;
+        }
+      }
+    }
+
+    // ---- GitHub Access Rules ----
+    // State lives in githubRules, never re-read from the DOM alone: rebuilding
+    // the allowlist from rendered checkboxes is how Slack's dialog once revoked
+    // an org nobody had unticked. The server returns every saved owner, so
+    // every saved owner has a row.
+    let githubRulesInstanceId = null;
+    // Bumped on every open and close: a load or save answers only the opening
+    // that started it, as for Browserbase.
+    let githubRulesOpening = 0;
+    let githubRules = { restricted: false, allowed: [], self: '', owners: [], truncated: false, notes: [], approvalUrl: null };
+    const GITHUB_LOGIN_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
+
+    async function openGithubRules(instanceId) {
+      const opening = ++githubRulesOpening;
+      // Nothing to save until this connection's rules have loaded.
+      const saveBtn = document.getElementById('saveGithubRulesBtn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Save Rules';
+      githubRulesInstanceId = instanceId;
+      const modal = document.getElementById('githubRulesModal');
+      document.getElementById('githubRulesHelp').classList.add('hidden');
+      openModal(modal);
+      document.getElementById('githubRulesContent').innerHTML = '<p>Loading organizations&hellip;</p>';
+      try {
+        await settingsSaveSettled(`github-access-rules:${instanceId}`);
+        if (opening !== githubRulesOpening) return;
+        const response = await fetch(`/api/instances/${instanceId}/github-access-rules`, { credentials: 'include' });
+        const data = await response.json().catch(() => ({}));
+        if (opening !== githubRulesOpening) return;
+        if (!response.ok) throw new Error(data.error || 'Failed to load');
+        const self = (data.self || '').toLowerCase();
+        githubRules = {
+          restricted: !!data.currentRules,
+          allowed: ((data.currentRules && data.currentRules.allowedOwners) || [])
+            .map(o => String(o).toLowerCase()).filter(o => o !== self),
+          self: data.self || '',
+          owners: data.owners || [],
+          truncated: !!data.truncated,
+          notes: data.notes || [],
+          approvalUrl: data.approvalUrl || null,
+        };
+        renderGithubRulesForm();
+        saveBtn.disabled = false;
+      } catch (err) {
+        if (opening !== githubRulesOpening) return;
+        document.getElementById('githubRulesContent').innerHTML =
+          `<p style="color: #dc3545;" role="alert">Error: ${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    function renderGithubRulesForm() {
+      const r = githubRules;
+      const disabled = r.restricted ? '' : 'disabled';
+      const ownerRows = r.owners.map(o => {
+        const key = o.login.toLowerCase();
+        // A member org with no visible repository is the signature of an org
+        // that restricts OAuth Apps: ticking it here cannot make it reachable.
+        const note = !o.discovered
+          ? (o.manual ? ' (added by name \u2014 not seen in this scan)' : ' (saved \u2014 not seen in this scan)')
+          : o.member && !o.repos
+            ? ' (member \u2014 no repositories visible; may need approval)'
+            : ` (${o.repos} ${o.repos === 1 ? 'repository' : 'repositories'}${o.type === 'User' ? ', user' : ''})`;
+        // Unrestricted: every box shows ticked and disabled, because every
+        // owner IS reachable — an unticked box there would misstate it.
+        const checked = !r.restricted || r.allowed.includes(key) ? 'checked' : '';
+        return `
+          <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;${r.restricted ? '' : ' opacity: 0.7;'}">
+            <input type="checkbox" data-gh-owner="${escapeAttr(key)}" ${checked} ${disabled} style="width: 16px; height: 16px; accent-color: #4f8df7;" />
+            <span translate="no">${escapeHtml(o.login)}</span><span style="color: #666; font-size: 11px;">${escapeHtml(note)}</span>
+          </label>`;
+      }).join('');
+      // Every note is shown, not only on a truncated scan: "private memberships
+      // are not listed" is exactly what explains an organization missing here.
+      const warning = r.notes.length
+        ? `<p role="status" style="color: #fbbf24; font-size: 11px; margin: 6px 0 0;">Some organizations may be missing from this list:<br />${r.notes.map(n => escapeHtml(n)).join('<br />')}</p>`
+        : '';
+      const needsApproval = r.owners.some(o => (o.member && !o.repos) || !o.discovered);
+      const approval = needsApproval
+        ? `<p style="color: #9ca3af; font-size: 11px; margin: 6px 0 0;">An organization that restricts OAuth Apps stays unreachable until an owner approves this app &mdash; allowing it here is not enough.${
+            r.approvalUrl ? ` <a href="${escapeAttr(r.approvalUrl)}" target="_blank" rel="noopener">Request approval on GitHub</a> (owners can grant it there directly).` : ''}</p>`
+        : '';
+      document.getElementById('githubRulesContent').innerHTML = `
+        <div class="rules-section">
+          <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;">
+            <input type="radio" name="githubRulesMode" value="all" ${r.restricted ? '' : 'checked'} onchange="setGithubRulesMode(false)" />
+            <span>All organizations <span style="color: #666; font-size: 11px;">(no restriction)</span></span>
+          </label>
+          <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;">
+            <input type="radio" name="githubRulesMode" value="only" ${r.restricted ? 'checked' : ''} onchange="setGithubRulesMode(true)" />
+            <span>Only the ticked ones</span>
+          </label>
+        </div>
+        <div class="rules-section">
+          <div class="rules-section-label" style="color: #a78bfa;">Allowed Organisations</div>
+          <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; opacity: 0.7;">
+            <input type="checkbox" checked disabled style="width: 16px; height: 16px; accent-color: #4f8df7;" />
+            <span><span translate="no">${escapeHtml(r.self)}</span> <span style="color: #666; font-size: 11px;">(current)</span></span>
+          </label>
+          ${ownerRows || '<p style="opacity: 0.7; font-size: 0.9em; margin: 4px 0;">No organizations found for this account.</p>'}
+          ${warning}
+          ${approval}
+          <div style="display: flex; gap: 6px; margin-top: 8px;">
+            <input type="text" id="githubOwnerInput" placeholder="Or add an organization by name, e.g. acme-inc" autocomplete="off" spellcheck="false" class="rules-input" aria-label="Allow an organization by name" ${disabled}
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();addGithubOwner();}" />
+            <button type="button" onclick="addGithubOwner()" class="rules-add-btn" ${disabled}>Add</button>
+          </div>
+          ${r.restricted ? '' : '<p style="color: #9ca3af; font-size: 11px; margin: 4px 0 0;">To add one by name, choose “Only the ticked ones” first. Only the ticked organizations stay reachable, and any missing from this list are not carried over.</p>'}
+          <p id="githubOwnerError" role="alert" style="color: #f87171; font-size: 11px; margin: 4px 0 0; display: none;"></p>
+          <p id="githubOwnerStatus" role="status" style="color: #6ee7b7; font-size: 11px; margin: 4px 0 0; display: none;"></p>
+        </div>`;
+    }
+
+    /** Fold the ticked boxes into state before anything re-renders. */
+    function syncGithubRulesFromDom() {
+      if (!githubRules.restricted) return;
+      const boxes = document.querySelectorAll('#githubRulesContent input[data-gh-owner]');
+      const rendered = new Set();
+      const ticked = [];
+      boxes.forEach(box => {
+        rendered.add(box.dataset.ghOwner);
+        if (box.checked) ticked.push(box.dataset.ghOwner);
+      });
+      // Keep anything allowed that has no row, rather than dropping it.
+      githubRules.allowed = [...ticked, ...githubRules.allowed.filter(o => !rendered.has(o))];
+    }
+
+    /**
+     * Enter "Only the ticked ones" from "All organizations" with every owner
+     * that was reachable a moment ago still ticked. Starting from an empty
+     * list instead meant adding a second organization by name unticked the
+     * first, and Save then cut the connector off from it.
+     */
+    function restrictGithubRules() {
+      if (githubRules.restricted) return;
+      githubRules.allowed = githubRules.owners.map(o => o.login.toLowerCase());
+      githubRules.restricted = true;
+    }
+
+    function setGithubRulesMode(restricted) {
+      syncGithubRulesFromDom();
+      if (restricted) restrictGithubRules();
+      else githubRules.restricted = false;
+      renderGithubRulesForm();
+    }
+
+    function addGithubOwner() {
+      const input = document.getElementById('githubOwnerInput');
+      const error = document.getElementById('githubOwnerError');
+      let value = input.value.trim();
+      const url = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/?#]+)/i.exec(value);
+      if (url) value = url[1];
+      value = value.replace(/^@/, '');
+      if (!GITHUB_LOGIN_RE.test(value)) {
+        error.textContent = 'Enter a GitHub organization or user name, e.g. acme-inc.';
+        error.style.display = '';
+        return;
+      }
+      // Adding a name only means something under a restriction, and switching
+      // to one silently would cut off any owner this scan missed.
+      if (!githubRules.restricted) {
+        error.textContent = 'Choose “Only the ticked ones” first. Organizations missing from this list are not carried over.';
+        error.style.display = '';
+        return;
+      }
+      error.style.display = 'none';
+      syncGithubRulesFromDom();
+      const key = value.toLowerCase();
+      if (key !== githubRules.self.toLowerCase()) {
+        if (!githubRules.owners.some(o => o.login.toLowerCase() === key)) {
+          githubRules.owners.push({ login: value, type: null, saved: false, discovered: false, manual: true });
+        }
+        if (!githubRules.allowed.includes(key)) githubRules.allowed.push(key);
+      }
+      input.value = '';
+      renderGithubRulesForm();
+      // Say what happened, and what it does NOT do: the list switched to
+      // "Only the ticked ones" and nothing is stored until Save.
+      const status = document.getElementById('githubOwnerStatus');
+      status.textContent = `Added ${value}. Only ticked organizations are reachable \u2014 untick any you want excluded, then Save Rules.`;
+      status.style.display = '';
+    }
+
+    function closeGithubRules() {
+      githubRulesOpening++;
+      closeModal(document.getElementById('githubRulesModal'));
+      githubRulesInstanceId = null;
+    }
+
+    async function saveGithubRules() {
+      if (!githubRulesInstanceId) return;
+      syncGithubRulesFromDom();
+      const btn = document.getElementById('saveGithubRulesBtn');
+      const original = btn.textContent;
+      const opening = githubRulesOpening;
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      try {
+        const body = githubRules.restricted
+          ? { accessRules: { allowedOwners: [githubRules.self.toLowerCase(), ...githubRules.allowed] } }
+          : { accessRules: null };
+        const response = await trackSettingsSave(`github-access-rules:${githubRulesInstanceId}`, fetch(`/api/instances/${githubRulesInstanceId}/github-access-rules`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify(body),
+        }));
+        const data = await response.json().catch(() => ({}));
+        // Closed, or reopened for another connection, while saving.
+        if (opening !== githubRulesOpening) return;
+        if (!response.ok) throw new Error(data.error || 'Failed to save access rules');
+        closeGithubRules();
+        await loadUserData();
+        renderInstances();
+      } catch (err) {
+        if (opening !== githubRulesOpening) return;
+        const error = document.getElementById('githubOwnerError');
+        if (error) { error.textContent = err.message; error.style.display = ''; }
+      } finally {
+        if (opening === githubRulesOpening) {
+          btn.disabled = false;
+          btn.textContent = original;
+        }
+      }
+    }
+
+    function closeAccessRules() {
+      rulesLoadAbort?.abort();
+      closeModal(document.getElementById('accessRulesModal'));
+      rulesInstanceId = null;
+    }
+
+    async function saveAccessRules() {
+      if (!rulesInstanceId) {
+        alert('Error: no instance selected. Please close and reopen Access Rules.');
+        return;
+      }
+
+      // Collect org checkboxes + always include current org
+      const orgCheckboxes = document.querySelectorAll('#accessRulesContent input[data-org-id]:checked');
+      const selectedOrgs = Array.from(orgCheckboxes).map(cb => cb.getAttribute('data-org-id'));
+      if (rulesCurrentOrgId && !selectedOrgs.includes(rulesCurrentOrgId)) {
+        selectedOrgs.unshift(rulesCurrentOrgId);
+      }
+      // Preserve orgs that are allowed but have no checkbox in this render.
+      // Rebuilding allowedOrgs from the DOM alone silently deleted any org the
+      // discovery pass happened to miss — opening the modal and pressing Save
+      // was enough to revoke access nobody asked to revoke.
+      const renderedOrgIds = new Set(
+        Array.from(document.querySelectorAll('#accessRulesContent input[data-org-id]'))
+          .map(cb => cb.getAttribute('data-org-id'))
+      );
+      for (const orgId of (rulesState.allowedOrgs || [])) {
+        if (!renderedOrgIds.has(orgId) && !selectedOrgs.includes(orgId)) selectedOrgs.push(orgId);
+      }
+      rulesState.allowedOrgs = selectedOrgs;
+      rulesState.allowPublicOnly = document.getElementById('allowPublicOnly')?.checked || false;
+
+      const btn = document.getElementById('saveRulesBtn');
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      // The modal may be closed and reopened before this answers. Each open gets
+      // its own controller, and a newer one owns the modal and the button: closing
+      // would abort its load, and enabling would allow a save before that load lands.
+      const saveSession = rulesLoadAbort;
+
+      try {
+        const response = await trackSettingsSave(`access-rules:${rulesInstanceId}`, fetch(`/api/instances/${rulesInstanceId}/access-rules`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ accessRules: rulesState }),
+        }));
+        if (!response.ok) {
+          const err = await response.json();
+          throw new Error(err.error || 'Failed to save');
+        }
+        if (rulesLoadAbort === saveSession) closeAccessRules();
+        const user = await loadUserData();
+        if (user) { currentUser = user; instances = user.connections || []; renderInstances(); }
+      } catch (err) {
+        alert('Failed to save: ' + err.message);
+      } finally {
+        if (rulesLoadAbort === saveSession) {
+          btn.disabled = false;
+          btn.textContent = 'Save Rules';
+        }
+      }
+    }
+
+    function copyUrl(instanceId, btn) {
+      const instance = instances.find(i => i.instanceId === instanceId);
+      const url = instance ? getMcpUrl(instance.mcpSlug, instanceId) : '';
+
+      if (!url) {
+        btn.textContent = 'Copy failed';
+        btn.classList.add('copy-failed');
+        announce('Copy failed.');
+        setTimeout(() => {
+          btn.textContent = 'Copy URL';
+          btn.classList.remove('copy-failed');
+        }, 2000);
+        return;
+      }
+
+      navigator.clipboard.writeText(url).then(() => {
+        btn.textContent = 'Copied!';
+        btn.classList.add('copied');
+        announce('URL copied to clipboard.');
+        setTimeout(() => {
+          btn.textContent = 'Copy URL';
+          btn.classList.remove('copied');
+        }, 2000);
+      }).catch(() => {
+        btn.textContent = 'Copy failed';
+        btn.classList.add('copy-failed');
+        announce('Copy failed. Please copy the URL manually.');
+        setTimeout(() => {
+          btn.textContent = 'Copy URL';
+          btn.classList.remove('copy-failed');
+        }, 2000);
+      });
+    }
+
+    async function renameInstance(instanceId) {
+      const instance = instances.find(i => i.instanceId === instanceId);
+      if (!instance) return;
+
+      const newName = prompt('Enter new name:', instance.instanceName);
+      if (!newName || newName.trim() === '' || newName === instance.instanceName) {
+        return;
+      }
+
+      try {
+        const response = await fetch(`/api/instances/${instanceId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ name: newName.trim() }),
+        });
+
+        if (!response.ok) {
+          const data = await response.json();
+          throw new Error(data.error || 'Failed to rename');
+        }
+
+        // Update local state
+        instance.instanceName = newName.trim();
+        document.getElementById(`name-${instanceId}`).textContent = newName.trim();
+        showSuccess('Instance renamed successfully');
+      } catch (err) {
+        showError('Failed to rename instance: ' + err.message);
+      }
+    }
+
+    function reconnectInstance(instanceId, mcpSlug) {
+      window.location.href = `/connect/${mcpSlug}?reconnect=${encodeURIComponent(instanceId)}`;
+    }
+
+    async function deleteInstance(instanceId, instanceName) {
+      if (!confirm(`Are you sure you want to delete "${instanceName}"? This cannot be undone.`)) {
+        return;
+      }
+
+      try {
+        const response = await fetch(`/api/instances/${instanceId}`, {
+          method: 'DELETE',
+          credentials: 'same-origin',
+        });
+
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.error || 'Failed to delete');
+        }
+
+        // Remove from local state
+        instances = instances.filter(i => i.instanceId !== instanceId);
+        renderInstances();
+        // A GitHub delete also says what happened on GitHub's side: whether the
+        // next connect will ask for consent (and organizations) again.
+        showSuccess(data.githubRevoke ? `Instance deleted. ${data.githubRevoke.message}` : 'Instance deleted successfully');
+      } catch (err) {
+        showError('Failed to delete instance: ' + err.message);
+      }
+    }
+
+    // Connected OAuth apps: each holds its own short-lived tokens, so one can
+    // be disconnected without touching the others or the API key.
+    // client_name comes from dynamic client registration, i.e. from anyone:
+    // escapeHtml for text, escapeAttr (which also escapes quotes) for attributes.
+    async function loadOAuthClients() {
+      const section = document.getElementById('oauthClientsSection');
+      try {
+        const res = await fetch('/api/oauth/clients', { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const { clients } = await res.json();
+        const list = document.getElementById('oauthClientsList');
+        list.innerHTML = (clients || []).map(c => `
+          <li>
+            <div class="oauth-client-meta">
+              ${escapeHtml(c.clientName || 'Unnamed app')}
+              <span>since ${escapeHtml(new Date(c.connectedAt).toLocaleDateString())}</span>
+            </div>
+            <button class="btn-delete" type="button" data-client-id="${escapeAttr(c.clientId)}"
+              data-client-name="${escapeAttr(c.clientName || 'this app')}">Disconnect</button>
+          </li>`).join('');
+        list.querySelectorAll('button[data-client-id]').forEach(btn => {
+          btn.addEventListener('click', () => disconnectOAuthClient(btn.dataset.clientId, btn.dataset.clientName));
+        });
+        section.classList.toggle('hidden', !clients || clients.length === 0);
+      } catch {
+        // The list is an extra; the dashboard works without it.
+      }
+    }
+
+    async function disconnectOAuthClient(clientId, clientName) {
+      try {
+        const res = await fetch(`/api/oauth/clients/${encodeURIComponent(clientId)}/revoke`, {
+          method: 'POST',
+          credentials: 'same-origin',
+        });
+        if (!res.ok && res.status !== 404) throw new Error((await res.json().catch(() => ({}))).error || 'Request failed');
+        showSuccess(`Disconnected ${clientName}. It will ask you to sign in again next time.`);
+      } catch (err) {
+        showError(`Could not disconnect ${clientName}: ${err.message}`);
+      }
+      await loadOAuthClients();
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function escapeAttr(text) {
+      return String(text)
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function safeIconUrl(url) {
+      if (!url || typeof url !== 'string') return '';
+      try {
+        const parsed = new URL(url, window.location.origin);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          return parsed.href;
+        }
+      } catch (e) {}
+      return '';
+    }
+
+    function showSuccess(message) {
+      const alert = document.getElementById('successAlert');
+      alert.textContent = message;
+      alert.classList.remove('hidden');
+      setTimeout(() => alert.classList.add('hidden'), 5000);
+    }
+
+    function showError(message) {
+      const alert = document.getElementById('error');
+      alert.textContent = message;
+      alert.classList.remove('hidden');
+    }
+
+    async function init() {
+      try {
+        // Check for success message from redirect
+        const urlParams = new URLSearchParams(window.location.search);
+        const connectedInstance = urlParams.get('connected');
+        const reconnectedInstance = urlParams.get('reconnected');
+        const alreadyExists = urlParams.get('already_exists');
+        if (connectedInstance || reconnectedInstance || alreadyExists) {
+          window.history.replaceState({}, '', '/dashboard');
+        }
+
+        // Load user data, catalogs, and config in parallel
+        const [user, catalogList, config] = await Promise.all([
+          loadUserData(),
+          loadCatalogs(),
+          fetch('/api/config').then(r => r.json()).catch(() => ({}))
+        ]);
+        if (config.authMode) authMode = config.authMode;
+
+        if (!user) return; // Redirected to login
+
+        currentUser = user;
+        catalogs = catalogList;
+        instances = user.connections || [];
+
+        document.getElementById('userInfo').textContent = user.email;
+
+        renderInstances();
+
+        // Probe after the rows are up, never before: the dashboard must not
+        // block on third parties. Rows render with no Reconnect button and one
+        // appears only where a provider actually rejected the credential.
+        void refreshConnectionHealth();
+        void loadOAuthClients();
+
+        // Show success/error message based on redirect params
+        if (connectedInstance) {
+          showSuccess(`Successfully connected "${connectedInstance}"!`);
+        } else if (reconnectedInstance) {
+          showSuccess(`Successfully reconnected "${reconnectedInstance}"!`);
+        } else if (alreadyExists) {
+          showError(`"${alreadyExists}" is already connected.`);
+        }
+
+        // Auto-open access rules if redirected from Slack OAuth
+        const channelSetupId = new URLSearchParams(window.location.search).get('channelSetup');
+        if (channelSetupId) {
+          window.history.replaceState({}, '', '/dashboard');
+          openAccessRules(channelSetupId);
+        }
+
+        // Auto-open the add-tool flow when arriving from /integrations
+        const addSlug = new URLSearchParams(window.location.search).get('add');
+        if (addSlug && catalogs.some(c => c.slug === addSlug)) {
+          window.history.replaceState({}, '', '/dashboard');
+          openAddToolModal();
+          selectMcpType(addSlug);
+        }
+
+        document.getElementById('loading').classList.add('hidden');
+        document.getElementById('content').classList.remove('hidden');
+      } catch (err) {
+        document.getElementById('loading').classList.add('hidden');
+        showError('Failed to load data. Please try signing in again.');
+      }
+    }
+
+    async function logout() {
+      try {
+        await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+      } catch (err) {}
+      window.location.reload();
+    }
+
+    // Close modal when clicking outside
+    document.getElementById('addToolModal').addEventListener('click', function(e) {
+      if (e.target === this) {
+        closeAddToolModal();
+      }
+    });
+    document.getElementById('domainRulesModal').addEventListener('click', handleDomainRulesClick);
+    document.getElementById('pineconeRulesModal').addEventListener('click', handlePineconeRulesClick);
+    document.getElementById('accessRulesModal').addEventListener('click', function(e) {
+      if (e.target === this) {
+        closeAccessRules();
+      }
+    });
+
+    // Delegated click handler for instance-row action buttons. Reads
+    // data-action / data-instance-id / data-instance-name / data-mcp-slug
+    // from the closest .instance-row so we don't interpolate user-supplied
+    // values into inline onclick strings (apostrophes broke that path).
+    document.getElementById('instanceList').addEventListener('click', function(e) {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      const row = btn.closest('.instance-row');
+      if (!row) return;
+      const id = row.dataset.instanceId;
+      switch (btn.dataset.action) {
+        case 'reconnect':    reconnectInstance(id, row.dataset.mcpSlug); break;
+        case 'reenter-token': reenterToken(id); break;
+        case 'copy':         copyUrl(id, btn); break;
+        case 'access-rules': openAccessRules(id); break;
+        case 'domain-rules': openDomainRules(id); break;
+        case 'browserbase-settings': openBrowserbaseSettings(id); break;
+        case 'supabase-settings': openSupabaseSettings(id); break;
+        case 'pinecone-rules': openPineconeRules(id); break;
+        case 'github-access-rules': openGithubRules(id); break;
+        case 'delete':       deleteInstance(id, row.dataset.instanceName); break;
+      }
+    });
+
+    // Delegated click handler for access-rules chip-remove buttons.
+    // Attached once here instead of inside renderAccessRulesForm() to
+    // avoid relying on addEventListener's identical-listener dedupe.
+    document.getElementById('accessRulesContent').addEventListener('click', handleAccessRulesClick);
+
+    // Initialize on page load
+    init();
+  </script>
+</body>
+</html>

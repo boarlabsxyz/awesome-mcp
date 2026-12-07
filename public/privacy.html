@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#000000">
+  <title>Privacy Policy — Awesome MCP</title>
+  <meta name="description" content="What Awesome MCP collects, what it doesn't, and what you can do about it.">
+  <link rel="canonical" href="https://awesome-mcp.xyz/privacy">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #000; --surface: #0a0a0a; --surface-2: #111;
+      --border: rgba(255,255,255,0.08); --border-strong: rgba(255,255,255,0.15);
+      --text: #ededed; --text-2: #a1a1a1; --text-3: #888;
+      --accent: #0070f3; --accent-hover: #005bb5; --accent-text: #4ea3ff;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; -webkit-font-smoothing: antialiased; }
+    a { color: var(--accent-text); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+    .skip-link { position: absolute; left: -9999px; top: 0; }
+    .skip-link:focus { left: 8px; top: 8px; z-index: 10000; padding: 0.5rem 1rem; background: var(--accent); color: #fff; border-radius: 6px; text-decoration: none; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 0 40px; }
+    .beta-bar { background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 0.85rem; color: var(--text-2); text-align: center; padding: 0.55rem 1rem; }
+    .beta-bar strong { color: var(--text); font-weight: 600; }
+    .site-header { position: sticky; top: 0; z-index: 100; background: rgba(0,0,0,0.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
+    .site-header .container { display: flex; align-items: center; gap: 2rem; height: 64px; }
+    .brand { display: inline-flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1.05rem; letter-spacing: -0.02em; text-decoration: none; color: var(--text); }
+    .brand-mark { width: 26px; height: 26px; flex: none; }
+    .nav-right { margin-left: auto; display: flex; gap: 1.25rem; align-items: center; }
+    .nav-right a { color: var(--text-2); text-decoration: none; font-size: 0.9rem; font-weight: 500; touch-action: manipulation; }
+    .nav-right a:hover { color: var(--text); }
+    main { padding: 64px 0 88px; }
+    .prose { max-width: 760px; }
+    .prose h1 { font-size: 2.4rem; line-height: 1.15; letter-spacing: -0.03em; margin-bottom: 0.5rem; }
+    .prose .updated { color: var(--text-3); font-size: 0.9rem; margin-bottom: 2rem; }
+    .prose .summary { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1.2rem 1.4rem; margin-bottom: 2.5rem; }
+    .prose .summary p { color: var(--text); }
+    .prose h2 { font-size: 1.3rem; letter-spacing: -0.015em; margin: 2.4rem 0 0.7rem; }
+    .prose h3 { font-size: 1.02rem; margin: 1.4rem 0 0.4rem; }
+    .prose p, .prose li { color: var(--text-2); font-size: 0.98rem; }
+    .prose p + p { margin-top: 0.8rem; }
+    .prose ul { margin: 0.6rem 0 0 1.2rem; display: grid; gap: 0.45rem; }
+    .prose strong { color: var(--text); font-weight: 600; }
+    .prose table { width: 100%; border-collapse: collapse; margin-top: 0.8rem; font-size: 0.92rem; }
+    .prose th, .prose td { text-align: left; vertical-align: top; padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--border); color: var(--text-2); }
+    .prose th { color: var(--text-3); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+    .prose td:first-child { color: var(--text); }
+    .table-wrap { overflow-x: auto; }
+    .site-footer { border-top: 1px solid var(--border); padding: 32px 0 40px; }
+    .site-footer .container { display: flex; gap: 2rem; flex-wrap: wrap; align-items: center; }
+    .site-footer small { color: var(--text-3); font-size: 0.85rem; }
+    .site-footer nav { display: flex; gap: 1.5rem; flex-wrap: wrap; margin-left: auto; }
+    .site-footer a { color: var(--text-3); text-decoration: none; font-size: 0.85rem; }
+    .site-footer a:hover { color: var(--text); }
+    .cookie-note { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 200; max-width: 640px; margin: 0 auto; display: flex; gap: 1rem; align-items: center; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 12px; padding: 0.9rem 1rem; box-shadow: 0 16px 48px rgba(0,0,0,0.6); font-size: 0.88rem; color: var(--text-2); }
+    .cookie-note[hidden] { display: none; }
+    .cookie-note button { flex: none; font: inherit; font-weight: 500; color: #fff; background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0.45rem 1rem; cursor: pointer; touch-action: manipulation; }
+    .cookie-note button:hover { background: var(--accent-hover); }
+    @media (max-width: 640px) {
+      .container { padding: 0 16px; }
+      .prose h1 { font-size: 1.8rem; }
+      .cookie-note { flex-direction: column; align-items: stretch; }
+    }
+  </style>
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to content</a>
+  <div class="beta-bar" role="note"><strong>Public beta.</strong> Free while in beta and provided as is. Things may change. <a href="/terms">Terms</a></div>
+  <header class="site-header">
+    <div class="container">
+      <a href="/" class="brand" translate="no">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0070f3"/><path d="M11 10c-2.5 1.6-4 3.7-4 6s1.5 4.4 4 6M21 10c2.5 1.6 4 3.7 4 6s-1.5 4.4-4 6" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="16" cy="16" r="2.6" fill="#fff"/></svg>
+        Awesome MCP
+      </a>
+      <div class="nav-right">
+        <a href="/terms">Terms</a>
+        <a href="/#ask">Ask a question</a>
+        <a href="https://app.awesome-mcp.xyz/login">Sign in</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <article class="container prose">
+      <h1>Privacy Policy</h1>
+      <p class="updated">Last updated 4 December 2026</p>
+
+      <div class="summary">
+        <p><strong>The short version.</strong> The emails, documents, messages and records your assistant works with pass through <span translate="no">Awesome MCP</span> and aren't written to our database. We keep what we need to run the service: your account, the credentials to reach the tools you connect, and a short log of which tools ran. We don't sell anything, we don't show ads, and the site has no tracking.</p>
+      </div>
+
+      <h2>Who we are</h2>
+      <p><span translate="no">Awesome MCP</span> is built by <span translate="no">Boar Labs</span>, a small team. The service is in public beta. The code is available under the Elastic License 2.0 on <a href="https://github.com/boarlabsxyz/awesome-mcp"><span translate="no">GitHub</span></a>, so you can check how everything on this page works.</p>
+      <p>To reach us, use the <a href="/#ask">Ask a question</a> form or open an issue on <span translate="no">GitHub</span>.</p>
+
+      <h2>What passes through and isn't stored</h2>
+      <p>When your assistant reads an email, opens a document, searches <span translate="no">Slack</span> or updates a CRM record, that content travels from the tool to your assistant through <span translate="no">Awesome MCP</span>. It is not written to our database.</p>
+
+      <h2>What we keep</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">What</th><th scope="col">Why</th><th scope="col">How long</th></tr></thead>
+          <tbody>
+            <tr><td>Your account: email address, name, password hash (if you sign up with email), your <span translate="no">Google</span> account ID (if you sign in with <span translate="no">Google</span>), your account's API key</td><td>To sign you in and keep your connections yours</td><td>Until you ask us to delete your account</td></tr>
+            <tr><td>Your connections: the credentials needed to reach each tool you connect (sign-in tokens or API tokens), the account each one belongs to, and the access rules you set</td><td>To reach the tools on your behalf, only within the rules you set</td><td>Until you remove the connection; removing it deletes its credentials</td></tr>
+            <tr><td>A log of which tools ran: tool name, argument names and size, whether it worked, how long it took, which assistant app called it, and short search terms (up to 200 characters, such as a search query or a document title). Never message or document content.</td><td>To find and fix problems</td><td>30 days. We're working on removing search terms from this log.</td></tr>
+            <tr><td>Technical server logs</td><td>To keep the service running and secure</td><td>As long as our hosting provider keeps them</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Only if you turn them on</h3>
+      <ul>
+        <li><strong><span translate="no">Slack</span> and <span translate="no">ClickUp</span> event subscriptions</strong> keep the events they collect, including message text, for 90 days, so your assistant can catch up later.</li>
+        <li><strong>Images you insert into <span translate="no">ClickUp</span> docs</strong> are hosted so the document can show them. Files your assistant fetches from <span translate="no">Slack</span> to insert elsewhere are kept for 30 days.</li>
+      </ul>
+
+      <h3>Questions you send us</h3>
+      <p>The <a href="/#ask">Ask a question</a> form emails your question to our team so we can reply. It isn't stored on the site.</p>
+
+      <h2>Cookies</h2>
+      <p>We use only the cookies needed to sign you in. No advertising or analytics cookies.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Cookie</th><th scope="col">What it does</th><th scope="col">Lasts</th></tr></thead>
+          <tbody>
+            <tr><td><code>session</code></td><td>Keeps you signed in</td><td>7 days</td></tr>
+            <tr><td><code>post_login_redirect</code></td><td>Brings you back to the page you were on after you sign in</td><td>10 minutes</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>When you close the cookie notice, your browser remembers it in local storage, not in a cookie.</p>
+
+      <h2>What we never do</h2>
+      <ul>
+        <li>Sell or rent your data.</li>
+        <li>Show ads, or use advertising or analytics trackers.</li>
+        <li>Train AI models on your data.</li>
+        <li>Read your connected tools for any reason other than a request from your assistant or you.</li>
+      </ul>
+
+      <h2>Who else is involved</h2>
+      <p>These providers help us run the service and see only what they need for their part:</p>
+      <ul>
+        <li><strong><span translate="no">Railway</span></strong> hosts the service and its database.</li>
+        <li><strong><span translate="no">Resend</span></strong> delivers our emails, such as sign-up confirmations and the questions you send us.</li>
+        <li><strong><span translate="no">Google</span></strong> handles sign-in if you choose "Sign in with <span translate="no">Google</span>", and serves the fonts on this site, so your browser connects to <span translate="no">Google</span> to load them.</li>
+        <li><strong><span translate="no">Auth0</span></strong> handles the sign-in step for some assistant connections.</li>
+      </ul>
+      <p>The tools you connect (such as <span translate="no">Google</span>, <span translate="no">Slack</span> or <span translate="no">HubSpot</span>) and the assistants you use (such as <span translate="no">Claude</span> or <span translate="no">ChatGPT</span>) receive data because you asked for it. Their own terms apply to what they do with it. Our part is to make sure the assistant reaches only what you allowed.</p>
+
+      <h2>Your choices</h2>
+      <ul>
+        <li><strong>Remove a connection</strong> in your dashboard at any time. Its credentials are deleted. For <span translate="no">GitHub</span>, we also revoke the access at <span translate="no">GitHub</span>.</li>
+        <li><strong>Sign an assistant out</strong> in your dashboard; its access stops at once.</li>
+        <li><strong>Limit what the assistant reaches</strong> with access rules (for example, <span translate="no">Slack</span> channels).</li>
+        <li><strong>Delete your account</strong> by asking us through the <a href="/#ask">Ask a question</a> form. We delete the account and its connections.</li>
+        <li><strong>Ask what we hold about you</strong>, or ask us to correct it, the same way.</li>
+        <li><strong>Run it yourself.</strong> You can host the platform yourself; on your own servers, none of this involves us.</li>
+      </ul>
+
+      <h2>Security</h2>
+      <p>Connections to the service use HTTPS. Assistants that connect by signing in get access tokens that expire after an hour. You can read exactly how credentials are handled in the source code.</p>
+
+      <h2>Children</h2>
+      <p>The service is meant for work and isn't intended for anyone under 16.</p>
+
+      <h2>Changes</h2>
+      <p>The service is in beta and this policy may change with it. We'll update this page and its date when it does.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <small>&copy; 2026 <span translate="no">Awesome MCP</span> · Built by <span translate="no">Boar Labs</span> · Source available under the Elastic License 2.0</small>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/privacy" aria-current="page">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="/#ask">Ask a question</a>
+        <a href="https://github.com/boarlabsxyz/awesome-mcp" translate="no">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+
+  <div class="cookie-note" id="cookie-note" role="region" aria-label="Cookie notice" hidden>
+    <span>We use only the cookies needed to sign you in. No tracking or advertising. <a href="/privacy#cookies">Privacy Policy</a></span>
+    <button type="button" id="cookie-ok">OK</button>
+  </div>
+  <script>
+    (function () {
+      var note = document.getElementById('cookie-note');
+      try { if (localStorage.getItem('cookie-notice-ok') === '1') return; } catch (e) {}
+      note.hidden = false;
+      document.getElementById('cookie-ok').addEventListener('click', function () {
+        try { localStorage.setItem('cookie-notice-ok', '1'); } catch (e) {}
+        note.hidden = true;
+      });
+    })();
+  </script>
+</body>
+</html>

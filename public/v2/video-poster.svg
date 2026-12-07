@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" fill="none" role="img" aria-labelledby="title description">
+  <title id="title">Awesome MCP — One minute, start to finish</title>
+  <desc id="description">An illustrated switchboard connects a work account to three assistant terminals on warm paper. All lettering sits in the upper portion, clear of the native video controls.</desc>
+  <path fill="#F8F6F0" d="M0 0h960v540H0z"/>
+  <path fill="#E4EBDD" d="M520 0h440v540H520z"/>
+  <g stroke="#244C3E" stroke-width="1.5">
+    <path d="M32 32h896v476H32zM32 82h896"/>
+    <circle cx="47" cy="47" r="3"/><circle cx="913" cy="47" r="3"/>
+  </g>
+  <g fill="#244C3E" font-family="Arial, sans-serif">
+    <text x="60" y="63" font-size="14" font-weight="700" letter-spacing="1.8">AWESOME MCP</text>
+    <text x="900" y="63" text-anchor="end" font-size="12" letter-spacing="1.2">ILLUSTRATED WALKTHROUGH</text>
+  </g>
+  <g fill="#302723" font-family="Georgia, 'Times New Roman', serif" font-size="64" letter-spacing="-3">
+    <text x="59" y="210">One minute,</text><text x="59" y="282" font-style="italic">start to finish.</text>
+  </g>
+  <g stroke="#244C3E" stroke-width="7" stroke-linejoin="round">
+    <path d="M567 250h95M707 250h39V160h97M707 250h136M707 250h39v90h97"/>
+  </g>
+  <g fill="#FFFEFA" stroke="#244C3E" stroke-width="2">
+    <path d="M545 222h57v56h-57z"/><circle cx="842" cy="160" r="16"/><circle cx="842" cy="250" r="16"/><circle cx="842" cy="340" r="16"/>
+  </g>
+  <g stroke="#244C3E" stroke-width="2"><path d="M559 238h29M559 248h29M559 258h20"/></g>
+  <circle cx="683" cy="250" r="53" fill="#244C3E"/>
+  <path d="m674 230 26 20-26 20z" fill="#FFFEFA"/>
+  <!-- The lower 160 px deliberately contain no lettering or essential detail. -->
+</svg>

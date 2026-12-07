@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#000000">
+  <title>Terms of Use — Awesome MCP</title>
+  <meta name="description" content="The terms for using the Awesome MCP hosted service during its public beta.">
+  <link rel="canonical" href="https://awesome-mcp.xyz/terms">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #000; --surface: #0a0a0a; --surface-2: #111;
+      --border: rgba(255,255,255,0.08); --border-strong: rgba(255,255,255,0.15);
+      --text: #ededed; --text-2: #a1a1a1; --text-3: #888;
+      --accent: #0070f3; --accent-hover: #005bb5; --accent-text: #4ea3ff;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; -webkit-font-smoothing: antialiased; }
+    a { color: var(--accent-text); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+    .skip-link { position: absolute; left: -9999px; top: 0; }
+    .skip-link:focus { left: 8px; top: 8px; z-index: 10000; padding: 0.5rem 1rem; background: var(--accent); color: #fff; border-radius: 6px; text-decoration: none; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 0 40px; }
+    .beta-bar { background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 0.85rem; color: var(--text-2); text-align: center; padding: 0.55rem 1rem; }
+    .beta-bar strong { color: var(--text); font-weight: 600; }
+    .site-header { position: sticky; top: 0; z-index: 100; background: rgba(0,0,0,0.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
+    .site-header .container { display: flex; align-items: center; gap: 2rem; height: 64px; }
+    .brand { display: inline-flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1.05rem; letter-spacing: -0.02em; text-decoration: none; color: var(--text); }
+    .brand-mark { width: 26px; height: 26px; flex: none; }
+    .nav-right { margin-left: auto; display: flex; gap: 1.25rem; align-items: center; }
+    .nav-right a { color: var(--text-2); text-decoration: none; font-size: 0.9rem; font-weight: 500; touch-action: manipulation; }
+    .nav-right a:hover { color: var(--text); }
+    main { padding: 64px 0 88px; }
+    .prose { max-width: 760px; }
+    .prose h1 { font-size: 2.4rem; line-height: 1.15; letter-spacing: -0.03em; margin-bottom: 0.5rem; }
+    .prose .updated { color: var(--text-3); font-size: 0.9rem; margin-bottom: 2rem; }
+    .prose .summary { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1.2rem 1.4rem; margin-bottom: 2.5rem; }
+    .prose .summary p { color: var(--text); }
+    .prose h2 { font-size: 1.3rem; letter-spacing: -0.015em; margin: 2.4rem 0 0.7rem; }
+    .prose h3 { font-size: 1.02rem; margin: 1.4rem 0 0.4rem; }
+    .prose p, .prose li { color: var(--text-2); font-size: 0.98rem; }
+    .prose p + p { margin-top: 0.8rem; }
+    .prose ul { margin: 0.6rem 0 0 1.2rem; display: grid; gap: 0.45rem; }
+    .prose strong { color: var(--text); font-weight: 600; }
+    .prose table { width: 100%; border-collapse: collapse; margin-top: 0.8rem; font-size: 0.92rem; }
+    .prose th, .prose td { text-align: left; vertical-align: top; padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--border); color: var(--text-2); }
+    .prose th { color: var(--text-3); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+    .prose td:first-child { color: var(--text); }
+    .table-wrap { overflow-x: auto; }
+    .site-footer { border-top: 1px solid var(--border); padding: 32px 0 40px; }
+    .site-footer .container { display: flex; gap: 2rem; flex-wrap: wrap; align-items: center; }
+    .site-footer small { color: var(--text-3); font-size: 0.85rem; }
+    .site-footer nav { display: flex; gap: 1.5rem; flex-wrap: wrap; margin-left: auto; }
+    .site-footer a { color: var(--text-3); text-decoration: none; font-size: 0.85rem; }
+    .site-footer a:hover { color: var(--text); }
+    .cookie-note { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 200; max-width: 640px; margin: 0 auto; display: flex; gap: 1rem; align-items: center; background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 12px; padding: 0.9rem 1rem; box-shadow: 0 16px 48px rgba(0,0,0,0.6); font-size: 0.88rem; color: var(--text-2); }
+    .cookie-note[hidden] { display: none; }
+    .cookie-note button { flex: none; font: inherit; font-weight: 500; color: #fff; background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0.45rem 1rem; cursor: pointer; touch-action: manipulation; }
+    .cookie-note button:hover { background: var(--accent-hover); }
+    @media (max-width: 640px) {
+      .container { padding: 0 16px; }
+      .prose h1 { font-size: 1.8rem; }
+      .cookie-note { flex-direction: column; align-items: stretch; }
+    }
+  </style>
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to content</a>
+  <div class="beta-bar" role="note"><strong>Public beta.</strong> Free while in beta and provided as is. Things may change. <a href="/terms">Terms</a></div>
+  <header class="site-header">
+    <div class="container">
+      <a href="/" class="brand" translate="no">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0070f3"/><path d="M11 10c-2.5 1.6-4 3.7-4 6s1.5 4.4 4 6M21 10c2.5 1.6 4 3.7 4 6s-1.5 4.4-4 6" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="16" cy="16" r="2.6" fill="#fff"/></svg>
+        Awesome MCP
+      </a>
+      <div class="nav-right">
+        <a href="/privacy">Privacy</a>
+        <a href="/#ask">Ask a question</a>
+        <a href="https://app.awesome-mcp.xyz/login">Sign in</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <article class="container prose">
+      <h1>Terms of Use</h1>
+      <p class="updated">Last updated 4 December 2026</p>
+
+      <div class="summary">
+        <p><strong>The short version.</strong> <span translate="no">Awesome MCP</span> is in public beta. It's free while in beta, it's provided as is, and it may change. You decide what to connect and what your assistant may do, and you're responsible for that. If something goes wrong, tell us and we'll do our best, but we can't promise more than that during the beta.</p>
+      </div>
+
+      <h2>1. The service</h2>
+      <p>These terms cover the hosted <span translate="no">Awesome MCP</span> service at awesome-mcp.xyz, built by <span translate="no">Boar Labs</span>. It connects work tools you choose to AI assistants you choose. By creating an account or using the service, you agree to these terms.</p>
+
+      <h2>2. Public beta</h2>
+      <ul>
+        <li>The service is in <strong>public beta</strong>. Features, limits and integrations may change, and the service may be interrupted or stopped.</li>
+        <li>It's <strong>free while in beta</strong>. We may introduce paid plans later. If we do, we'll say so on the site before anything is charged, and nothing will be charged without your agreement.</li>
+        <li>We don't promise that the beta, its features or its price will stay the same.</li>
+      </ul>
+
+      <h2>3. Your account</h2>
+      <p>Give an email address you can receive mail at, and keep your sign-in details and API key to yourself. You're responsible for what happens under your account. Tell us through the <a href="/#ask">Ask a question</a> form if you think someone else has used it.</p>
+
+      <h2>4. Your connections and your assistant</h2>
+      <ul>
+        <li>Connect only accounts you're allowed to connect. If a tool belongs to your company, make sure your company is fine with it.</li>
+        <li>Your assistant acts on your instructions. Depending on the tool, it can read, create, change or delete things. You choose what to connect and what rules to set, and you're responsible for what's done through your connections.</li>
+        <li>The tools you connect and the assistants you use are run by other companies. Their own terms apply to them.</li>
+      </ul>
+
+      <h2>5. Fair use</h2>
+      <p>Don't use the service to break the law, to harm others, to get at data you're not entitled to, to attack or overload the service, or to get around the limits of the tools you connect. We may limit, suspend or close an account that does.</p>
+
+      <h2>6. Source code</h2>
+      <p>The platform's code is available under the <a href="https://github.com/boarlabsxyz/awesome-mcp/blob/main/LICENSE">Elastic License 2.0</a>: you may run, change and self-host it for your own organisation, but you may not offer it to others as a hosted or managed service. These terms cover the hosted service only. A copy you run yourself is under the Elastic License 2.0, and you run it on your own terms.</p>
+
+      <h2>7. No warranty</h2>
+      <p>The service is provided <strong>"as is" and "as available"</strong>, without warranties of any kind, express or implied, including fitness for a particular purpose, availability, or that it will be free of errors.</p>
+
+      <h2>8. Limitation of liability</h2>
+      <p>To the extent the law allows, <span translate="no">Boar Labs</span> and the <span translate="no">Awesome MCP</span> contributors aren't liable for indirect, incidental or consequential damages, for lost data, profits or business, or for anything an assistant or a connected tool does. Our total liability for any claim is limited to what you paid us for the service in the 12 months before it. During the free beta, that's nothing.</p>
+
+      <h2>9. Ending things</h2>
+      <p>You can stop using the service at any time and ask us to delete your account. We may suspend or close accounts that break these terms, or stop the beta. If we stop the service, we'll try to give notice on the site first.</p>
+
+      <h2>10. Changes</h2>
+      <p>We may update these terms as the service changes. We'll update this page and its date. If you keep using the service after a change, the new terms apply.</p>
+
+      <h2>11. Contact</h2>
+      <p>Questions about these terms: use the <a href="/#ask">Ask a question</a> form or open an issue on <a href="https://github.com/boarlabsxyz/awesome-mcp"><span translate="no">GitHub</span></a>.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <small>&copy; 2026 <span translate="no">Awesome MCP</span> · Built by <span translate="no">Boar Labs</span> · Source available under the Elastic License 2.0</small>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/privacy" aria-current="page">Privacy</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/#ask">Ask a question</a>
+        <a href="https://github.com/boarlabsxyz/awesome-mcp" translate="no">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+
+  <div class="cookie-note" id="cookie-note" role="region" aria-label="Cookie notice" hidden>
+    <span>We use only the cookies needed to sign you in. No tracking or advertising. <a href="/privacy#cookies">Privacy Policy</a></span>
+    <button type="button" id="cookie-ok">OK</button>
+  </div>
+  <script>
+    (function () {
+      var note = document.getElementById('cookie-note');
+      try { if (localStorage.getItem('cookie-notice-ok') === '1') return; } catch (e) {}
+      note.hidden = false;
+      document.getElementById('cookie-ok').addEventListener('click', function () {
+        try { localStorage.setItem('cookie-notice-ok', '1'); } catch (e) {}
+        note.hidden = true;
+      });
+    })();
+  </script>
+</body>
+</html>

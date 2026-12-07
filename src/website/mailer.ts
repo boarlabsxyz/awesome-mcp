@@ -87,6 +87,8 @@ export interface MailMessage {
   subject: string;
   html: string;
   text: string;
+  /** Where a reply goes, when it should not go to the sender address (the contact form). */
+  replyTo?: string;
 }
 
 /**
@@ -127,6 +129,7 @@ export async function sendMail(message: MailMessage): Promise<void> {
         subject: message.subject,
         html: message.html,
         text: message.text,
+        ...(message.replyTo ? { reply_to: message.replyTo } : {}),
       }),
       signal: controller.signal,
     });
