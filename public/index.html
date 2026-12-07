@@ -1,989 +1,770 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" id="top">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#000000">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#F8F6F0">
   <title>Awesome MCP — Connect your AI assistant to your work tools. You decide what it can read.</title>
-  <meta name="description" content="Connect Claude and ChatGPT to Gmail, Slack, HubSpot, GitHub and 13 more tools. Choose exactly which accounts and Slack channels the assistant can read. We keep no copy of your data. Free public beta.">
-  <meta property="og:title" content="Awesome MCP — Connect your AI assistant to your work tools. You decide what it can read.">
+  <meta name="description" content="Connect Claude and ChatGPT to Gmail, Slack, HubSpot, GitHub and 12 more tools. Choose exactly which accounts and Slack channels the assistant can read. We keep no copy of your data. Free public beta.">
+  <meta property="og:title" content="Awesome MCP — Your data never stays with us.">
   <meta property="og:description" content="Your work data passes straight from the tool to your assistant. We don't keep it or pass it on. You choose what the assistant can reach. Source available, and you can host it yourself.">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://awesome-mcp.xyz">
-  <link rel="canonical" href="https://awesome-mcp.xyz">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%23F8F6F0'/%3E%3Cpath d='M10 29V17a10 10 0 0 1 20 0v12M10 20h20M20 20v10' fill='none' stroke='%23244C3E' stroke-width='5'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #000;
-      --surface: #0a0a0a;
-      --surface-2: #111;
-      --border: rgba(255,255,255,0.08);
-      --border-strong: rgba(255,255,255,0.15);
-      --text: #ededed;
-      --text-2: #a1a1a1;
-      --text-3: #888;
-      --accent: #0070f3;
-      --accent-hover: #005bb5;
-      --accent-tint: rgba(0,112,243,0.12);
-      --accent-text: #4ea3ff;
-      --success: #34a853;
-      --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;650;700&amp;display=swap" rel="stylesheet">
+  <style>    :root { color-scheme:light; --paper:#F8F6F0; --chalk:#FFFEFA; --ink:#302723; --muted:#665C55; --green:#244C3E; --sage:#E4EBDD; --rule:#A99A8D; --serif:Georgia,'Times New Roman',serif; --sans:'Public Sans',Arial,sans-serif; }
+    *,*::before,*::after { box-sizing:border-box; }
+    html { scroll-behavior:smooth; scroll-padding-top:24px; }
+    body { margin:0; background:var(--paper); color:var(--ink); font:1rem/1.65 var(--sans); overflow-wrap:anywhere; -webkit-font-smoothing:antialiased; }
+    ::selection { color:var(--paper); background:var(--green); }
+    a { color:inherit; text-underline-offset:.25em; text-decoration-thickness:1px; }
+    a:hover { text-decoration-thickness:2px; }
+    button { font:inherit; cursor:pointer; }
+    a,button,summary { touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+    :focus-visible { outline:3px solid var(--green); outline-offset:5px; }
+    [hidden] { display:none!important; }
+    svg,img { display:block; max-width:100%; }
+    h1,h2,h3,h4,p,figure { margin:0; }
+    h1,h2 { font-family:var(--serif); font-weight:400; letter-spacing:-.05em; }
+    h1 { font-size:clamp(3.5rem,5.25vw,5rem); line-height:1.04; max-width:16ch; }
+    h2 { font-size:clamp(2.5rem,3.7vw,3.75rem); line-height:1.12; max-width:23ch; text-wrap:balance; }
+    h3 { font-size:1.125rem; font-weight:650; line-height:1.4; }
+    p { text-wrap:pretty; }
+    .wrap { width:min(1296px,calc(100% - 112px)); margin-inline:auto; }
+    .wrap>* { min-width:0; }
+    .eyebrow { font-size:.8125rem; font-weight:700; line-height:1.5; text-transform:uppercase; letter-spacing:.1em; color:var(--green); margin-bottom:22px; }
+    .section { padding-block:96px; }
+    .section-head { margin-bottom:44px; }
+    .section-head>p:last-child:not(.eyebrow) { margin-top:24px; max-width:49rem; color:var(--muted); }
+    .text-link { display:inline-block; padding-block:.55rem; font-weight:600; color:var(--green); }
+    .button { display:inline-flex; justify-content:center; align-items:center; min-height:52px; padding:.75rem 1.5rem; border:1.5px solid var(--green); color:var(--chalk); background:var(--green); font-size:.9375rem; font-weight:650; text-decoration:none; transition:background-color 150ms; }
+    .button:hover { background:var(--ink); border-color:var(--ink); }
+    .button.small { min-height:44px; padding:.5rem 1rem; font-size:.875rem; }
+    .actions { display:flex; flex-wrap:wrap; gap:12px 28px; align-items:center; }
+    .fine { font-size:.875rem; color:var(--muted); }
+    .skip { position:absolute; z-index:10; left:8px; top:8px; padding:.75rem; background:var(--green); color:var(--chalk); transform:translateY(-180%); }
+    .skip:focus { transform:translateY(0); }
+    .header-inner { display:flex; align-items:center; gap:28px; min-height:100px; border-bottom:1px solid var(--rule); }
+    .brand { display:inline-flex; align-items:center; flex-shrink:0; gap:10px; color:var(--green); text-decoration:none; }
+    .brand-mark { width:34px; height:38px; }
+    .brand-name { font:bold 1.5rem/1 var(--serif); letter-spacing:-.065em; }
+    .main-nav { display:flex; align-items:center; gap:22px; margin-left:auto; }
+    .main-nav>a,.nav-actions>a:first-child { font-size:.875rem; font-weight:600; padding-block:12px; text-decoration:none; }
+    .main-nav>a:hover,.nav-actions>a:first-child:hover { text-decoration:underline; }
+    .nav-actions { display:flex; align-items:center; gap:22px; }
+    .menu-toggle { display:none; }
+    .hero { padding-top:72px; }
+    .hero-grid { display:grid; grid-template-columns:1.12fr 1fr; gap:64px; align-items:center; }
+    .hero-grid>* { min-width:0; }
+    .hero .eyebrow { max-width:35rem; }
+    .hero-copy>p:not(.eyebrow) { margin-top:28px; max-width:36rem; font-size:1.0625rem; color:var(--muted); }
+    .hero-copy .actions { margin-top:30px; }
+    .hero-note { display:block; margin-top:18px; font-size:.875rem; color:var(--muted); }
+    .hero-foot { display:flex; gap:12px 28px; flex-wrap:wrap; align-items:baseline; border-top:1px solid var(--rule); padding-block:23px; margin-top:64px; font-size:.875rem; }
+    .hero-foot strong { color:var(--green); font-weight:600; }
+    .hero-example { background:var(--chalk); border:1px solid var(--green); }
+    .example-top { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:20px 22px; border-bottom:1px solid var(--rule); color:var(--green); }
+    .example-top span { font-size:.75rem; text-transform:uppercase; letter-spacing:.1em; }
+    .route { width:126px; height:32px; flex-shrink:0; }
+    .action-tabs { display:grid; grid-template-columns:1.5fr 1fr 1fr; padding:10px; gap:4px; border-bottom:1px solid var(--rule); }
+    .action-tabs button { min-width:0; min-height:48px; padding:8px 6px; border:1px solid transparent; background:transparent; color:var(--muted); font-size:.8125rem; line-height:1.45; }
+    .action-tabs button:hover { border-color:var(--green); }
+    .action-tabs button[aria-selected="true"] { background:var(--sage); color:var(--green); border-color:var(--green); font-weight:650; }
+    .action-panel { padding:26px; min-height:405px; }
+    .turn+.turn { margin-top:24px; padding-top:21px; border-top:1px solid var(--rule); }
+    .speaker { color:var(--muted); font-size:.75rem; font-weight:600; letter-spacing:.04em; display:block; margin-bottom:7px; }
+    .turn.assistant .speaker { color:var(--green); }
+    .turn p { font-size:.9375rem; line-height:1.7; }
+    .example-caption { padding:16px 22px; border-top:1px solid var(--rule); font-size:.8125rem; color:var(--muted); }
+    .plan-strip { background:var(--chalk); border-block:1px solid var(--rule); padding-block:36px; }
+    .plan-strip h2 { font-family:var(--sans); font-size:1.25rem; letter-spacing:-.025em; font-weight:650; }
+    .plan-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:32px; margin-top:24px; }
+    .plan-grid h3 { font-size:1rem; margin-bottom:8px; }
+    .plan-grid p { font-size:.9375rem; color:var(--muted); }
+    .plan-strip .fine { margin-top:24px; font-size:.8125rem; }
+    .comparison { width:100%; border-collapse:collapse; table-layout:fixed; font-size:.9375rem; }
+    .comparison th,.comparison td { text-align:left; vertical-align:top; padding:22px; border-bottom:1px solid var(--rule); overflow-wrap:break-word; }
+    .comparison thead th { border-top:1.5px solid var(--green); color:var(--green); font-size:.875rem; }
+    .comparison th:first-child { width:28%; padding-left:0; }
+    .comparison th:nth-child(2) { width:34%; }
+    .comparison td:last-child,.comparison thead th:last-child { background:var(--sage); }
+    .comparison tbody th { font-weight:600; }
+    .comparison td:nth-child(2) { color:var(--muted); }
+    .comparison-note { margin-top:20px; }
+    .integrations { padding-top:0; }
+    .service-directory { border-top:1.5px solid var(--green); }
+    .service-row { display:grid; grid-template-columns:23% 1fr; gap:32px; padding-block:28px; border-bottom:1px solid var(--rule); }
+    .service-row h3 { font-size:.9375rem; }
+    .service-list { display:flex; gap:10px 24px; flex-wrap:wrap; list-style:none; margin:0; padding:0; }
+    .service-list li { display:flex; align-items:center; gap:9px; font-size:1.125rem; }
+    .service-list li::before { content:''; width:7px; height:7px; flex-shrink:0; border:1px solid var(--green); }
+    .service-note { margin-top:10px; color:var(--muted); font-size:.9375rem; }
+    .directory-link { margin-top:22px; }
+    .practice { background:var(--chalk); border-block:1px solid var(--rule); }
+    .practice-grid { display:grid; grid-template-columns:1fr 1fr; gap:36px 64px; }
+    .practice-item { border-top:1px solid var(--rule); padding-top:22px; }
+    .practice-item h3 { color:var(--green); margin-bottom:16px; }
+    .practice-item p { margin-top:12px; }
+    .practice-item small { display:block; color:var(--muted); font-size:.8125rem; margin-top:4px; }
+    .dark { background:var(--green); color:var(--paper); }
+    .dark .eyebrow { color:var(--paper); }
+    .dark :focus-visible { outline-color:var(--paper); }
+    .steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:44px; list-style:none; padding:0; margin:48px 0 0; }
+    .steps li { border-top:1px solid var(--sage); padding-top:24px; }
+    .steps h3 { margin-bottom:16px; }
+    .steps p { font-size:1rem; }
+    .setup-note { padding-top:24px; margin-top:40px; border-top:1px solid var(--sage); font-size:.875rem; }
+    .honest-layout { display:grid; grid-template-columns:1fr 1fr; gap:8%; align-items:start; }
+    .honest-layout p { color:var(--muted); font-size:1.0625rem; }
+    .control { padding-top:0; }
+    .control-layout { display:grid; grid-template-columns:1fr 1fr; gap:64px; align-items:start; }
+    .security-cards { display:grid; grid-template-columns:1fr 1fr; gap:28px; }
+    .security-card { border-top:1px solid var(--rule); padding-top:20px; }
+    .security-card p { margin-top:12px; color:var(--muted); font-size:.9375rem; }
+    .switchboard { border:1px solid var(--green); background:var(--chalk); }
+    .switchboard-heading { display:flex; justify-content:space-between; align-items:center; gap:20px; padding:20px 24px; background:var(--sage); border-bottom:1px solid var(--green); color:var(--green); }
+    .switchboard-heading h3 { font:400 1.75rem/1.2 var(--serif); letter-spacing:-.04em; }
+    .demo-label { font-size:.75rem; letter-spacing:.08em; border:1px solid var(--green); padding:3px 7px; }
+    .switchboard-body { padding:24px; }
+    .switchboard-body>p { font-size:.875rem; color:var(--muted); }
+    .switchboard-group { margin-top:24px; }
+    .switchboard-group h4 { font-size:.75rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+    .demo-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding-block:15px; border-bottom:1px solid var(--rule); }
+    .demo-row:last-child { border-bottom:0; }
+    .demo-row>span { min-width:0; font-size:.9375rem; }
+    .demo-row small { display:block; color:var(--muted); font-size:.8125rem; }
+    .demo-switch { min-height:44px; display:inline-flex; align-items:center; flex-shrink:0; gap:10px; padding:4px 0 4px 8px; border:0; background:transparent; color:var(--green); font-size:.8125rem; font-weight:650; }
+    .switch-track { display:inline-flex; align-items:center; width:44px; height:25px; border:1.5px solid var(--green); background:var(--sage); padding:3px; }
+    .switch-track::after { content:''; width:15px; height:15px; background:var(--green); margin-left:19px; transition:margin-left 150ms; }
+    .demo-switch[aria-pressed="false"] { color:var(--muted); }
+    .demo-switch[aria-pressed="false"] .switch-track { background:var(--paper); border-color:var(--muted); }
+    .demo-switch[aria-pressed="false"] .switch-track::after { background:var(--muted); margin-left:0; }
+    .demo-feedback { margin-top:22px; padding:14px; border-left:3px solid var(--green); background:var(--paper); font-size:.8125rem; min-height:76px; }
+    .demo-reset { color:var(--green); font-size:.875rem; padding:10px 0; min-height:44px; background:none; border:0; text-decoration:underline; text-underline-offset:.25em; }
+    .honest-box { margin-top:36px; border:1px solid var(--green); padding:24px 28px; max-width:62rem; font-size:.9375rem; }
+    .honest-box strong { color:var(--green); }
+    .open-source { background:var(--sage); border-block:1px solid var(--green); }
+    .open-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:32px; }
+    .open-item { border-top:1px solid var(--green); padding-top:22px; }
+    .open-item h3 { margin-bottom:14px; }
+    .open-item p { font-size:.9375rem; }
+    .open-item a { margin-top:12px; font-size:.9375rem; }
+    .video-section { background:var(--chalk); border-bottom:1px solid var(--rule); }
+    .video-layout { display:grid; grid-template-columns:1fr 2fr; align-items:start; gap:64px; }
+    .video-frame { padding:10px; border:1px solid var(--green); background:var(--sage); }
+    video { display:block; width:100%; height:auto; aspect-ratio:16/9; background:var(--paper); }
+    .video-caption { margin-top:14px; font-size:.875rem; color:var(--muted); }
+    #video-status { margin-top:10px; font-size:.875rem; color:var(--muted); }
+    .faq-layout { display:grid; grid-template-columns:1fr 2fr; gap:64px; }
+    .faq-list { border-top:1px solid var(--green); }
+    details { border-bottom:1px solid var(--rule); }
+    summary { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:23px 3px; min-height:76px; font-weight:600; line-height:1.5; list-style:none; cursor:pointer; }
+    summary::-webkit-details-marker { display:none; }
+    summary::after { content:'+'; flex-shrink:0; font-size:1.5rem; color:var(--green); font-weight:400; }
+    details[open] summary::after { content:'−'; }
+    details p { padding:0 32px 24px 3px; color:var(--muted); }
+    .closing { background:var(--sage); border-block:1px solid var(--green); }
+    .closing-inner { display:grid; grid-template-columns:1fr auto; align-items:center; gap:64px; }
+    .closing h2 { max-width:23ch; }
+    .closing p { margin-top:24px; }
+    .closing .actions { flex-direction:column; gap:12px; }
+    .site-footer { padding-block:36px 24px; }
+    .footer-top { display:flex; align-items:center; justify-content:space-between; gap:32px; }
+    .footer-links { display:flex; flex-wrap:wrap; gap:8px 24px; }
+    .footer-links a { font-size:.875rem; padding-block:10px; }
+    .footer-bottom { margin-top:28px; padding-top:20px; border-top:1px solid var(--rule); display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; font-size:.8125rem; color:var(--muted); }
+    @media(max-width:1250px) {
+      .wrap { width:calc(100% - 64px); }
+      .header-inner { min-height:88px; flex-wrap:wrap; gap:20px; padding-block:18px; }
+      .nav-actions { margin-left:auto; }
+      .main-nav { order:3; width:100%; flex-wrap:wrap; margin:0; padding-top:12px; border-top:1px solid var(--rule); gap:6px 28px; }
+      .js .main-nav { display:none; }
+      .js .main-nav.is-open { display:flex; }
+      .js .menu-toggle { display:inline-flex; align-items:center; justify-content:center; min-width:48px; min-height:44px; padding:6px 10px; background:transparent; border:1px solid var(--green); color:var(--green); font-size:.875rem; }
+      .hero-grid { gap:36px; }
+      .hero { padding-top:56px; }
+      h1 { font-size:clamp(3.3rem,5.5vw,4.4rem); }
+      .hero-copy>p:not(.eyebrow) { font-size:1rem; }
+      .control-layout { gap:36px; }
+      .security-cards { grid-template-columns:1fr; gap:24px; }
+      .open-grid { grid-template-columns:1fr 1fr; gap:36px; }
+      .video-layout,.faq-layout { gap:36px; }
     }
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html { scroll-behavior: smooth; scroll-padding-top: 80px; }
-    body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.6;
-      -webkit-font-smoothing: antialiased;
+    @media(max-width:900px) {
+      .hero-grid { grid-template-columns:1fr; gap:40px; }
+      h1 { max-width:17ch; font-size:clamp(3.25rem,7.2vw,4.5rem); }
+      .hero-copy>p:not(.eyebrow) { max-width:42rem; }
+      .hero-example { max-width:42rem; width:100%; }
+      .action-panel { min-height:350px; }
+      .hero-foot { margin-top:40px; }
+      .section { padding-block:72px; }
+      .integrations,.control { padding-top:0; }
+      .plan-grid { grid-template-columns:1fr; gap:24px; }
+      .plan-grid>div { border-top:1px solid var(--rule); padding-top:18px; }
+      .practice-grid { gap:32px; }
+      .steps { gap:28px; }
+      .honest-layout { gap:32px; }
+      .control-layout { grid-template-columns:1fr; }
+      .security-cards { grid-template-columns:1fr 1fr; }
+      .switchboard { max-width:42rem; width:100%; }
+      .video-layout { grid-template-columns:1fr; gap:32px; }
+      .video-layout h2 { max-width:25ch; }
+      .faq-layout { grid-template-columns:1fr; gap:32px; }
+      .footer-top { align-items:flex-start; }
+      .footer-links { max-width:340px; justify-content:flex-end; }
+      .closing-inner { gap:32px; }
     }
-    a { color: inherit; }
+    @media(max-width:620px) {
+      .wrap { width:calc(100% - 40px); }
+      .header-inner { gap:12px; min-height:80px; padding-block:16px; }
+      .brand { gap:7px; }
+      .brand-mark { width:28px; height:31px; }
+      .brand-name { font-size:1.25rem; }
+      .nav-actions { gap:12px; }
+      .nav-actions .button { display:none; }
+      .nav-actions>a:first-child { font-size:.8125rem; }
+      .js .menu-toggle { min-width:44px; padding-inline:6px; font-size:.8125rem; }
+      .hero { padding-top:40px; }
+      h1 { font-size:clamp(2.75rem,11.7vw,3.75rem); max-width:13ch; line-height:1.06; }
+      h2 { font-size:2.5rem; }
+      .eyebrow { font-size:.75rem; margin-bottom:20px; }
+      .hero-copy>p:not(.eyebrow) { margin-top:24px; }
+      .hero-copy .actions { gap:12px 24px; margin-top:25px; }
+      .hero-note { font-size:.8125rem; }
+      .hero-grid { gap:32px; }
+      .example-top { padding:16px; gap:12px; }
+      .example-top span { font-size:.75rem; letter-spacing:.06em; }
+      .route { width:100px; }
+      .action-tabs { padding:8px; gap:2px; }
+      .action-tabs button { padding:8px 4px; font-size:.75rem; }
+      .action-panel { padding:22px 18px; min-height:475px; }
+      .example-caption { padding:16px 18px; }
+      .hero-foot { gap:8px 16px; font-size:.8125rem; }
+      .section { padding-block:60px; }
+      .integrations,.control { padding-top:0; }
+      .section-head { margin-bottom:30px; }
+      .comparison,.comparison tbody,.comparison tr,.comparison td,.comparison tbody th { display:block; width:100%; }
+      .comparison thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+      .comparison tr { border-top:1.5px solid var(--green); padding-block:0 20px; }
+      .comparison th:first-child { width:100%; padding:20px 0 16px; border:0; }
+      .comparison td { padding:16px; border:0; }
+      .comparison td::before { content:attr(data-label); display:block; margin-bottom:8px; font-weight:650; color:var(--green); font-size:.8125rem; }
+      .comparison tr:last-child { border-bottom:1px solid var(--rule); }
+      .service-row { grid-template-columns:1fr; gap:14px; padding-block:24px; }
+      .service-list { gap:8px 20px; }
+      .service-list li { font-size:1rem; }
+      .practice-grid,.steps,.honest-layout,.security-cards,.open-grid,.closing-inner { grid-template-columns:1fr; }
+      .practice-grid { gap:28px; }
+      .steps { margin-top:32px; gap:28px; }
+      .steps li { padding-top:20px; }
+      .setup-note { margin-top:28px; }
+      .honest-layout { gap:24px; }
+      .security-cards { gap:24px; }
+      .switchboard-heading,.switchboard-body { padding:20px; }
+      .demo-row { gap:10px; }
+      .honest-box { padding:22px; }
+      .open-grid { gap:28px; }
+      .video-frame { padding:6px; }
+      summary { font-size:.9375rem; gap:16px; }
+      details p { font-size:.9375rem; padding-right:16px; }
+      .closing .actions { align-items:flex-start; }
+      .footer-top { flex-direction:column; gap:24px; }
+      .footer-links { justify-content:flex-start; max-width:none; gap:4px 22px; }
+    }
+    @media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } *,*::before,*::after { transition:none!important; } }
 
-    /* Shared a11y scaffolding */
-    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-    .skip-link { position: absolute; left: -9999px; top: 0; }
-    .skip-link:focus {
-      left: 8px; top: 8px; z-index: 10000;
-      padding: 0.5rem 1rem; background: var(--accent); color: #fff;
-      border-radius: 6px; text-decoration: none;
-    }
-    .sr-only {
-      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-      overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
-    }
 
-    .container { max-width: 1200px; margin: 0 auto; padding: 0 40px; }
+/* Common Line: shared public shell. Kept inline for drop-in pages. */
+:root { color-scheme:light; --paper:#F8F6F0; --chalk:#FFFEFA; --ink:#302723; --muted:#665C55; --green:#244C3E; --sage:#E4EBDD; --rule:#A99A8D; --serif:Georgia,'Times New Roman',serif; --sans:'Public Sans',Arial,sans-serif; }
+*,*::before,*::after { box-sizing:border-box; }
+html { scroll-padding-top:1.5rem; }
+body { margin:0; background:var(--paper); color:var(--ink); font:1rem/1.65 var(--sans); min-height:100vh; overflow-wrap:anywhere; -webkit-font-smoothing:antialiased; }
+::selection { background:var(--green); color:var(--paper); }
+a { color:var(--green); text-underline-offset:.25em; }
+button,input,select,textarea { font-family:var(--sans); }
+button,a,summary { touch-action:manipulation; }
+button { cursor:pointer; }
+button:disabled { cursor:wait; }
+:focus-visible { outline:3px solid var(--green)!important; outline-offset:4px; }
+input:focus-visible,textarea:focus-visible,select:focus-visible { outline:3px solid var(--green)!important; outline-offset:3px; }
+/* Green on the green .dark section would vanish: paper there, with the importance the two rules above carry. */
+.dark :focus-visible,.dark input:focus-visible,.dark textarea:focus-visible,.dark select:focus-visible { outline-color:var(--paper)!important; }
+[hidden],.hidden { display:none!important; }
+img,svg { max-width:100%; }
+.cl-wrap { width:min(1296px,calc(100% - 112px)); margin-inline:auto; }
+.cl-header { background:var(--paper); position:relative; z-index:100; }
+.cl-header-inner { display:flex; align-items:center; gap:1.35rem; min-height:100px; border-bottom:1px solid var(--rule); }
+.cl-brand { display:inline-flex; align-items:center; flex-shrink:0; gap:.625rem; color:var(--green); text-decoration:none; }
+.cl-brand span { font:bold 1.5rem/1 var(--serif); letter-spacing:-.065em; }
+.cl-mark { display:block; width:34px; height:38px; flex-shrink:0; }
+.cl-nav { display:flex; align-items:center; gap:1.25rem; margin-left:auto; }
+.cl-nav>a,.cl-actions>a:not(.cl-button):not(.btn-primary) { color:var(--ink); font-size:.875rem; font-weight:600; text-decoration:none; padding-block:.75rem; }
+.cl-nav>a:hover,.cl-nav>a[aria-current],.cl-actions>a:not(.cl-button):hover { text-decoration:underline; }
+.cl-actions { display:flex; align-items:center; gap:1.25rem; }
+.cl-button,.cl-actions .btn-primary { display:inline-flex; align-items:center; justify-content:center; min-height:52px; width:auto; padding:.75rem 1.5rem; border:1.5px solid var(--green); border-radius:0; background:var(--green); color:var(--chalk); font:600 .9375rem/1.5 var(--sans); text-decoration:none; transition:background-color 150ms; }
+.cl-button:hover,.cl-actions .btn-primary:hover { background:var(--ink); border-color:var(--ink); }
+.cl-button.cl-small,.cl-actions .btn-primary { min-height:44px; padding:.5rem 1rem; font-size:.875rem; }
+.cl-menu { display:none; flex:none; color:var(--green); border:1px solid var(--green); background:transparent; min-height:44px; min-width:48px; font-size:.875rem; padding:.375rem .625rem; }
+.cl-footer { border-top:1px solid var(--rule); padding-block:2.25rem 1.5rem; margin-top:0; background:var(--paper); }
+.cl-footer-top { display:flex; justify-content:space-between; align-items:flex-start; gap:3rem; }
+.cl-footer-links { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:.25rem 1.5rem; max-width:50rem; }
+.cl-footer-links a { display:inline-block; color:var(--green); font-size:.875rem; padding-block:.625rem; }
+.cl-footer-bottom { margin-top:1.75rem; padding-top:1.25rem; border-top:1px solid var(--rule); display:flex; flex-wrap:wrap; justify-content:space-between; gap:.75rem; color:var(--muted); font-size:.8125rem; }
+.skip-link,.skip { position:absolute; left:1rem; top:1rem; transform:translateY(-200%); z-index:10000; background:var(--green); color:var(--chalk); padding:.75rem 1rem; }
+.skip-link:focus,.skip:focus { left:1rem; top:1rem; transform:none; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); clip-path:inset(50%); white-space:nowrap; border:0; }
+@media(max-width:1250px) {
+ .cl-wrap { width:calc(100% - 64px); }
+ .cl-header-inner { flex-wrap:wrap; gap:1.25rem; padding-block:1.125rem; min-height:88px; }
+ .cl-actions { margin-left:auto; }
+ .cl-nav { order:4; width:100%; margin:0; flex-wrap:wrap; border-top:1px solid var(--rule); padding-top:.75rem; gap:.375rem 1.75rem; }
+ .js .cl-nav { display:none; }
+ .js .cl-nav.is-open { display:flex; }
+ .js .cl-menu { display:inline-flex; align-items:center; justify-content:center; }
+}
+@media(max-width:900px) { .cl-footer-links { max-width:30rem; } }
+@media(max-width:620px) {
+ .cl-wrap { width:calc(100% - 40px); }
+ .cl-header-inner { gap:.75rem; padding-block:1rem; min-height:80px; }
+ .cl-brand { gap:.4375rem; }
+ .cl-brand span { font-size:1.25rem; }
+ .cl-mark { width:28px; height:31px; }
+ .cl-actions { gap:.75rem; }
+ .cl-actions .cl-button { display:none; }
+ .cl-actions>a:not(.cl-button):not(.btn-primary) { font-size:.8125rem; }
+ .cl-actions .btn-primary { font-size:.8125rem; padding:.375rem .5rem; }
+ .cl-menu { font-size:.8125rem; min-width:44px; padding-inline:.375rem; }
+ .cl-footer-top { flex-direction:column; gap:1.5rem; }
+ .cl-footer-links { justify-content:flex-start; max-width:none; gap:.25rem 1.375rem; }
+}
+@media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto!important; } *,*::before,*::after { animation:none!important; transition:none!important; } }
 
-    /* Header */
-    .site-header {
-      position: sticky; top: 0; z-index: 100;
-      background: rgba(0,0,0,0.82);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border);
-    }
-    .site-header .container { display: flex; align-items: center; gap: 2rem; height: 64px; }
-    .brand {
-      display: inline-flex; align-items: center; gap: 0.6rem;
-      font-weight: 700; font-size: 1.05rem; letter-spacing: -0.02em; text-decoration: none;
-    }
-    .brand-mark { width: 26px; height: 26px; flex: none; }
-    .nav-links { display: flex; gap: 1.75rem; margin-left: 1rem; }
-    .nav-links a, .nav-signin {
-      color: var(--text-2); text-decoration: none; font-size: 0.9rem; font-weight: 500;
-      transition: color 0.15s; touch-action: manipulation;
-    }
-    .nav-links a:hover, .nav-signin:hover { color: var(--text); }
-    .nav-right { margin-left: auto; display: flex; align-items: center; gap: 1.25rem; }
 
-    /* Buttons */
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
-      padding: 0.7rem 1.25rem; border-radius: 8px;
-      font-size: 0.95rem; font-weight: 500; text-decoration: none; white-space: nowrap;
-      transition: background-color 0.15s, border-color 0.15s, color 0.15s;
-      touch-action: manipulation;
-    }
-    .btn-primary { background: var(--accent); color: #fff; border: 1px solid var(--accent); }
-    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-    .btn-secondary { background: transparent; color: var(--text); border: 1px solid var(--border-strong); }
-    .btn-secondary:hover { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.3); }
-    .btn-sm { padding: 0.45rem 0.9rem; font-size: 0.85rem; border-radius: 6px; }
+/* Control and security first. */
+.hero { padding-top:4.5rem; }
+.hero-grid { grid-template-columns:1.08fr 1fr; align-items:start; }
+.hero h1 { max-width:13ch; font-size:clamp(3rem,5.1vw,4.75rem); }
+.hero-board { margin:0; max-width:36rem; justify-self:end; width:100%; }
+.hero-board .switchboard-body { padding:1.25rem 1.5rem; }
+.hero-board .switchboard-group { margin-top:1.25rem; }
+.hero-board .demo-row { padding-block:.375rem; }
+.hero-board .demo-feedback { min-height:0; padding:.75rem; margin-top:1rem; }
+.switch-track::after { margin-left:auto; }
+.demo-switch[aria-pressed=false] .switch-track::after { margin-left:0; }
+.demo-disconnect { background:transparent; border:1px solid var(--green); color:var(--green); font-size:.8125rem; padding:.375rem .625rem; min-height:40px; }
+.demo-disconnect:disabled { color:var(--muted); border-color:var(--muted); cursor:default; }
+.trust-band { border-block:1px solid var(--green); background:var(--sage); padding-block:2rem; }
+.trust-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:2rem; }
+.trust-grid h2 { font:600 1rem/1.4 var(--sans); letter-spacing:0; margin-bottom:.75rem; }
+.trust-grid p { font-size:.875rem; color:var(--muted); }
+.data-section { background:var(--chalk); }
+.data-grid { display:grid; grid-template-columns:1fr 1fr; gap:2rem 4rem; }
+.data-grid article { padding-top:1.25rem; border-top:1px solid var(--green); }
+.data-grid p { color:var(--muted); margin-top:.75rem; font-size:.9375rem; }
+.data-note { margin:2rem 0 .75rem; }
+.section.control { padding-top:5rem; }
+.control .security-cards { grid-template-columns:1fr; gap:1.5rem; }
+.roadmap { margin-top:2.5rem; padding:1.5rem 1.75rem; background:var(--sage); border-left:3px solid var(--green); }
+.roadmap p { margin-top:.5rem; }
+.control .honest-box { max-width:none; }
+.faq-followup { margin-top:1.5rem; font-size:.9375rem; }
+.ask-section { border-top:1px solid var(--rule); background:var(--chalk); }
+.ask-layout { display:grid; grid-template-columns:1fr 1.5fr; gap:4rem; }
+.ask-layout>div>p:last-child { color:var(--muted); margin-top:1.5rem; max-width:30ch; }
+.contact-fields { display:grid; grid-template-columns:1fr 1fr; gap:1.25rem; }
+#contactForm label { display:block; font-size:.9375rem; font-weight:600; margin-bottom:.5rem; }
+#contactForm label span { color:var(--muted); font-size:.875rem; font-weight:400; }
+#contactForm input,#contactForm textarea { font:1rem/1.5 var(--sans); padding:.75rem; width:100%; border:1px solid var(--muted); border-radius:0; background:var(--paper); color:var(--ink); }
+#contactForm textarea { resize:vertical; }
+.question-field { margin-block:1.5rem; }
+#questionHint { margin-top:.375rem; }
+.contact-small { margin-top:1rem; }
+#contactStatus:not(:empty) { margin-top:1.25rem; padding:1rem; border-left:3px solid var(--green); background:var(--sage); }
+#contactStatus[data-error=true] { border-color:var(--ink); background:var(--paper); }
+#contactSubmit:disabled { cursor:wait; }
+.contact-honeypot { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0,0,0,0); clip-path:inset(50%); white-space:nowrap; border:0; }
+@media(max-width:1250px) { .hero-grid { gap:2.25rem; } .hero h1 { font-size:clamp(3rem,5vw,4.25rem); } }
+@media(max-width:900px) { .hero-grid { grid-template-columns:1fr; } .hero h1 { max-width:17ch; } .hero-board { justify-self:start; max-width:42rem; } .trust-grid { grid-template-columns:1fr 1fr; } .ask-layout { grid-template-columns:1fr; gap:2rem; } }
+@media(max-width:620px) { .hero { padding-top:2.5rem; } .hero h1 { font-size:2.75rem; max-width:13ch; } .trust-grid,.data-grid,.contact-fields { grid-template-columns:1fr; gap:1.5rem; } .trust-grid>div+div { border-top:1px solid var(--green); padding-top:1.25rem; } .section.control { padding-top:3.75rem; } .hero-board .switchboard-body { padding:1.25rem; } .ask-layout { gap:2rem; } }
 
-    /* Section scaffolding */
-    section { padding: 88px 0; }
-    section + section { border-top: 1px solid var(--border); }
-    .eyebrow {
-      font-size: 0.78rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
-      color: var(--accent-text); margin-bottom: 0.75rem;
-    }
-    h2 {
-      font-size: 2.25rem; line-height: 1.2; font-weight: 700; letter-spacing: -0.025em;
-      text-wrap: balance; max-width: 760px;
-    }
-    .section-lead {
-      font-size: 1.1rem; color: var(--text-2); max-width: 680px; margin-top: 0.9rem; text-wrap: pretty;
-    }
-    .section-head { margin-bottom: 48px; }
+/* Minimal landing (one message) */
+.hero-min .wrap{max-width:980px;text-align:center}
+.hero-min h1{margin:0 auto;max-width:900px}
+.hero-min .hero-lead{font-size:1.2rem;line-height:1.55;margin:1.1rem auto 0;color:#302723;font-weight:400}
+.hero-min .actions{justify-content:center;margin-top:1.8rem}
+.hero-video{margin:3rem auto 0;max-width:960px}
+.hero-video .video-frame{border:1.5px solid #244C3E;background:#E4EBDD;padding:10px}
+.hero-video video{display:block;width:100%;aspect-ratio:16/9;background:#FFFEFA}
+.hero-video .video-caption{margin-top:.6rem;color:#665C55;font-size:.9rem}
+.tools-row{list-style:none;display:flex;flex-wrap:wrap;gap:.5rem;margin-top:2.2rem;padding:0}
+.tools-row li{border:1px solid currentColor;padding:.35rem .75rem;font-size:.9rem;opacity:.9}
 
-    /* Hero */
-    .hero { padding: 80px 0 88px; }
-    .hero-grid { display: grid; grid-template-columns: 7fr 5fr; gap: 64px; align-items: center; }
-    .hero h1 {
-      font-size: 3.5rem; line-height: 1.08; font-weight: 700; letter-spacing: -0.035em;
-      text-wrap: balance;
-    }
-    .hero-lead {
-      font-size: 1.2rem; line-height: 1.6; color: var(--text-2);
-      margin-top: 1.4rem; max-width: 600px; text-wrap: pretty;
-    }
-    .hero-ctas { display: flex; gap: 0.75rem; margin-top: 2rem; flex-wrap: wrap; }
-    .hero-ctas .btn { padding: 0.85rem 1.5rem; font-size: 1rem; }
-    .hero-clients { margin-top: 2rem; font-size: 0.88rem; color: var(--text-3); }
-    .hero-clients strong { color: var(--text-2); font-weight: 500; }
+.bulk-grid{display:grid;grid-template-columns:1fr 1.15fr;gap:3rem;align-items:start}
+.bulk h2{margin-top:.2rem}
+.bulk-grid > div > p{margin-top:1rem;font-size:1.1rem;color:#665C55;max-width:30rem}
+.terminal{background:#302723;color:#F8F6F0;padding:1.4rem 1.5rem;font:500 .92rem/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;border:1.5px solid #244C3E;white-space:pre}
+.terminal .ok{color:#B9D3B0}
+@media (max-width:860px){.bulk-grid{grid-template-columns:1fr;gap:1.5rem}}
 
-    /* Example chat panel */
-    .example {
-      background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px;
-      overflow: hidden; box-shadow: 0 24px 64px rgba(0,0,0,0.6);
-    }
-    .example-bar {
-      display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-      padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); background: var(--surface-2);
-    }
-    .example-label { font-size: 0.75rem; color: var(--text-3); font-weight: 500; letter-spacing: 0.02em; }
-    .example-tabs { display: flex; gap: 0.25rem; }
-    .example-tab {
-      font: inherit; font-size: 0.78rem; font-weight: 500; color: var(--text-2);
-      background: none; border: 1px solid transparent; border-radius: 6px;
-      padding: 0.25rem 0.6rem; cursor: pointer; touch-action: manipulation;
-      transition: color 0.15s, background-color 0.15s;
-    }
-    .example-tab:hover { color: var(--text); }
-    .example-tab[aria-selected="true"] { color: var(--text); background: rgba(255,255,255,0.07); border-color: var(--border); }
-    .example-body { padding: 1.25rem; display: flex; flex-direction: column; gap: 0.8rem; min-height: 400px; }
-    .msg-assistant b { font-weight: 600; }
-    .example-body[hidden] { display: none; }
-    .msg { font-size: 0.92rem; line-height: 1.55; }
-    .msg-user {
-      align-self: flex-end; background: var(--accent); color: #fff;
-      padding: 0.6rem 0.9rem; border-radius: 12px 12px 4px 12px; max-width: 85%;
-    }
-    .msg-tool {
-      align-self: flex-start; display: inline-flex; align-items: center; gap: 0.45rem;
-      font-size: 0.78rem; color: var(--text-3); font-family: var(--mono);
-    }
-    .msg-tool::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
-    .msg-assistant {
-      background: var(--surface-2); border: 1px solid var(--border);
-      padding: 0.8rem 0.95rem; border-radius: 12px 12px 12px 4px; color: var(--text);
-    }
-    .msg-assistant ul { list-style: none; margin-top: 0.45rem; display: grid; gap: 0.3rem; }
-    .msg-assistant li { display: flex; gap: 0.6rem; color: var(--text-2); }
-    .msg-assistant li b { color: var(--text); font-weight: 500; min-width: 3.2rem; font-variant-numeric: tabular-nums; }
-    .example-foot {
-      border-top: 1px solid var(--border); padding: 0.7rem 1rem;
-      font-size: 0.76rem; color: var(--text-3);
-    }
+/* Hero: text + video side by side; phone: text, video, buttons */
+.hero-min .wrap.hero-split{max-width:1240px;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);grid-template-areas:"text video" "actions video";column-gap:3.5rem;row-gap:1.6rem;align-items:center}
+.hero-split .hero-text{grid-area:text;align-self:start}
+.hero-split .hero-video{grid-area:video;margin:0;max-width:none}
+.hero-split .actions{grid-area:actions;align-self:start;justify-content:flex-start;margin-top:0}
+.hero-split h1{margin:0;max-width:none;font-size:clamp(2.2rem,3.6vw,3.4rem)}
+.hero-split .hero-lead{margin:1rem 0 0}
+.hero-min{padding-top:3.5rem;padding-bottom:3.5rem}
+@media (max-width:860px){
+ .hero-min .wrap.hero-split{grid-template-columns:1fr;grid-template-areas:"text" "video" "actions";text-align:center}
+ .hero-split .actions{justify-content:center}
+ .hero-split h1{font-size:2rem}
+ .hero-min{padding-top:1.8rem}
+}
 
-    /* Connectors */
-    .tool-groups { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-    .tool-group {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1.4rem 1.5rem;
-    }
-    .tool-group h3 { font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); margin-bottom: 0.9rem; }
-    .chips { display: flex; flex-wrap: wrap; gap: 0.45rem; }
-    .chip {
-      display: inline-block;
-      padding: 0.35rem 0.7rem; border-radius: 999px; font-size: 0.88rem; font-weight: 500;
-      background: rgba(255,255,255,0.04); border: 1px solid var(--border); color: var(--text);
-    }
-    .chip small { margin-left: 0.3rem; color: var(--text-3); font-weight: 400; font-size: 0.78rem; }
-    .tool-group p { margin-top: 0.85rem; font-size: 0.85rem; color: var(--text-2); }
-    .section-foot { margin-top: 28px; display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; }
-    .text-link { color: var(--accent-text); text-decoration: none; font-weight: 500; font-size: 0.95rem; }
-    .text-link:hover { text-decoration: underline; }
-    .muted-note { color: var(--text-3); font-size: 0.88rem; }
+.bulk-chat{display:grid;gap:.8rem;background:#FFFEFA;border:1.5px solid #244C3E;padding:1.4rem}
+.bulk-chat .bc-user{justify-self:end;background:#244C3E;color:#FFFEFA;padding:.7rem 1rem;max-width:85%;margin:0;font-size:1rem}
+.bulk-chat .bc-chip{justify-self:start;margin:0;font-size:.85rem;font-weight:600;color:#244C3E;background:#E4EBDD;border:1px solid #244C3E;padding:.3rem .65rem}
+.bulk-chat .bc-ai{border:1px solid #d9d1c4;padding:.8rem 1rem}
+.bulk-chat .bc-ai p{margin:0;color:#302723;font-size:1rem}
+.bulk-chat .bc-ai ul{list-style:none;margin:.45rem 0 0;padding:0;display:grid;gap:.25rem}
+.bulk-chat .bc-ai li{color:#302723}
+.bulk-chat .bc-note{margin:0;font-size:.8rem;color:#665C55}
 
-    /* Prompts by role */
-    .roles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-    .role {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1.4rem;
-      display: flex; flex-direction: column; gap: 0.75rem;
-    }
-    .role h3 { font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; }
-    .prompt {
-      font-size: 0.9rem; line-height: 1.5; color: var(--text);
-      background: rgba(255,255,255,0.03); border-left: 2px solid var(--accent);
-      border-radius: 4px; padding: 0.55rem 0.7rem;
-    }
-    .prompt span { display: block; margin-top: 0.2rem; font-size: 0.75rem; color: var(--text-3); }
+/* ---- Claude-style chat (claude.ai look) ---- */
+.hero-split{grid-template-areas:"text demo" "actions demo" "why why"!important;grid-template-rows:auto 1fr auto;align-items:start!important}
+.hero-split .hero-demo{grid-area:demo;margin:0}
+.why-row{grid-area:why;list-style:none;margin:1.2rem 0 0;padding:1.4rem 0 0;border-top:1px solid #A99A8D;display:grid;grid-template-columns:repeat(3,1fr);gap:1.5rem;text-align:left}
+.why-row strong{display:block;font-family:Georgia,serif;font-weight:400;font-size:1.25rem;color:#244C3E}
+.why-row span{display:block;margin-top:.25rem;color:#665C55;font-size:.98rem}
+.demo-open{background:none;border:0;padding:0;font:inherit;cursor:pointer}
+.cui{background:#fff;border:1px solid #E3E0D7;border-radius:14px;box-shadow:0 18px 50px rgba(48,39,35,.13);overflow:hidden;font-family:"Public Sans",system-ui,sans-serif;color:#1F1E1D;text-align:left}
+.cui-top{display:flex;align-items:center;justify-content:space-between;padding:.65rem 1rem;border-bottom:1px solid #EFEDE6;font-size:.85rem;color:#3D3929}
+.cui-title{font-weight:500}.cui-share{color:#6F6B61;font-size:.8rem}
+.cui-body{height:330px;padding:1rem 1.1rem .4rem;display:flex;flex-direction:column;justify-content:flex-end;gap:.55rem;overflow:hidden}
+.cui-body p{margin:0}
+.cui-user{align-self:flex-end;background:#F0EEE6;border-radius:12px;padding:.55rem .8rem;max-width:80%;font-size:.9rem;line-height:1.45}
+.cui-ai{font-family:Georgia,"Times New Roman",serif;font-size:.98rem;line-height:1.55;color:#1F1E1D;max-width:95%}
+.cui-tool{font-size:.82rem;color:#8A867B}
+.cui-result{font-size:.8rem;color:#9B3D2E;background:#FBF1EE;border:1px solid #F0D9D2;border-radius:7px;padding:.3rem .55rem;align-self:flex-start}
+.cui-reply{margin:.5rem .9rem 0;border:1px solid #E3E0D7;border-radius:14px;padding:.65rem .85rem;display:flex;justify-content:space-between;align-items:center;font-size:.88rem;color:#8A867B;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.cui-model{font-size:.78rem;color:#3D3929}.cui-model em{font-style:normal;color:#8A867B;margin-left:.25rem}
+.cui-disc{margin:.35rem 0 .6rem;text-align:center;font-size:.7rem;color:#9C988E}
+.demo-caption{margin-top:.55rem;font-size:.82rem;color:#665C55;text-align:center}
+/* ---- Claude Code terminal ---- */
+.ccode{margin:0;background:#1F1E1D;border-radius:12px;overflow:hidden;box-shadow:0 18px 50px rgba(48,39,35,.18);font:500 .86rem/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:#E8E6DC}
+.cc-top{display:flex;align-items:center;gap:.4rem;padding:.6rem .8rem;background:#2A2927}
+.cc-top span{width:10px;height:10px;border-radius:50%;background:#55524C}.cc-top em{font-style:normal;color:#9C988E;margin-left:.5rem;font-size:.78rem}
+.cc-body{min-height:290px;padding:1rem 1.1rem;display:flex;flex-direction:column;gap:.3rem}
+.cc-body p{margin:0}
+.cc-head{color:#D97757;margin-bottom:.4rem!important}
+.cc-prompt{color:#fff}.cc-step b{color:#D97757;font-weight:400;margin-right:.35rem}
+.cc-dim{color:#8A867B}.cc-sub{color:#9C988E;padding-left:1.2rem}
+.cc-bar{height:6px;background:#3A3835;margin:.2rem 0 .1rem 1.2rem!important;border-radius:3px;overflow:hidden}.cc-bar i{display:block;height:100%;width:0;background:#B9D3B0}
+.cc-answer{color:#fff;padding-left:1.2rem;font-weight:600}
+.bulk-note{font-size:.95rem!important;color:#665C55!important;font-weight:400}
+/* ---- How it works with the connector dialog ---- */
+.how-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:3rem;align-items:start}
+.cui-dialog{color:#1F1E1D}.dlg{padding:1.1rem 1.2rem 1.2rem;display:grid;gap:.75rem}
+.dlg-title{margin:0;font-weight:600;font-size:1rem}
+.dlg label{display:grid;gap:.3rem;font-size:.78rem;color:#6F6B61}
+.dlg-field{border:1px solid #E3E0D7;border-radius:8px;padding:.5rem .6rem;color:#1F1E1D;font-size:.88rem;background:#fff}
+.dlg-field.mono{font-family:ui-monospace,Menlo,monospace;font-size:.8rem}
+.dlg-actions{display:flex;justify-content:flex-end;gap:.6rem;margin-top:.2rem}
+.dlg-cancel{padding:.4rem .8rem;border:1px solid #E3E0D7;border-radius:8px;font-size:.82rem}
+.dlg-add{padding:.4rem .9rem;border-radius:8px;background:#1F1E1D;color:#fff;font-size:.82rem}
+/* ---- Video dialog ---- */
+.video-dialog{border:0;padding:0;background:transparent;max-width:min(1000px,92vw);width:100%}
+.video-dialog::backdrop{background:rgba(31,30,29,.7)}
+.video-dialog video{display:block;width:100%;aspect-ratio:16/9;background:#000}
+.video-close{position:absolute;right:.6rem;top:.6rem;z-index:2;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;font-size:1.6rem;line-height:1;background:rgba(31,30,29,.78);border:0;color:#fff;cursor:pointer}
+.video-close:hover{background:#244C3E}
+@media (max-width:860px){
+ .hero-split{grid-template-areas:"text" "actions" "demo" "why"!important;grid-template-rows:auto}
+ .why-row{grid-template-columns:1fr;gap:.9rem}
+ .how-grid{grid-template-columns:1fr}
+ .cui-body{height:300px}
+}
 
-    /* Steps */
-    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; counter-reset: step; }
-    .step { border-top: 2px solid var(--border-strong); padding-top: 1.4rem; }
-    .step-num {
-      display: inline-flex; align-items: center; justify-content: center;
-      width: 30px; height: 30px; border-radius: 50%;
-      background: var(--accent-tint); color: var(--accent-text); border: 1px solid rgba(0,112,243,0.35);
-      font-size: 0.85rem; font-weight: 600; margin-bottom: 1rem;
-    }
-    .step h3 { font-size: 1.15rem; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 0.5rem; }
-    .step p { color: var(--text-2); font-size: 0.95rem; }
-    .callout {
-      margin-top: 32px; display: flex; gap: 0.75rem; align-items: flex-start;
-      background: var(--accent-tint); border: 1px solid rgba(0,112,243,0.3); border-radius: 10px;
-      padding: 1rem 1.2rem; font-size: 0.92rem; color: #cfe3ff; max-width: 820px;
-    }
-    .callout svg { flex: none; margin-top: 2px; }
+/* ---- Hero demo: rules screen → Claude ---- */
+.demo-stage{position:relative;height:500px}
+.demo-stage .layer{position:absolute;left:0;right:0;bottom:0;top:2.2rem}
+.demo-step{position:absolute;top:0;left:0;margin:0;font-size:.9rem;font-weight:600;color:#244C3E}
+.demo-step b{display:inline-grid;place-items:center;width:1.4rem;height:1.4rem;border-radius:50%;background:#244C3E;color:#FFFEFA;font-size:.75rem;margin-right:.4rem}
+.demo-stage .cui{display:flex;flex-direction:column}.demo-stage .cui-body{flex:1;height:auto}
+.rules-ui{background:#FFFEFA;border:1.5px solid #244C3E;border-radius:14px;box-shadow:0 18px 50px rgba(48,39,35,.13);padding:1rem 1.2rem;display:grid;gap:.75rem;align-content:start;font-size:.9rem;color:#302723;text-align:left}
+.ru-head{font-family:Georgia,serif;font-size:1.25rem;color:#244C3E;display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #E4EBDD;padding-bottom:.5rem}
+.ru-head span{font-family:"Public Sans",sans-serif;font-size:.78rem;color:#665C55}
+.ru-sec{display:grid;gap:.35rem}
+.ru-label{margin:0;font-size:.74rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#244C3E}.ru-label.bl{color:#9B3D2E}
+.ru-check{margin:0;display:flex;align-items:center;gap:.5rem}.ru-check i{width:15px;height:15px;border:1.5px solid #244C3E;background:#244C3E;display:inline-block}.ru-check.off i{background:#FFFEFA}.ru-check em{font-style:normal;color:#665C55;font-size:.8rem}
+.ru-input{display:flex;align-items:center;gap:.5rem;border:1px solid #CFC6BA;background:#fff;padding:.45rem .6rem;min-height:2.3rem}
+.ru-input .ph{color:#A99A8D;flex:1}.ru-input .typed{flex:1;font-family:ui-monospace,Menlo,monospace}
+.ru-add{margin-left:auto;border:1px solid #244C3E;color:#244C3E;padding:.1rem .55rem;font-size:.8rem}
+.ru-chips{display:flex;gap:.4rem;flex-wrap:wrap;min-height:1.6rem}
+.ru-chip{font-family:ui-monospace,Menlo,monospace;font-size:.8rem;padding:.15rem .55rem;border:1px solid}.ru-chip.ok{color:#244C3E;background:#E4EBDD}.ru-chip.bl{color:#9B3D2E;background:#FBF1EE;border-color:#E7C9C0}
+.ru-save{margin:0;justify-self:stretch;text-align:center;background:#244C3E;color:#FFFEFA;padding:.55rem;font-weight:600}
+@media (max-width:860px){.demo-stage{height:470px}.rules-ui{font-size:.85rem;gap:.6rem}}
 
-    /* Security */
-    .security { background: var(--surface); }
-    .security-grid { display: grid; grid-template-columns: 7fr 5fr; gap: 56px; align-items: start; }
-    .claims { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 32px; }
-    .claim h3 { font-size: 1rem; font-weight: 600; margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.5rem; }
-    .claim h3 svg { color: var(--success); flex: none; }
-    .claim p { font-size: 0.92rem; color: var(--text-2); }
-    .claim-wide { grid-column: 1 / -1; padding-top: 1.25rem; border-top: 1px solid var(--border); }
-    .panel {
-      background: var(--bg); border: 1px solid var(--border-strong); border-radius: 14px; overflow: hidden;
-    }
-    .panel-head { padding: 1rem 1.2rem; border-bottom: 1px solid var(--border); }
-    .panel-head strong { font-size: 0.95rem; }
-    .panel-head p { font-size: 0.8rem; color: var(--text-3); margin-top: 0.2rem; }
-    .panel-subhead { border-top: 1px solid var(--border-strong); background: var(--surface); }
-    .panel-row {
-      display: flex; align-items: center; gap: 0.9rem; padding: 0.85rem 1.2rem;
-      border-bottom: 1px solid var(--border); font-size: 0.88rem;
-    }
-    .panel-row:last-child { border-bottom: 0; }
-    .panel-row .who { flex: 1; min-width: 0; }
-    .panel-row .who b { display: block; font-weight: 500; }
-    .panel-row .who span { color: var(--text-3); font-size: 0.78rem; }
-    .status { font-size: 0.75rem; color: var(--success); display: inline-flex; align-items: center; gap: 0.35rem; }
-    .status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-    .status.off { color: var(--text-3); }
-    .fake-btn {
-      font-size: 0.78rem; padding: 0.3rem 0.65rem; border-radius: 6px;
-      border: 1px solid rgba(220,53,69,0.4); color: #ff8a95;
-    }
-    .panel-caption { font-size: 0.78rem; color: var(--text-3); margin-top: 0.75rem; }
+/* real screenshots in the demos */
+.shot{margin:0;background:#fff;border:1px solid #E3E0D7;border-radius:12px;box-shadow:0 18px 50px rgba(48,39,35,.13);overflow:hidden}
+.shot img{display:block;width:100%;height:auto}
+.demo-stage .shot.layer{top:2.4rem;bottom:auto}
+.demo-stage{height:auto;min-height:480px}
+.bd-stage{position:relative;margin:0;min-height:560px}
+.bd-stage .layer{position:absolute;left:0;right:0;top:2.2rem}
+.bd-stage .demo-caption{position:absolute;bottom:0;left:0;right:0}
+.bulk-stat{margin-top:1.2rem!important;padding-top:1rem;border-top:1px solid #A99A8D;font-size:1rem!important;color:#302723!important}
+.bulk-stat strong{font-family:Georgia,serif;font-weight:400;font-size:1.4rem;color:#244C3E}
+@media (max-width:860px){.bd-stage{min-height:430px}.demo-stage{min-height:420px}}
 
-    /* Proof */
-    .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-    .fact {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1.4rem;
-      display: flex; flex-direction: column; gap: 0.5rem; text-decoration: none;
-      transition: border-color 0.15s, background-color 0.15s;
-    }
-    a.fact:hover { border-color: var(--border-strong); background: rgba(255,255,255,0.03); }
-    .fact h3 { font-size: 1rem; font-weight: 600; }
-    .fact p { font-size: 0.9rem; color: var(--text-2); flex: 1; }
-    .fact .more { font-size: 0.85rem; color: var(--accent-text); font-weight: 500; }
+/* stacked demo layers: grid keeps the tallest frame's height */
+.demo-stage,.bd-stage{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;min-height:0!important;height:auto!important;position:relative}
+.demo-stage>.demo-step,.bd-stage>.demo-step{grid-area:1/1;position:static;margin-bottom:.6rem}
+.demo-stage>.layer,.bd-stage>.layer{grid-area:2/1;position:static!important;align-self:start}
+.bd-stage>.demo-caption{grid-area:3/1;position:static!important;margin-top:.6rem}
+.shot img{max-height:none}
+/* big data: both frames share one box, so the stage starts level with the heading and keeps its height */
+.bd-stage>.layer{aspect-ratio:1440/1370}
+.bd-stage>.layer img{height:100%;object-fit:contain;object-position:top}
+.bd-stage>.layer img[src*="bigdata-steps"]{object-fit:cover}
 
-    /* FAQ */
-    .faq-grid { display: grid; grid-template-columns: 4fr 8fr; gap: 56px; }
-    .faq details { border-bottom: 1px solid var(--border); }
-    .faq details:first-child { border-top: 1px solid var(--border); }
-    .faq summary {
-      cursor: pointer; list-style: none; padding: 1.15rem 0; font-weight: 500; font-size: 1.02rem;
-      display: flex; justify-content: space-between; gap: 1rem; touch-action: manipulation;
-    }
-    .faq summary::-webkit-details-marker { display: none; }
-    .faq summary::after { content: '+'; color: var(--text-3); font-size: 1.3rem; line-height: 1; transition: transform 0.15s; }
-    .faq details[open] summary::after { transform: rotate(45deg); }
-    .faq summary:hover { color: #fff; }
-    .faq .answer { padding: 0 0 1.25rem; color: var(--text-2); font-size: 0.95rem; max-width: 680px; }
-    .faq .answer p + p { margin-top: 0.6rem; }
+/* How it works: the real flow, one screen at a time */
+.flow-stage{display:grid;grid-template-columns:minmax(0,1fr);margin:0}
+.flow-stage>.demo-step{grid-area:1/1;position:static!important;margin:0 0 .7rem;color:#FFFEFA}
+.flow-stage>.demo-step b{background:#FFFEFA;color:#244C3E}
+.flow-stage>.layer{grid-area:2/1;justify-self:center;align-self:center;position:static!important;max-width:100%}
+.flow-stage .flow-shot img{display:block;max-height:520px;width:auto;max-width:100%;height:auto}
+.flow-stage>.demo-caption{grid-area:3/1;margin-top:.8rem;color:#E4EBDD}
+@media (max-width:860px){.flow-stage .flow-shot img{max-height:420px}}
 
-    /* Closing */
-    .closing { text-align: center; }
-    .closing h2 { margin: 0 auto; }
-    .closing .section-lead { margin-left: auto; margin-right: auto; }
-    .closing .hero-ctas { justify-content: center; }
+/* Why control: problem → what we do, in plain words */
+.field-error{margin:.35rem 0 0;color:#9A3B2A;font-size:.9rem;font-weight:600}
+.ask-form input[aria-invalid="true"]{border-color:#9A3B2A;box-shadow:0 0 0 1px #9A3B2A}
+.why-solution{max-width:46rem;margin:0;font-size:1.15rem;line-height:1.6;color:#302723}
+.why-solution strong{color:#244C3E}
+.why-control .section-head p{max-width:46rem;color:#665C55;font-size:1.08rem;margin-top:.8rem}
+.why-list{list-style:none;margin:2rem 0 0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:2rem;counter-reset:why}
+.why-list li{border-top:2px solid #244C3E;padding-top:1.1rem;counter-increment:why}
+.why-list h3{font-family:Georgia,serif;font-weight:400;font-size:1.3rem;line-height:1.3;color:#302723;margin:0}
+.why-list p{margin:.6rem 0 0;color:#665C55;font-size:1rem;line-height:1.6}
+@media (max-width:860px){.why-list{grid-template-columns:1fr;gap:1.4rem}}
+.exp-badge{display:inline-block;margin-left:.5rem;padding:.1rem .5rem;border:1px solid #9A3B2A;color:#9A3B2A;font-size:.72rem;letter-spacing:.08em;vertical-align:1px}
+/* Beyond the built-ins: a short, checked comparison */
+.web-first{margin:0 0 1.8rem;padding:1.3rem 1.5rem;background:#E4EBDD;border-left:5px solid #244C3E;max-width:52rem}
+.web-first .wf-title{margin:0;font:400 1.6rem/1.2 Georgia,serif;color:#244C3E}
+.web-first p{margin:.5rem 0 0;color:#302723;font-size:1.02rem;line-height:1.55}
+.beyond{background:#FFFEFA;border-block:1px solid #E3E0D7}
+.beyond .section-head p{max-width:46rem;color:#665C55;font-size:1.08rem;margin-top:.8rem}
+.cmp{width:100%;border-collapse:collapse;font-size:1rem;text-align:left}
+.cmp th,.cmp td{padding:.9rem 1rem;border-bottom:1px solid #E3E0D7;vertical-align:top}
+.cmp thead th{font-size:.8rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#665C55;border-bottom:2px solid #244C3E}
+.cmp tbody th{font-weight:600;color:#302723;width:40%}
+.cmp td{color:#665C55}
+.cmp td.yes{color:#244C3E;font-weight:700}
+.cmp td.yes::before{content:"✓ "}
+.nocon{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1rem;margin-top:1.8rem}
+.nocon-label{margin:0;font-weight:600;color:#302723}
+.nocon-list{display:flex;flex-wrap:wrap;gap:.5rem;list-style:none;margin:0;padding:0}
+.nocon-list li{padding:.3rem .8rem;border:1px solid #244C3E;color:#244C3E;font-weight:600;font-size:.95rem}
+.cmp td::before{white-space:nowrap;overflow-wrap:normal}
+.cmp-note{margin:1rem 0 0;font-size:.85rem;color:#665C55;max-width:46rem}
+.cmp-more{margin:1.2rem 0 0;font-weight:700}
+.cmp-more a{color:#244C3E}
+@media (max-width:700px){
+ .cmp thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+ .cmp,.cmp tbody,.cmp tr,.cmp th,.cmp td{display:block;width:auto}
+ .cmp tr{padding:.9rem 0;border-bottom:1px solid #E3E0D7}
+ .cmp tbody th{width:auto;padding:0 0 .4rem;border:0}
+ .cmp td{display:flex;justify-content:space-between;gap:1rem;padding:.2rem 0;border:0}
+ .cmp td::before{content:attr(data-label);color:#302723}
+ .cmp td.yes::before{content:attr(data-label)}
+ .cmp td.yes::after{content:"✓ Yes";}
+ .cmp td.yes{font-size:0}
+ .cmp td.yes::before,.cmp td.yes::after{font-size:1rem}
+}
 
-    /* Hero note under the CTAs */
-    .hero-note { margin-top: 1rem; font-size: 0.9rem; color: var(--text-2); }
-    .msg-assistant code { font-family: var(--mono); font-size: 0.85em; }
-
-    /* Plan requirements strip */
-    .plans-section { padding: 48px 0; background: var(--surface); }
-    .plans-title { font-size: 1.25rem; letter-spacing: -0.015em; margin-bottom: 20px; }
-    .plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-    .plan { border-top: 2px solid var(--border-strong); padding-top: 1rem; }
-    .plan h3 { font-size: 0.98rem; font-weight: 600; margin-bottom: 0.35rem; }
-    .plan p { font-size: 0.9rem; color: var(--text-2); }
-    .fine-print { margin-top: 20px; font-size: 0.8rem; color: var(--text-3); }
-    .fine-print a { color: var(--text-2); }
-
-    /* Built-in comparison */
-    .compare-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
-    .compare { width: 100%; border-collapse: collapse; font-size: 0.92rem; min-width: 720px; }
-    .compare th, .compare td { text-align: left; vertical-align: top; padding: 0.95rem 1.2rem; border-bottom: 1px solid var(--border); }
-    .compare thead th {
-      font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
-      color: var(--text-3); background: var(--surface-2);
-    }
-    .compare thead th:last-child { color: var(--accent-text); }
-    .compare tbody th { font-weight: 500; color: var(--text); width: 30%; }
-    .compare tbody td { color: var(--text-2); width: 35%; }
-    .compare tbody td:last-child { color: var(--text); }
-    .compare tbody tr:last-child th, .compare tbody tr:last-child td { border-bottom: 0; }
-    .compare .row-honest th, .compare .row-honest td, .compare .row-honest td:last-child { color: var(--text-3); }
-
-    /* Video */
-    .video-frame { margin: 0; }
-    .video-frame video {
-      display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--surface);
-      border: 1px solid var(--border-strong); border-radius: 14px;
-    }
-
-    /* Honest results */
-    .results-grid { display: grid; grid-template-columns: 7fr 5fr; gap: 56px; align-items: center; }
-    .outcomes { list-style: none; display: grid; gap: 12px; }
-    .outcomes li {
-      display: grid; grid-template-columns: 9.5rem 1fr; gap: 1rem; align-items: baseline;
-      background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 0.9rem 1.1rem;
-      font-size: 0.92rem; color: var(--text-2);
-    }
-    .outcome { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 600; font-size: 0.85rem; font-family: var(--mono); }
-    .outcome::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
-    .outcome-yes { color: var(--success); }
-    .outcome-no { color: #ff8a95; }
-    .outcome-unknown { color: var(--text-3); }
-
-    /* "Not there yet" claim */
-    .claim-gap h3 svg { color: var(--text-3); }
-
-    /* Control-first additions */
-    .plans.trust { grid-template-columns: repeat(4, 1fr); }
-    .hero-panel { box-shadow: 0 24px 64px rgba(0,0,0,0.6); }
-    .status.blocked { color: #ff8a95; }
-    .data-list { display: grid; gap: 12px; }
-    .data-list > div {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 0.95rem 1.1rem;
-    }
-    .data-list dt { margin-bottom: 0.35rem; }
-    .data-list dd { font-size: 0.92rem; color: var(--text-2); }
-    .callout.roadmap { margin: 0 0 20px; }
-    #security .results-grid { align-items: start; }
-
-    /* Ask a question */
-    .ask-form { display: grid; gap: 16px; max-width: 680px; }
-    .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    .field { display: grid; gap: 0.4rem; }
-    .field label { font-size: 0.88rem; font-weight: 500; color: var(--text); }
-    .field .optional { color: var(--text-3); font-weight: 400; }
-    .field input, .field textarea {
-      font: inherit; font-size: 0.95rem; color: var(--text);
-      background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px;
-      padding: 0.7rem 0.85rem; width: 100%; touch-action: manipulation;
-      transition: border-color 0.15s;
-    }
-    .field textarea { resize: vertical; min-height: 130px; line-height: 1.5; }
-    .field input:hover, .field textarea:hover { border-color: rgba(255,255,255,0.3); }
-    .field input:focus-visible, .field textarea:focus-visible { border-color: var(--accent); outline-offset: 0; }
-    .hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-    .ask-actions { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
-    .ask-actions .btn { cursor: pointer; font-family: inherit; }
-    .ask-actions .btn:disabled { opacity: 0.6; cursor: progress; }
-    .ask-status { font-size: 0.9rem; color: var(--success); }
-    .ask-status.is-error { color: #ff8a95; }
-    .ask-form .fine-print { margin-top: 0; }
-    .picks { border: 0; display: grid; gap: 0.6rem; }
-    .picks legend { font-size: 0.88rem; font-weight: 500; color: var(--text); margin-bottom: 0.6rem; }
-    .pick-list { display: flex; flex-wrap: wrap; gap: 0.45rem; }
-    .pick { position: relative; cursor: pointer; touch-action: manipulation; }
-    .pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-    .pick span {
-      display: inline-block; padding: 0.4rem 0.8rem; border-radius: 999px; font-size: 0.88rem;
-      background: rgba(255,255,255,0.04); border: 1px solid var(--border-strong); color: var(--text-2);
-      transition: background-color 0.15s, border-color 0.15s, color 0.15s;
-    }
-    .pick:hover span { color: var(--text); border-color: rgba(255,255,255,0.3); }
-    .pick input:checked + span { background: var(--accent-tint); border-color: var(--accent); color: var(--text); }
-    .pick input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-    /* Beta bar and cookie notice */
-    .beta-bar { background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 0.85rem; color: var(--text-2); text-align: center; padding: 0.55rem 1rem; }
-    .beta-bar strong { color: var(--text); font-weight: 600; }
-    .beta-bar a { color: var(--accent-text); }
-    .cookie-note {
-      position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 200; max-width: 640px; margin: 0 auto;
-      display: flex; gap: 1rem; align-items: center; background: var(--surface-2); border: 1px solid var(--border-strong);
-      border-radius: 12px; padding: 0.9rem 1rem; box-shadow: 0 16px 48px rgba(0,0,0,0.6); font-size: 0.88rem; color: var(--text-2);
-    }
-    .cookie-note[hidden] { display: none; }
-    .cookie-note a { color: var(--accent-text); }
-    .cookie-note button {
-      flex: none; font: inherit; font-weight: 500; color: #fff; background: var(--accent); border: 1px solid var(--accent);
-      border-radius: 8px; padding: 0.45rem 1rem; cursor: pointer; touch-action: manipulation;
-    }
-    .cookie-note button:hover { background: var(--accent-hover); }
-
-    /* Footer */
-    .site-footer { border-top: 1px solid var(--border); padding: 32px 0 40px; }
-    .site-footer .container { display: flex; align-items: center; gap: 2rem; flex-wrap: wrap; }
-    .site-footer nav { display: flex; gap: 1.5rem; flex-wrap: wrap; margin-left: auto; }
-    .site-footer a { color: var(--text-3); text-decoration: none; font-size: 0.85rem; }
-    .site-footer a:hover { color: var(--text); }
-    .site-footer small { color: var(--text-3); font-size: 0.85rem; }
-
-    /* Responsive */
-    @media (max-width: 1080px) {
-      .roles, .facts, .plans.trust { grid-template-columns: repeat(2, 1fr); }
-      .tool-groups { grid-template-columns: repeat(2, 1fr); }
-    }
-    @media (max-width: 900px) {
-      .nav-links { display: none; }
-      .hero-grid, .security-grid, .faq-grid, .results-grid { grid-template-columns: 1fr; gap: 40px; }
-      .plans { grid-template-columns: 1fr; gap: 20px; }
-      .hero h1 { font-size: 2.6rem; }
-      .steps { grid-template-columns: 1fr; gap: 28px; }
-    }
-    @media (max-width: 640px) {
-      .container { padding: 0 16px; }
-      section { padding: 56px 0; }
-      .hero { padding: 48px 0 56px; }
-      .hero h1 { font-size: 2.1rem; }
-      .hero-lead { font-size: 1.05rem; }
-      h2 { font-size: 1.65rem; }
-      .roles, .facts, .tool-groups, .claims, .plans.trust { grid-template-columns: 1fr; }
-      .nav-signin { display: none; }
-      .site-header .container { gap: 1rem; }
-      .example-bar { flex-direction: column; align-items: flex-start; gap: 0.5rem; }
-      .outcomes li { grid-template-columns: 1fr; gap: 0.3rem; }
-      .field-row { grid-template-columns: 1fr; }
-      .cookie-note { flex-direction: column; align-items: stretch; }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      html { scroll-behavior: auto; }
-      *, *::before, *::after {
-        transition-duration: 0.01ms !important;
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-      }
-    }
-  </style>
+/* Walkthroughs: one window of one size, arrows and dots, each step its own animation.
+   Everything inside .tour-canvas is laid out in 800x500 design px and scaled to fit (--k). */
+.tour{margin:0;display:grid;gap:.8rem;min-width:0;text-align:left}
+.tour-head{display:flex;gap:.65rem;align-items:flex-start;min-height:3.4rem}
+.tour-num{flex:none;display:grid;place-items:center;width:1.7rem;height:1.7rem;border-radius:50%;background:#244C3E;color:#FFFEFA;font-size:.85rem;font-weight:700}
+.tour-title{margin:0;font-weight:700;color:#244C3E;line-height:1.35}
+.tour-desc{margin:.1rem 0 0;color:#665C55;font-size:.95rem;line-height:1.45}
+.tour-win{border:1px solid #DCD6CB;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 18px 50px rgba(48,39,35,.13)}
+.tour-bar{display:flex;align-items:center;gap:.8rem;padding:.45rem .7rem;background:#EFEBE3;border-bottom:1px solid #DCD6CB}
+.tour-lights{display:flex;gap:.3rem;flex:none}
+.tour-lights i{width:.55rem;height:.55rem;border-radius:50%;background:#CFC6B8}
+.tour-url{flex:1;min-width:0;background:#FFFEFA;border-radius:999px;padding:.12rem .8rem;font-size:.78rem;color:#665C55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tour-view{position:relative;aspect-ratio:8/5;overflow:hidden;background:#fff}
+.tour-slide{position:absolute;inset:0;animation:tour-in .35s ease}
+.tour-slide[hidden]{display:none}
+@keyframes tour-in{from{opacity:0}}
+.tour-canvas{position:absolute;left:0;top:0;width:800px;height:500px;transform-origin:0 0;transform:scale(var(--k,1));overflow:hidden;background:#fff;color:#302723;font-family:"Public Sans",Arial,sans-serif;line-height:1.3}
+.tour-cam{position:absolute;left:0;top:0;width:800px;height:500px;transform-origin:0 0}
+.tour-cam>img{display:block;width:800px;height:auto;max-width:none}
+.tour-nav{display:flex;align-items:center;justify-content:center;gap:.4rem}
+.tour-arrow{display:grid;place-items:center;width:44px;height:44px;min-height:44px;border-radius:50%;border:1px solid #244C3E;background:#FFFEFA;color:#244C3E;padding:0}
+.tour-arrow:hover{background:#244C3E;color:#FFFEFA}
+.tour-pause{margin-left:.4rem}
+.tour-dots{display:flex;align-items:center}
+.tour-dot{position:relative;width:26px;height:44px;min-height:44px;border:0;background:none;padding:0}
+.tour-dot::before,.tour-dot::after{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;transform:translate(-50%,-50%);border-radius:999px;background:#CFC6B8}
+.tour-dot::after{display:none}
+.tour-dot[aria-current="true"]{width:54px}
+.tour-dot[aria-current="true"]::before{width:42px}
+.tour-dot[aria-current="true"]::after{display:block;left:6px;transform:translateY(-50%);width:calc(var(--p,0) * 42px);background:#244C3E}
+.tour .demo-caption{margin-top:0}
+.dark .tour-num{background:#FFFEFA;color:#244C3E}
+.dark .tour-title{color:#FFFEFA}
+.dark .tour-desc,.dark .tour .demo-caption{color:#E4EBDD}
+.dark .tour-arrow{background:transparent;border-color:#FFFEFA;color:#FFFEFA}
+.dark .tour-arrow:hover{background:#FFFEFA;color:#244C3E}
+.dark .tour-dot::before{background:rgba(255,254,250,.35)}
+.dark .tour-dot[aria-current="true"]::after{background:#FFFEFA}
+.dark .tour-win{border-color:rgba(255,254,250,.25)}
+/* cursor, reveals, highlights */
+.tour-cursor{position:absolute;left:0;top:0;width:30px;height:30px;z-index:30;pointer-events:none}
+.tour-cursor svg{display:block;width:30px;height:30px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.3))}
+.tour-cursor .ring{position:absolute;left:6px;top:4px;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;border:3px solid #244C3E;opacity:0}
+.cv{position:absolute;left:0;width:800px;background:#fff}
+.wipe{position:absolute;background:#fff;transform-origin:top}
+.hl{position:absolute;border-radius:6px;background:rgba(160,200,140,.42);mix-blend-mode:multiply;box-shadow:0 0 0 2px #244C3E}
+.is-pressed{filter:brightness(.78);transform:scale(.96)}
+/* Awesome MCP dashboard, as it looks */
+.am{position:absolute;inset:0;background:#F8F6F0;font-family:"Public Sans",Arial,sans-serif;color:#302723;text-align:left;line-height:1.3}
+.am p{margin:0}
+.am-top{height:54px;display:flex;align-items:center;justify-content:space-between;padding:0 36px;border-bottom:1px solid #A99A8D}
+.am-brand{display:flex;align-items:center;gap:9px;font:400 20px Georgia,serif;color:#244C3E}
+.am-brand svg{width:22px;height:24px}
+.am-user{font-size:14px;color:#665C55}
+.am-h1{padding:22px 36px 0;font:400 34px/1.1 Georgia,serif;letter-spacing:-.03em}
+.am-sub{padding:6px 36px 0;font-size:15px;color:#665C55}
+.am-sec{display:flex;justify-content:space-between;align-items:center;padding:20px 36px 0}
+.am-h2{font:400 22px Georgia,serif}
+.am-btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 14px;font-size:14px;font-weight:600;border:1px solid #244C3E;background:#244C3E;color:#FFFEFA;white-space:nowrap}
+.am-btn.ghost{background:transparent;color:#244C3E}
+.am-btn.sage{background:#E4EBDD;color:#302723;border-color:#665C55}
+.am-btn.wide{display:flex;width:100%;height:44px;font-size:16px;margin-top:16px}
+.am-list{margin:12px 36px 0;border-top:1px solid #244C3E}
+.am-row{height:60px;display:flex;align-items:center;gap:14px;padding:0 12px;background:#FFFEFA;border-bottom:1px solid #E3E0D7}
+.am-ico{flex:none;width:34px;height:34px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px}
+.am-name{flex:1;font-size:16px;font-weight:600}
+.am-name em{font-style:normal;font-weight:400;color:#665C55}
+.am-acts{display:flex;gap:8px}
+.am-ov{position:absolute;inset:0;background:rgba(48,39,35,.35)}
+.am-modal{position:absolute;left:120px;top:34px;width:560px;height:432px;background:#FFFEFA;border:1.5px solid #244C3E;padding:16px 30px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.am-mhead{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #E3E0D7;padding-bottom:8px}
+.am-mtitle{font:400 28px Georgia,serif}
+.am-msub{font-size:14px;color:#665C55}
+.am-lab{margin-top:14px!important;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#244C3E}
+.am-lab.bl{color:#9A3B2A}
+.am-check{display:flex;align-items:center;gap:10px;margin-top:8px!important;font-size:16px}
+.am-check i{width:18px;height:18px;border:1.5px solid #302723;background:#FFFEFA}
+.am-check.on i{background:#244C3E;border-color:#244C3E}
+.am-check em{font-style:normal;color:#665C55;font-size:14px}
+.am-chips{display:flex;gap:8px;margin-top:8px;min-height:28px}
+.am-chip{display:inline-flex;align-items:center;height:28px;padding:0 10px;font-size:14px;background:#E4EBDD;border:1px solid #665C55}
+.am-chip.bl{background:#F3E2DC;border-color:#9A3B2A}
+.am-inrow{display:flex;gap:8px;margin-top:8px}
+.am-inrow .am-btn{height:40px}
+.am-input{position:relative;flex:1;display:flex;align-items:center;height:40px;padding:0 12px;background:#FFFEFA;border:1px solid #A99A8D;font:16px ui-monospace,Menlo,monospace}
+.am-input .ph{color:#8A8079;font-family:"Public Sans",Arial,sans-serif;font-size:15px}
+.am-input .focus{position:absolute;inset:-3px;border:2px solid #244C3E;pointer-events:none}
+.caret{display:inline-block;width:2px;height:20px;background:#302723;margin-left:1px;animation:tour-caret 1s steps(1) infinite}
+@keyframes tour-caret{50%{opacity:0}}
+.am-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.am-card{position:relative;display:flex;gap:12px;align-items:flex-start;height:104px;padding:14px 12px;border:1px solid #665C55;background:#FFFEFA}
+.am-card b{display:block;font-size:16px}
+.am-card .d{display:block;margin-top:4px;font-size:13px;color:#665C55;line-height:1.35}
+.am-hov{position:absolute;inset:-1px;border:2px solid #244C3E;background:rgba(228,235,221,.7);mix-blend-mode:multiply}
+.am-toast{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);white-space:nowrap;background:#244C3E;color:#FFFEFA;padding:12px 18px;font:600 15px "Public Sans",Arial,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.22);z-index:5}
+/* claude.ai settings page behind the dialog (only the dialog is a screenshot) */
+.cs{position:absolute;inset:0;background:#fff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#1F1E1D}
+.cs p{margin:0}
+.cs-side{position:absolute;left:0;top:0;bottom:0;width:170px;background:#F8F8F6;border-right:1px solid #EEECE8;padding-top:10px}
+.cs-side i{display:block;height:12px;margin:20px 20px 0;background:#E6E4DF;border-radius:6px}
+.cs-main{position:absolute;left:210px;right:40px;top:34px}
+.cs-h{font-size:24px;font-weight:600}
+.cs-sub{margin-top:26px!important;font-size:16px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.cs-sub span{font-size:13px;font-weight:500;border:1px solid #D9D7D2;border-radius:8px;padding:6px 10px}
+.cs-row{height:44px;margin-top:12px!important;border:1px solid #EEECE8;border-radius:10px;display:flex;align-items:center;gap:10px;padding:0 14px}
+.cs-row i{width:22px;height:22px;border-radius:6px;background:#E6E4DF}
+.cs-row b{display:block;width:140px;height:10px;border-radius:5px;background:#E6E4DF}
+.cs-ov{position:absolute;inset:0;background:rgba(20,20,19,.45)}
+.cs-dlg{position:absolute;left:40px;top:84px;width:720px;height:331px;border-radius:16px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.35)}
+.cs-dlg img{display:block;width:720px;height:331px;max-width:none}
+.cs-field{position:absolute;left:175px;top:142px;width:517px;height:26px;background:rgb(243,243,243)}
+.cs-press{position:absolute;left:617px;top:279px;width:79px;height:28px;border-radius:8px;background:rgba(255,255,255,.3)}
+.keycap{position:absolute;z-index:6;padding:5px 10px;border-radius:7px;background:#302723;color:#fff;font:600 17px system-ui,sans-serif;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+/* phone: the key line of each step as real text, outside the scaled window */
+.m-cap{display:none}
+.tour.is-phone .m-cap{display:block;position:absolute;left:8px;right:8px;bottom:8px;z-index:40;margin:0;padding:8px 10px;border-radius:8px;background:rgba(36,76,62,.95);color:#FFFEFA;font:600 14px/1.4 "Public Sans",Arial,sans-serif;text-align:left;box-shadow:0 6px 18px rgba(0,0,0,.2)}
+@media (prefers-reduced-motion:reduce){.tour-cursor{display:none}.tour-slide{animation:none}.caret{animation:none}}
+</style>
+<link rel="stylesheet" href="https://app.awesome-mcp.xyz/v2/public.css">
+<script src="https://app.awesome-mcp.xyz/v2/public.js" defer></script>
 </head>
 <body>
-  <a href="#main" class="skip-link">Skip to content</a>
-  <div class="beta-bar" role="note"><strong>Public beta.</strong> Free while in beta and provided as is. Things may change. <a href="/terms">Terms</a></div>
-
-  <header class="site-header">
-    <div class="container">
-      <a href="/" class="brand" translate="no">
-        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0070f3"/><path d="M11 10c-2.5 1.6-4 3.7-4 6s1.5 4.4 4 6M21 10c2.5 1.6 4 3.7 4 6s-1.5 4.4-4 6" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="16" cy="16" r="2.6" fill="#fff"/></svg>
-        Awesome MCP
-      </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="#security">Security</a>
-        <a href="#why">Why Awesome MCP</a>
-        <a href="https://app.awesome-mcp.xyz/integrations">Integrations</a>
-        <a href="#how-it-works">How it works</a>
-        <a href="https://app.awesome-mcp.xyz/updates">Updates</a>
-        <a href="https://github.com/boarlabsxyz/awesome-mcp" translate="no">GitHub</a>
-      </nav>
-      <div class="nav-right">
-        <a href="https://app.awesome-mcp.xyz/login" class="nav-signin">Sign in</a>
-        <a href="https://app.awesome-mcp.xyz/login?mode=register" class="btn btn-primary btn-sm">Create account</a>
-      </div>
-    </div>
-  </header>
-
-  <main id="main">
-    <!-- Hero: everything here paints on load; nothing waits for a scroll. -->
-    <section class="hero" aria-labelledby="hero-title">
-      <div class="container hero-grid">
-        <div>
-          <p class="eyebrow">Public beta · Free</p>
-          <h1 id="hero-title">Connect your AI assistant to your work tools. You decide what it can read.</h1>
-          <p class="hero-lead">
-            Claude and ChatGPT get far more useful with your email, <span translate="no">Slack</span> and CRM. <span translate="no">Awesome MCP</span> connects them, lets you choose exactly which accounts and which <span translate="no">Slack</span> channels the assistant can read, and keeps no copy of your data.
-          </p>
-          <div class="hero-ctas">
-            <a href="https://app.awesome-mcp.xyz/login?mode=register" class="btn btn-primary">Create free account</a>
-            <a href="#ask" class="btn btn-secondary">Tell us what you'd connect</a>
-          </div>
-          <p class="hero-note">MCP is the standard way AI assistants plug into other apps. We run those connections for you: no code, no servers. Source available, built by <span translate="no">Boar Labs</span>.</p>
-          <p class="hero-clients">
-            Works with <strong translate="no">Claude.ai</strong>, <strong translate="no">Claude Desktop</strong>, <strong translate="no">Claude Code</strong>, <strong translate="no">ChatGPT</strong> and any MCP client.
-          </p>
-        </div>
-
-        <div>
-          <div class="panel hero-panel" aria-label="Illustration of the controls in your dashboard">
-            <div class="panel-head">
-              <strong><span translate="no">Slack</span> · Sales workspace</strong>
-              <p>Channels the assistant may read and post to</p>
-            </div>
-            <div class="panel-row">
-              <div class="who"><b>#sales</b></div>
-              <span class="status">Allowed</span>
-            </div>
-            <div class="panel-row">
-              <div class="who"><b>#support</b></div>
-              <span class="status">Allowed</span>
-            </div>
-            <div class="panel-row">
-              <div class="who"><b>#leadership</b></div>
-              <span class="status blocked">Blocked</span>
-            </div>
-            <div class="panel-row">
-              <div class="who"><b>#hr-private</b></div>
-              <span class="status blocked">Blocked</span>
-            </div>
-            <div class="panel-head panel-subhead">
-              <strong>Accounts and assistants</strong>
-              <p>Each one has its own off switch.</p>
-            </div>
-            <div class="panel-row">
-              <div class="who"><b translate="no">HubSpot</b><span>EU portal</span></div>
-              <span class="status">Active</span>
-              <span class="fake-btn" aria-hidden="true">Remove</span>
-            </div>
-            <div class="panel-row">
-              <div class="who"><b translate="no">HubSpot</b><span>US portal</span></div>
-              <span class="status">Active</span>
-              <span class="fake-btn" aria-hidden="true">Remove</span>
-            </div>
-            <div class="panel-row">
-              <div class="who"><b translate="no">ChatGPT</b><span>Signed in today</span></div>
-              <span class="status">Active</span>
-              <span class="fake-btn" aria-hidden="true">Disconnect</span>
-            </div>
-          </div>
-          <p class="panel-caption">Illustration of the controls in your dashboard.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- Trust strip -->
-    <section class="plans-section" aria-label="What we promise">
-      <div class="container">
-        <div class="plans trust">
-          <div class="plan">
-            <h3>No copy of your data</h3>
-            <p>Emails, documents and messages pass through. We don't store them.</p>
-          </div>
-          <div class="plan">
-            <h3>Nothing passed on</h3>
-            <p>Your data goes only between your tool and your assistant.</p>
-          </div>
-          <div class="plan">
-            <h3>You set the reach</h3>
-            <p>Per account, per <span translate="no">Slack</span> channel. An off switch for each.</p>
-          </div>
-          <div class="plan">
-            <h3>Source available</h3>
-            <p>Read the code, or run it on your own servers.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Your data -->
-    <section id="security" aria-labelledby="security-title">
-      <div class="container results-grid">
-        <div>
-          <p class="eyebrow">Security and control</p>
-          <h2 id="security-title">We can't lose what we don't keep.</h2>
-          <p class="section-lead">When your assistant reads an email or updates a deal, the data goes from the tool to the assistant and isn't written to our database. What the assistant does with it is between you and its vendor. Our job is to make sure it only reaches what you allowed.</p>
-          <p class="fine-print"><a href="/privacy">Exactly what we keep, and for how long →</a></p>
-        </div>
-        <dl class="data-list">
-          <div>
-            <dt class="outcome outcome-yes">Passes through, never stored</dt>
-            <dd>Emails, documents, spreadsheets, <span translate="no">Slack</span> messages, CRM records, files.</dd>
-          </div>
-          <div>
-            <dt class="outcome outcome-yes">You set the reach</dt>
-            <dd>Which accounts, which <span translate="no">Slack</span> channels, which assistants. An off switch for each.</dd>
-          </div>
-          <div>
-            <dt class="outcome outcome-no">Never</dt>
-            <dd>No AI model of ours reads your data. No ads, no trackers. Nothing sold or shared.</dd>
-          </div>
-        </dl>
-      </div>
-    </section>
-
-    <!-- Control -->
-    <section id="control" class="security" aria-labelledby="control-title">
-      <div class="container">
-        <div class="section-head">
-          <p class="eyebrow">Control</p>
-          <h2 id="control-title">You decide what the AI can read</h2>
-        </div>
-        <div class="security-grid">
-          <div class="claims">
-            <div class="claim">
-              <h3><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"/></svg><span><span translate="no">Slack</span>, down to the channel</span></h3>
-              <p>Choose the channels the assistant may read and post to. Everything else stays out of reach, even channels you can see yourself.</p>
-            </div>
-            <div class="claim">
-              <h3><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18.4 6.6a9 9 0 1 1-12.8 0M12 2v10"/></svg>Each account on its own</h3>
-              <p>Your own <span translate="no">Gmail</span> and the team inbox, two <span translate="no">HubSpot</span> portals: each is a separate connection with its own off switch.</p>
-            </div>
-            <div class="claim">
-              <h3><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Sign one assistant out</h3>
-              <p>Disconnect <span translate="no">Claude</span> without touching <span translate="no">ChatGPT</span>. Assistants that connect by signing in get access tokens that expire after an hour.</p>
-            </div>
-            <div class="claim">
-              <h3><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>Limits for other tools too</h3>
-              <p><span translate="no">Browserbase</span>: the domains it may visit. <span translate="no">Pinecone</span>: the indexes it may use, or read-only.</p>
-            </div>
-            <div class="claim claim-wide">
-              <h3><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>"Done" means done</h3>
-              <p>When an app quietly ignores a change, the assistant is told it wasn't confirmed, instead of "done". When a search stops early, the result says how far it got.</p>
-            </div>
-            <div class="claim claim-wide claim-gap">
-              <h3><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3 2"/></svg>Coming soon</h3>
-              <p>A team admin view for the self-hosted version: see everyone's connections and switch off anyone's in one place. Not there yet: SSO and a SOC 2 report.</p>
-            </div>
-          </div>
-
-          <div>
-            <div class="callout roadmap" role="note">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4ea3ff" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-              <span><strong>More control is coming.</strong> <span translate="no">Slack</span> channels are the start. We're adding the same kind of limits to more tools.</span>
-            </div>
-            <div class="panel" aria-label="Illustration of the dashboard's connection lists">
-              <div class="panel-head">
-                <strong>Your connected tools</strong>
-                <p>Each account has its own URL. Removing one leaves the others alone.</p>
-              </div>
-              <div class="panel-row">
-                <div class="who"><b translate="no">Gmail</b><span>you@company.com</span></div>
-                <span class="status">Active</span>
-                <span class="fake-btn" aria-hidden="true">Remove</span>
-              </div>
-              <div class="panel-row">
-                <div class="who"><b translate="no">Gmail</b><span>team@company.com</span></div>
-                <span class="status">Active</span>
-                <span class="fake-btn" aria-hidden="true">Remove</span>
-              </div>
-              <div class="panel-row">
-                <div class="who"><b translate="no">Google Drive</b><span>finance@company.com</span></div>
-                <span class="status off">Removed</span>
-              </div>
-              <div class="panel-head panel-subhead">
-                <strong>Connected apps</strong>
-                <p>Disconnecting one signs it out at once; the others keep working.</p>
-              </div>
-              <div class="panel-row">
-                <div class="who"><b translate="no">Claude</b><span>Signed in 3 days ago</span></div>
-                <span class="status">Active</span>
-                <span class="fake-btn" aria-hidden="true">Disconnect</span>
-              </div>
-              <div class="panel-row">
-                <div class="who"><b translate="no">ChatGPT</b><span>Signed in today</span></div>
-                <span class="status">Active</span>
-                <span class="fake-btn" aria-hidden="true">Disconnect</span>
-              </div>
-            </div>
-            <p class="panel-caption">Illustration of the two lists in your dashboard.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Plan requirements: said up front, not buried in the FAQ -->
-    <section class="plans-section" aria-labelledby="plans-title">
-      <div class="container">
-        <h2 id="plans-title" class="plans-title">Will it work with your plan?</h2>
-        <div class="plans">
-          <div class="plan">
-            <h3 translate="no">Claude</h3>
-            <p>Custom connectors work on every plan. Free allows one, and each <span translate="no">Awesome MCP</span> connection is its own URL. On Team, an Owner adds them.</p>
-          </div>
-          <div class="plan">
-            <h3 translate="no">ChatGPT</h3>
-            <p>Business and Enterprise can read and make changes. Pro can read but not make changes. <span translate="no">OpenAI</span> doesn't list custom connectors for other plans.</p>
-          </div>
-          <div class="plan">
-            <h3><span translate="no">Claude Code</span> and other MCP clients</h3>
-            <p>Paste any connection URL.</p>
-          </div>
-        </div>
-        <p class="fine-print">Checked 4 December 2026. Plans change, so check <a href="https://support.claude.com/en/articles/11175166">Claude's</a> and <a href="https://help.openai.com/en/articles/12584461"><span translate="no">OpenAI</span>'s</a> help pages.</p>
-      </div>
-    </section>
-
-    <!-- Why not the built-ins -->
-    <section id="why" aria-labelledby="why-title">
-      <div class="container">
-        <div class="section-head">
-          <p class="eyebrow">Why Awesome MCP</p>
-          <h2 id="why-title">The built-ins give the assistant everything you can see. This lets you choose.</h2>
-          <p class="section-lead">The connectors in <span translate="no">Claude</span> and <span translate="no">ChatGPT</span> come with your subscription and follow your full access in each tool. If that's fine for you, use them. <span translate="no">Awesome MCP</span> is for when it isn't.</p>
-        </div>
-        <div class="compare-wrap">
-          <table class="compare">
-            <caption class="sr-only">Built-in connectors compared with Awesome MCP</caption>
-            <thead>
-              <tr><th scope="col">You need</th><th scope="col">Built-in connectors</th><th scope="col" translate="no">Awesome MCP</th></tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row"><span translate="no">Slack</span> limited to some channels</th>
-                <td>Both follow everything you can see in <span translate="no">Slack</span></td>
-                <td>Choose the channels it may read and post to</td>
-              </tr>
-              <tr>
-                <th scope="row">Limits on what a connection reaches</th>
-                <td>Org-wide allow, ask or block, per tool</td>
-                <td>Per connection: <span translate="no">Slack</span> channels, <span translate="no">Browserbase</span> domains, <span translate="no">Pinecone</span> indexes, read-only</td>
-              </tr>
-              <tr>
-                <th scope="row">A second account of the same tool</th>
-                <td><span translate="no">Claude</span> doesn't document it; <span translate="no">ChatGPT</span>'s <span translate="no">HubSpot</span> connects one account at a time</td>
-                <td>Every account gets its own connection and off switch</td>
-              </tr>
-              <tr>
-                <th scope="row">The same connection in <span translate="no">Claude</span>, <span translate="no">ChatGPT</span> and scripts</th>
-                <td>Each vendor's connections stay in its own apps</td>
-                <td>Same URL in each assistant, plus a REST API</td>
-              </tr>
-              <tr>
-                <th scope="row">Code you can read and run yourself</th>
-                <td>Run by <span translate="no">Anthropic</span>, <span translate="no">OpenAI</span> or the tool's vendor; you can't host them yourself</td>
-                <td>Self-hostable, one <span translate="no">Docker</span> image</td>
-              </tr>
-              <tr>
-                <th scope="row"><span translate="no">Redmine</span>, <span translate="no">PeopleForce</span>, <span translate="no">Outline</span>, <span translate="no">Pinecone</span> or <span translate="no">Browserbase</span></th>
-                <td>Not in either directory</td>
-                <td>Live today</td>
-              </tr>
-              <tr>
-                <th scope="row"><span translate="no">GitHub</span> issues and pull requests from chat</th>
-                <td><span translate="no">Claude</span>'s <span translate="no">GitHub</span> integration reads files only</td>
-                <td>Create issues; open, review and merge pull requests</td>
-              </tr>
-              <tr class="row-honest">
-                <th scope="row">Company-wide admin and SSO</th>
-                <td>Available on business plans</td>
-                <td>Not yet. Each connection belongs to the person who made it</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="fine-print">Compared on 4 December 2026 using <span translate="no">Claude</span>'s and <span translate="no">OpenAI</span>'s help pages. They change often.</p>
-      </div>
-    </section>
-
-    <!-- Connectors -->
-    <section id="connectors" aria-labelledby="connectors-title">
-      <div class="container">
-        <div class="section-head">
-          <p class="eyebrow">Integrations</p>
-          <h2 id="connectors-title">17 services. More than 500 actions. Most of them can make changes.</h2>
-          <p class="section-lead">Connect only the ones you need. Each account gets its own connection and its own off switch.</p>
-        </div>
-        <div class="tool-groups">
-          <div class="tool-group">
-            <h3>Google Workspace</h3>
-            <div class="chips" translate="no">
-              <span class="chip">Gmail</span><span class="chip">Calendar</span><span class="chip">Drive</span>
-              <span class="chip">Docs</span><span class="chip">Sheets</span><span class="chip">Slides</span>
-            </div>
-            <p>Your own account and a shared team mailbox, side by side.</p>
-          </div>
-          <div class="tool-group">
-            <h3>Chat and projects</h3>
-            <div class="chips">
-              <span class="chip" translate="no">Slack</span><span class="chip"><span translate="no">Slack</span> bot</span>
-              <span class="chip" translate="no">ClickUp</span><span class="chip" translate="no">Redmine</span>
-            </div>
-            <p><span translate="no">Slack</span> (as you) only reaches the channels you approve.</p>
-          </div>
-          <div class="tool-group">
-            <h3>CRM and HR</h3>
-            <div class="chips" translate="no">
-              <span class="chip">HubSpot</span><span class="chip">PeopleForce</span>
-            </div>
-            <p>Two <span translate="no">HubSpot</span> portals? Connect both.</p>
-          </div>
-          <div class="tool-group">
-            <h3>Knowledge and code</h3>
-            <div class="chips" translate="no">
-              <span class="chip">Outline</span><span class="chip">GitHub</span><span class="chip">Supabase</span><span class="chip">Pinecone</span>
-            </div>
-            <p>Pull requests from chat; <span translate="no">Pinecone</span> limited to the indexes you choose, or read-only.</p>
-          </div>
-          <div class="tool-group">
-            <h3>Web</h3>
-            <div class="chips">
-              <span class="chip" translate="no">Browserbase</span>
-            </div>
-            <p>A cloud browser for sites with no API, limited to the domains you allow.</p>
-          </div>
-        </div>
-        <div class="section-foot">
-          <a class="text-link" href="https://app.awesome-mcp.xyz/integrations">See what each integration can do and the access it asks for →</a>
-        </div>
-      </div>
-    </section>
-
-    <!-- How it works -->
-    <section id="how-it-works" aria-labelledby="how-title">
-      <div class="container">
-        <div class="section-head">
-          <p class="eyebrow">How it works</p>
-          <h2 id="how-title">Three steps. No code, no server.</h2>
-        </div>
-        <div class="steps">
-          <div class="step">
-            <div class="step-num" aria-hidden="true">1</div>
-            <h3>Create your account</h3>
-            <p>Sign in with <span translate="no">Google</span>, or an email and password. It's separate from your <span translate="no">Claude</span> or <span translate="no">ChatGPT</span> login.</p>
-          </div>
-          <div class="step">
-            <div class="step-num" aria-hidden="true">2</div>
-            <h3>Connect a tool</h3>
-            <p>Pick a service in the dashboard and approve the account you want the assistant to use. A few tools ask for an API token instead.</p>
-          </div>
-          <div class="step">
-            <div class="step-num" aria-hidden="true">3</div>
-            <h3>Add it to your assistants</h3>
-            <p>Paste the connection's URL into <span translate="no">Claude</span>, <span translate="no">ChatGPT</span> or another MCP client. Use the same URL in another assistant, or call it from a script.</p>
-          </div>
-        </div>
-        <div class="callout" role="note">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4ea3ff" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-          <span>Signing in connects nothing. Each service is connected one at a time, only when you choose.</span>
-        </div>
-      </div>
-    </section>
-
-    <!-- Video -->
-    <section id="video" aria-labelledby="video-title">
-      <div class="container">
-        <div class="section-head">
-          <p class="eyebrow">See it work</p>
-          <h2 id="video-title">One minute, start to finish</h2>
-        </div>
-        <figure class="video-frame">
-          <video id="product-video" controls muted playsinline preload="metadata" poster="/media/awesome-mcp-poster.jpg" aria-describedby="video-caption">
-            <source src="/media/awesome-mcp.webm" type="video/webm">
-            <source src="/media/awesome-mcp.mp4" type="video/mp4">
-            <a href="/media/awesome-mcp.mp4">Download the walkthrough (MP4)</a>
-          </video>
-          <figcaption id="video-caption" class="panel-caption">Illustrated walkthrough. Captions on, no sound needed.</figcaption>
-        </figure>
-      </div>
-    </section>
-
-    <!-- Open source -->
-    <section aria-labelledby="proof-title">
-      <div class="container">
-        <div class="section-head">
-          <p class="eyebrow">Source available</p>
-          <h2 id="proof-title">Read the code. Run it yourself.</h2>
-        </div>
-        <div class="facts">
-          <a class="fact" href="https://github.com/boarlabsxyz/awesome-mcp">
-            <h3>Source available</h3>
-            <p>The whole platform is on <span translate="no">GitHub</span> under the Elastic License 2.0: run it yourself, just don't resell it as a service.</p>
-            <span class="more">View on GitHub →</span>
-          </a>
-          <a class="fact" href="https://github.com/boarlabsxyz/awesome-mcp#readme">
-            <h3>Self-host with Docker</h3>
-            <p>One image. Postgres and Redis are optional. Encryption of stored credentials (AES-256-GCM) is built in.</p>
-            <span class="more">Read the README →</span>
-          </a>
-          <a class="fact" href="https://app.awesome-mcp.xyz/updates">
-            <h3>Shipped in the open</h3>
-            <p>Every release, dated and public.</p>
-            <span class="more">Read the changelog →</span>
-          </a>
-          <div class="fact">
-            <h3>REST API included</h3>
-            <p>Use your connections from scripts and automations, not just from chat.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- FAQ -->
-    <section aria-labelledby="faq-title">
-      <div class="container faq-grid">
-        <div>
-          <p class="eyebrow">FAQ</p>
-          <h2 id="faq-title">Questions before you connect anything</h2>
-        </div>
-        <div class="faq">
-          <details>
-            <summary>Is it free?</summary>
-            <div class="answer">
-              <p>Yes, while we're in public beta. We may add paid plans later and will say so here first. The beta is provided as is; see the <a class="text-link" href="/terms">Terms</a>.</p>
-            </div>
-          </details>
-          <details>
-            <summary>What is MCP?</summary>
-            <div class="answer">
-              <p>The Model Context Protocol is the standard way AI assistants like Claude and ChatGPT plug into other apps. Each tool needs an MCP server; we run those servers for you, so you only paste a link into your assistant.</p>
-            </div>
-          </details>
-          <details>
-            <summary>Do you store my emails, documents or messages?</summary>
-            <div class="answer">
-              <p>No. They pass from the tool to your assistant and aren't written to our database. The <a class="text-link" href="/privacy">Privacy Policy</a> lists exactly what we do keep: your account, the credentials to reach your tools, and a short log of which tools ran.</p>
-            </div>
-          </details>
-          <details>
-            <summary>Do you send my data to anyone?</summary>
-            <div class="answer">
-              <p>No. It moves only between your tool and your assistant. No AI model of ours reads it, and the site has no advertising or analytics trackers.</p>
-            </div>
-          </details>
-          <details>
-            <summary>Can I limit what the assistant sees in Slack?</summary>
-            <div class="answer">
-              <p>Yes. Choose the channels it may read and post to; the rest stay out of reach. More controls like this are coming for other tools.</p>
-            </div>
-          </details>
-          <details>
-            <summary>Do I still need this if my assistant has built-in connectors?</summary>
-            <div class="answer">
-              <p>If the built-in covers your work and you're happy for the assistant to see everything you can see, use it. <span translate="no">Awesome MCP</span> is for when you want to choose: specific <span translate="no">Slack</span> channels, specific accounts, a second account, the same connection in several assistants or scripts, and services like <span translate="no">Redmine</span> or <span translate="no">PeopleForce</span>.</p>
-            </div>
-          </details>
-          <details>
-            <summary>Which assistants and plans work?</summary>
-            <div class="answer">
-              <p><span translate="no">Claude.ai</span>, <span translate="no">Claude Desktop</span>, <span translate="no">Claude Code</span>, <span translate="no">ChatGPT</span> and any MCP client. In <span translate="no">ChatGPT</span>, Business and Enterprise can make changes; Pro can only read. <span translate="no">Claude</span> Free allows one custom connector.</p>
-              <p>Plans change, so check <a class="text-link" href="https://support.claude.com/en/articles/11175166">Claude's</a> and <a class="text-link" href="https://help.openai.com/en/articles/12584461"><span translate="no">OpenAI</span>'s</a> help pages.</p>
-            </div>
-          </details>
-          <details>
-            <summary>Can non-technical staff set this up?</summary>
-            <div class="answer">
-              <p>Yes, for most tools: a sign-in, an approval screen and one pasted URL.</p>
-              <p>The <span translate="no">Slack</span> bot, <span translate="no">Outline</span>, <span translate="no">Redmine</span> and <span translate="no">PeopleForce</span> ask for an API token, usually from whoever administers that tool.</p>
-            </div>
-          </details>
-          <details>
-            <summary>Can the assistant change things, or only read?</summary>
-            <div class="answer">
-              <p>Both. Depending on the tool it can create tasks, send email, edit documents or update CRM records, so connect only accounts you're comfortable with it acting on.</p>
-              <p>Where an app can silently ignore a change, our tools tell the assistant whether it was confirmed.</p>
-            </div>
-          </details>
-          <details>
-            <summary>Can we manage everyone's connections centrally?</summary>
-            <div class="answer">
-              <p>Not on the hosted version yet. A team admin view is coming soon to the self-hosted version: see everyone's connections and switch off anyone's in one place.</p>
-            </div>
-          </details>
-          <details>
-            <summary>Do you offer SSO or a SOC 2 report?</summary>
-            <div class="answer">
-              <p>Not today. If you need full control of where data lives, you can run the platform yourself with <span translate="no">Docker</span>.</p>
-            </div>
-          </details>
-        </div>
-      </div>
-    </section>
-
-    <!-- Ask a question -->
-    <section id="ask" aria-labelledby="ask-title">
-      <div class="container faq-grid">
-        <div>
-          <p class="eyebrow">Help us build it</p>
-          <h2 id="ask-title">Would this help you? Tell us what you'd connect first.</h2>
-          <p class="section-lead">Pick the tools, say what your assistant should do with them, or just ask a question. We read every message and reply by email.</p>
-        </div>
-        <form class="ask-form" id="ask-form" novalidate>
+<div class="beta-bar" role="note"><strong>Public beta.</strong> Free while in beta and provided as is. Things may change. <a href="https://app.awesome-mcp.xyz/terms">Terms</a></div>
+<a class="skip" href="#main">Skip to content</a>
+<header class="cl-header"><div class="cl-wrap cl-header-inner"><a class="cl-brand" href="/" aria-label="Awesome MCP home" translate="no"><svg class="cl-mark" viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg><span>Awesome MCP</span></a><nav class="cl-nav" id="main-nav" aria-label="Main navigation"><a href="/#control">Control</a><a href="/#bulk">Big data</a><a href="/#how-it-works">How it works</a><a href="/#ask">Ask us</a><a href="https://app.awesome-mcp.xyz/integrations">Integrations</a><a href="https://github.com/boarlabsxyz/awesome-mcp">GitHub</a><a class="nav-cta" href="https://app.awesome-mcp.xyz/login?mode=register">Create account</a></nav><div class="cl-actions" id="navRight"><a href="https://app.awesome-mcp.xyz/login">Sign in</a><a class="cl-button cl-small" href="https://app.awesome-mcp.xyz/login?mode=register">Create account</a></div><button class="cl-menu" type="button" aria-controls="main-nav" aria-expanded="false">Menu</button></div></header>
+<main id="main">
+<section class="hero hero-min" id="control" aria-labelledby="hero-title"><div class="wrap hero-split">
+<div class="hero-text">
+<p class="eyebrow">Control</p>
+<h1 id="hero-title">Connect AI to your work tools. Keep the private stuff private.</h1>
+<p class="hero-lead">You choose which Slack channels, email folders and Google Docs Claude or ChatGPT can read. We keep no copy of your data.</p>
+</div>
+<figure class="tour hero-demo" aria-roledescription="carousel" aria-label="Walkthrough in two steps: set a Slack rule in Awesome MCP, then Claude follows it"><div class="tour-head" aria-live="off"><span class="tour-num">1</span><div><p class="tour-title">Set your rules</p><p class="tour-desc">In Awesome MCP, open Access Rules for Slack and block channels that start with hr-.</p></div></div><div class="tour-win"><div class="tour-bar" aria-hidden="true"><span class="tour-lights"><i></i><i></i><i></i></span><span class="tour-url">awesome-mcp.xyz/dashboard</span></div><div class="tour-view"><section class="tour-slide" data-dur="9.5" data-title="Set your rules" data-desc="In Awesome MCP, open Access Rules for Slack and block channels that start with hr-." data-urls="0|awesome-mcp.xyz/dashboard"><div class="tour-canvas"><div class="tour-cam" data-cam="0,1,400,250;2.50,1,400,250;3.00,1.3,400,280;6.30,1.3,400,280;6.90,1,400,250" data-cam-m="0,1.4,@hA-rules;1.90,1.4,@hA-rules;2.60,1.8,@hA-in,-130,0;4.30,1.8,@hA-in,-130,0;4.75,1.8,@hA-addb;5.20,1.8,@hA-addb;5.75,1.6,@hA-save;6.50,1.6,@hA-save;7.10,1.2,400,330"><div class="am"><div class="am-top"><span class="am-brand"><svg viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg>Awesome MCP</span><span class="am-user">alex@company.com</span></div><p class="am-h1">Your connections</p><p class="am-sub">Choose which accounts your assistant can reach.</p><div class="am-sec"><p class="am-h2">Your Connected Tools</p><span class="am-btn" id="hA-add">+ Add Tool</span></div><div class="am-list"><div class="am-row"><span class="am-ico" style="background:#4A154B">S</span><span class="am-name">Slack <em>· Sales workspace</em></span><span class="am-acts"><span class="am-btn" id="hA-slack-copy">Copy URL</span><span class="am-btn ghost" id="hA-rules" data-press="1.5">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#C5221F">M</span><span class="am-name">Gmail <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#1E8E3E">D</span><span class="am-name">Google Drive <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div></div></div><div class="am-ov" data-keep data-t="1.9" data-until="6.6"></div><div class="am-modal pop" data-keep data-t="1.9" data-until="6.6"><div class="am-mhead"><p class="am-mtitle">Access Rules</p><span class="am-msub">Slack · Sales workspace</span></div><p class="am-lab">Allowed organisations</p><p class="am-check on"><i></i>Sales workspace <em>(current)</em></p><p class="am-lab">Whitelist channel patterns</p><div class="am-chips"><span class="am-chip">* ×</span></div><p class="am-lab bl">Blacklist channel patterns</p><div class="am-inrow"><span class="am-input" id="hA-in"><span class="ph" data-t="0" data-until="3.3">e.g. secret-*</span><span class="typed" data-t="3.3" data-until="4.85" data-type=".8">hr-*</span><span class="caret" data-t="3.15" data-until="4.85"></span><span class="focus" data-t="3.15" data-until="4.85"></span><span class="ph" data-t="4.85">e.g. secret-*</span></span><span class="am-btn sage" id="hA-addb" data-press="4.75">Add</span></div><div class="am-chips"><span class="am-chip bl" data-keep data-t="4.85">hr-* ×</span></div><p class="am-check"><i></i>Allow only public channels</p><span class="am-btn wide" id="hA-save" data-press="5.75"><span data-t="0" data-until="5.85">Save Rules</span><span data-t="5.85">Saved ✓</span></span></div><p class="am-toast" data-t="6.80">✓ Rules saved. Claude can't read channels that start with hr-.</p><span class="tour-cursor" data-path="0,700,470;0.5,700,470;1.5,@hA-rules,c;2.50,@hA-rules;3.10,@hA-in,c;4.25,@hA-in;4.75,@hA-addb,c;5.15,@hA-addb;5.75,@hA-save,c;6.60,@hA-save;7.30,730,470" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6.2 1.6L10 19z" fill="#302723" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><i class="ring"></i></span></div></div><p class="m-cap" data-t="4.8" data-until="6.6">Blocked channels: hr-*</p><p class="m-cap" data-t="6.800000000000001">Rules saved. Claude can&#39;t read channels that start with hr-.</p></section><section class="tour-slide" hidden data-dur="9" data-title="Claude follows them" data-desc="Ask Claude to read #hr-reviews. It can&#39;t, and it tells you why." data-urls="0|claude.ai/chat"><div class="tour-canvas"><div class="tour-cam" data-cam="0,1,400,250;4.9,1,400,250;5.7,1.08,400,252" data-cam-m="0,1.5,560,120;1.3,1.5,560,120;1.9,1.3,330,210;2.7,1.25,360,270;4.2,1.25,360,330;5.4,1.25,360,410"><img src="https://app.awesome-mcp.xyz/media/claude-slack-denied.jpg" width="800" height="483" alt="Real claude.ai screenshot: asked to read #hr-reviews, Claude answers that your Slack access rules block it, and that it didn&#39;t try your other Slack connectors because that would get around a block you set up on purpose." loading="eager" decoding="async"><i class="cv" style="top:52.0px;height:100.0px" data-off="0.4"></i><i class="cv" style="top:152.0px;height:60.0px" data-off="1.4"></i><i class="cv" style="top:212.0px;height:90.0px" data-off="2.2"></i><i class="cv" style="top:302.0px;height:82.0px" data-off="3.6"></i><i class="cv" style="top:384.0px;height:62.0px" data-off="5.0"></i><i class="cv" style="top:446.0px;height:54.0px" data-off="6.0"></i><i class="cv" style="left:156px;top:415px;width:440px;height:24px"></i><i class="hl" style="left:35px;top:225px;width:648px;height:22px" data-t="2.8"></i><i class="hl" style="left:35px;top:389px;width:672px;height:27px" data-t="5.9"></i><i class="hl" style="left:35px;top:415px;width:123px;height:25px" data-t="5.9"></i></div></div><p class="m-cap" data-t="2.8" data-until="5.9">Claude: “I couldn&#39;t read #hr-reviews: your Slack access rules block it.”</p><p class="m-cap" data-t="5.9">Claude: “I didn&#39;t try your other Slack connectors, because that would get around a block you set up on purpose.”</p></section></div></div><div class="tour-nav"><button class="tour-arrow tour-prev" type="button" aria-label="Previous step"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button><div class="tour-dots"></div><button class="tour-arrow tour-next" type="button" aria-label="Next step"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div><figcaption class="demo-caption">The rules screen is the Awesome MCP dashboard. The answer is a real claude.ai screenshot, with names changed.</figcaption></figure>
+<div class="actions"><a class="button" href="https://app.awesome-mcp.xyz/login?mode=register">Create free account</a><a class="text-link" href="#ask">Would this help you?</a><button class="text-link demo-open" type="button" data-video-open>Watch the 1-minute demo</button></div>
+</div></section>
+<section class="section why-control" id="why-control" aria-labelledby="why-title"><div class="wrap">
+<div class="section-head"><p class="eyebrow">Why control</p>
+<h2 id="why-title">AI is useful at work. Giving it everything is the problem.</h2>
+<p>Say you want to add an assistant to your work Slack. But it would read every channel, including the ones where sensitive things are discussed. Or your Google Drive has a folder with all your contracts, and it must not end up in an LLM. So many teams don't connect AI at all: among small businesses that don't use AI yet, privacy and security are the most common reason (38%, Homebase, 2026).</p></div>
+<p class="why-solution">Built-in connectors see everything you can see, and an assistant can make mistakes or be tricked by a hidden instruction in an email. <strong>Awesome MCP gives you control over what the LLM sees:</strong> you choose which Slack channels, email folders, Drive folders and docs it can read, and it never reaches the rest.</p>
+</div></section>
+<section class="section beyond" id="beyond" aria-labelledby="beyond-title"><div class="wrap">
+<div class="section-head"><p class="eyebrow">Beyond the built-ins</p>
+<h2 id="beyond-title">What the built-in connectors still don't do.</h2>
+<p>To be honest, the built-in connectors in Claude and ChatGPT got much better this year. Most of them can now write, not just read. So the gap is small, but it's there: a few things they still can't do, and some tools they don't cover at all.</p></div>
+<div class="web-first" role="note"><p class="wf-title">Works in the browser and on your phone.</p><p>Many MCP servers run only in a desktop app or a coding tool: Claude Desktop, Claude Code, Codex. Every Awesome MCP connector runs in the cloud. Add it once in claude.ai or chatgpt.com, and it works there. In Claude, it works in the phone app too. Nothing to install.</p></div>
+<table class="cmp">
+<caption class="sr-only">Built-in connectors in Claude and ChatGPT compared with Awesome MCP</caption>
+<thead><tr><th scope="col">Task</th><th scope="col">Claude web</th><th scope="col">ChatGPT web</th><th scope="col">Awesome MCP</th></tr></thead>
+<tbody>
+<tr><th scope="row">GitHub: open, review and merge pull requests</th><td data-label="Claude">No, reads files only</td><td data-label="ChatGPT">No, reads code only</td><td data-label="Awesome MCP" class="yes">Yes</td></tr>
+<tr><th scope="row">Choose what the AI can read: Slack channels, Gmail labels, Drive folders, calendars, CRM pipelines</th><td data-label="Claude">No</td><td data-label="ChatGPT">Partly, Enterprise admins can limit Google Drive</td><td data-label="Awesome MCP" class="yes">Yes</td></tr>
+<tr><th scope="row">Pull a whole dataset to a file for analysis with code: a mailbox search, a calendar, a repository</th><td data-label="Claude">No</td><td data-label="ChatGPT">No</td><td data-label="Awesome MCP" class="yes">Yes</td></tr>
+</tbody></table>
+<div class="nocon"><p class="nocon-label">No built-in connector in Claude or ChatGPT:</p>
+<ul class="nocon-list"><li>Redmine</li><li>Outline*</li><li>PeopleForce*</li><li>Pinecone</li><li>Browserbase</li></ul></div>
+<p class="cmp-note">* Outline and PeopleForce run their own servers that you can add by hand; PeopleForce's needs its Professional plan. Compared with claude.ai and chatgpt.com in the browser, not Claude Code or Codex. Checked against the Claude and OpenAI help pages in December 2026.</p>
+<p class="cmp-more"><a href="https://app.awesome-mcp.xyz/integrations">See every connector, feature by feature →</a></p>
+</div></section>
+<section class="section bulk" id="bulk" aria-labelledby="bulk-title"><div class="wrap bulk-grid">
+<div><p class="eyebrow">Big data <span class="exp-badge">Experimental</span></p>
+<h2 id="bulk-title">When the job is bigger than the chat.</h2>
+<p>Say you ask: “Go through the 200 contracts in this Drive folder and put the client, amount and end date of each into one spreadsheet.” Built-in connectors pass the files one by one through the chat, and it fills up halfway. Awesome MCP lets the code read and write your tools directly, so the assistant writes one script that reads every file, processes it and writes the result. Even a complex job runs to the end, as if by magic, even on the web or in the mobile app. At <a href="https://speedandfunction.com/">Speed and Function</a> we use it every day.</p>
+<p class="bulk-note">On simple tasks you'll barely see a difference, and Claude Code or Codex handle big jobs fine on their own. It's ready, so try it and <a href="#ask">tell us</a> how useful it is for you.</p>
+<p class="bulk-stat"><strong>49,552 rows</strong> written to a Google Sheet in 59 seconds, the same way.</p></div>
+<figure class="tour" aria-roledescription="carousel" aria-label="Walkthrough in two steps: Claude downloads a 49,552-row sheet, then answers with a chart"><div class="tour-head" aria-live="off"><span class="tour-num">1</span><div><p class="tour-title">Claude downloads the whole sheet</p><p class="tour-desc">It saves all 49,552 rows to a file through Awesome MCP. Nothing is cut off.</p></div></div><div class="tour-win"><div class="tour-bar" aria-hidden="true"><span class="tour-lights"><i></i><i></i><i></i></span><span class="tour-url">claude.ai/chat</span></div><div class="tour-view"><section class="tour-slide" data-dur="10.5" data-title="Claude downloads the whole sheet" data-desc="It saves all 49,552 rows to a file through Awesome MCP. Nothing is cut off." data-urls="0|claude.ai/chat"><div class="tour-canvas"><div class="tour-cam" style="height:928px" data-cam="0,1,400,250;3.26,1,400,250;7.63,1,400,678,l" data-cam-m="0,1.3,330,190;3.26,1.3,330,250;7.63,1.3,330,678,l"><img src="https://app.awesome-mcp.xyz/media/claude-bigdata-steps.jpg" width="800" height="928" alt="Real claude.ai screenshot of Claude&#39;s steps: listed the sheet, got a 5-minute access pass, downloaded the full sheet to a local file, got all 49.5k rows, then checked and computed." loading="eager" decoding="async"><i class="cv" style="top:52.0px;height:118.0px" data-off="0.3"></i><i class="cv" style="top:170.0px;height:135.0px" data-off="1.1"></i><i class="cv" style="top:305.0px;height:40.0px" data-off="1.8"></i><i class="cv" style="top:345.0px;height:41.1px" data-off="2.3"></i><i class="cv" style="top:386.1px;height:41.1px" data-off="2.72"></i><i class="cv" style="top:427.2px;height:41.1px" data-off="3.14"></i><i class="cv" style="top:468.3px;height:41.1px" data-off="3.56"></i><i class="cv" style="top:509.4px;height:41.1px" data-off="3.98"></i><i class="cv" style="top:550.5px;height:41.1px" data-off="4.4"></i><i class="cv" style="top:591.7px;height:41.1px" data-off="4.82"></i><i class="cv" style="top:632.8px;height:41.1px" data-off="5.24"></i><i class="cv" style="top:673.9px;height:41.1px" data-off="5.66"></i><i class="cv" style="top:715.0px;height:41.1px" data-off="6.08"></i><i class="cv" style="top:756.1px;height:41.1px" data-off="6.5"></i><i class="cv" style="top:797.2px;height:41.1px" data-off="6.92"></i><i class="cv" style="top:838.3px;height:41.1px" data-off="7.34"></i><i class="cv" style="top:879.4px;height:48.6px" data-off="7.76"></i><i class="hl" style="left:36px;top:638px;width:728px;height:38px" data-t="5.45"></i><i class="hl" style="left:36px;top:680px;width:728px;height:38px" data-t="5.85"></i></div></div><p class="m-cap" data-t="5.5">“Download the full sheet data to a local file” → “Got all ~49.5k rows.”</p></section><section class="tour-slide" hidden data-dur="8.5" data-title="Only the answer comes back" data-desc="Claude works through the file with code. The chat gets the chart and the answer." data-urls="0|claude.ai/chat"><div class="tour-canvas"><div class="tour-cam" style="height:717px" data-cam="0,1,400,250;0.5,1,400,250;1.4,1,400,467;4.2,1,400,467;5,1.12,365,494" data-cam-m="0,1.3,330,200;0.5,1.3,330,200;1.4,1.3,400,470;4.2,1.3,400,470;5,1.3,330,640"><img src="https://app.awesome-mcp.xyz/media/claude-bigdata-answer.jpg" width="800" height="717" alt="Real claude.ai screenshot: asked which countries grew fastest in a 50,000-row Google Sheet, Claude shows a chart and answers Poland +28.5%, Spain +19.6%, Czechia +12.3%." loading="eager" decoding="async"><i class="cv" style="top:305.0px;height:350.0px" data-off="0.9"></i><i class="wipe" style="left:40px;top:384px;width:730px;height:196px" data-wipe="1.5,1.4"></i><i class="cv" style="top:655.0px;height:62.0px" data-off="3.4"></i><i class="hl" style="left:50px;top:674px;width:630px;height:22px" data-t="4.4"></i></div></div><p class="m-cap" data-t="4.4">Claude: “Poland grew fastest, +28.5% from Q2 to Q3. Spain +19.6%, Czechia +12.3%.”</p></section></div></div><div class="tour-nav"><button class="tour-arrow tour-prev" type="button" aria-label="Previous step"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button><div class="tour-dots"></div><button class="tour-arrow tour-next" type="button" aria-label="Next step"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div><figcaption class="demo-caption">Real claude.ai screenshots, on a 49,552-row demo sheet.</figcaption></figure>
+</div></section>
+<section class="section dark" id="how-it-works" aria-labelledby="how-title"><div class="wrap how-grid">
+<div>
+<p class="eyebrow">How it works</p>
+<h2 id="how-title">Three steps. No code.</h2>
+<ol class="steps"><li><h3>Connect a tool</h3><p>Gmail, Slack, HubSpot, GitHub and 12 more.</p></li><li><h3>Choose what the AI can read</h3><p>Accounts and Slack channels, each with an off switch.</p></li><li><h3>Paste one link</h3><p>Into Claude, ChatGPT or any MCP client.</p></li></ol>
+</div>
+<figure class="tour" aria-roledescription="carousel" aria-label="Walkthrough in three steps: connect Slack, set its access rules, add the link to Claude"><div class="tour-head" aria-live="off"><span class="tour-num">1</span><div><p class="tour-title">Connect a tool</p><p class="tour-desc">Click Add Tool, pick Slack and sign in.</p></div></div><div class="tour-win"><div class="tour-bar" aria-hidden="true"><span class="tour-lights"><i></i><i></i><i></i></span><span class="tour-url">awesome-mcp.xyz/dashboard</span></div><div class="tour-view"><section class="tour-slide" data-dur="7.5" data-title="Connect a tool" data-desc="Click Add Tool, pick Slack and sign in." data-urls="0|awesome-mcp.xyz/dashboard"><div class="tour-canvas"><div class="tour-cam" data-cam="0,1,400,250" data-cam-m="0,1.4,@wB-add;1.4,1.4,@wB-add;1.9,1.6,@wB-slack;2.9,1.6,@wB-slack;3.3,1.2,400,300"><div class="am"><div class="am-top"><span class="am-brand"><svg viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg>Awesome MCP</span><span class="am-user">alex@company.com</span></div><p class="am-h1">Your connections</p><p class="am-sub">Choose which accounts your assistant can reach.</p><div class="am-sec"><p class="am-h2">Your Connected Tools</p><span class="am-btn" id="wB-add" data-press="1.1">+ Add Tool</span></div><div class="am-list"><div class="am-row" data-t="3.1" style="background:#E4EBDD"><span class="am-ico" style="background:#4A154B">S</span><span class="am-name">Slack <em>· Sales workspace</em></span><span class="am-acts"><span class="am-btn" id="wB-slack-copy">Copy URL</span><span class="am-btn ghost" id="wB-rules">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#C5221F">M</span><span class="am-name">Gmail <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#1E8E3E">D</span><span class="am-name">Google Drive <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div></div></div><div class="am-ov" data-keep data-t="1.4" data-until="3"></div><div class="am-modal pop" data-keep data-t="1.4" data-until="3"><div class="am-mhead"><p class="am-mtitle">Add Tool</p><span class="am-msub">16 tools</span></div><div class="am-grid"><span class="am-card" id="wB-slack" data-press="2.3"><span class="am-ico" style="background:#4A154B">S</span><span><b>Slack</b><span class="d">Read and post in the channels you allow</span></span><i class="am-hov" data-t="1.95" data-until="2.9"></i></span><span class="am-card"><span class="am-ico" style="background:#C5221F">M</span><span><b>Gmail</b><span class="d">Search, read and draft email</span></span></span><span class="am-card"><span class="am-ico" style="background:#1E8E3E">D</span><span><b>Google Drive</b><span class="d">Find and read files and folders</span></span></span><span class="am-card"><span class="am-ico" style="background:#24292F">G</span><span><b>GitHub</b><span class="d">Repositories, issues and pull requests</span></span></span><span class="am-card"><span class="am-ico" style="background:#E8664A">H</span><span><b>HubSpot</b><span class="d">Contacts, companies and deals</span></span></span><span class="am-card"><span class="am-ico" style="background:#7B68EE">C</span><span><b>ClickUp</b><span class="d">Tasks, docs and time tracking</span></span></span></div></div><p class="am-toast" data-t="3.3">✓ Slack connected. Next: choose what Claude can read.</p><span class="tour-cursor" data-path="0,700,470;0.4,700,470;1.1,@wB-add,c;1.5,@wB-add;2.3,@wB-slack,c;3,@wB-slack;3.8,720,470" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6.2 1.6L10 19z" fill="#302723" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><i class="ring"></i></span></div></div><p class="m-cap" data-t="1.6" data-until="3.1">Add Tool → Slack</p><p class="m-cap" data-t="3.3">Slack connected. Next: choose what Claude can read.</p></section><section class="tour-slide" hidden data-dur="9.5" data-title="Choose what the AI can read" data-desc="Open Access Rules, block what stays private, save." data-urls="0|awesome-mcp.xyz/dashboard"><div class="tour-canvas"><div class="tour-cam" data-cam="0,1,400,250;2.50,1,400,250;3.00,1.3,400,280;6.30,1.3,400,280;6.90,1,400,250" data-cam-m="0,1.4,@wC-rules;1.90,1.4,@wC-rules;2.60,1.8,@wC-in,-130,0;4.30,1.8,@wC-in,-130,0;4.75,1.8,@wC-addb;5.20,1.8,@wC-addb;5.75,1.6,@wC-save;6.50,1.6,@wC-save;7.10,1.2,400,330"><div class="am"><div class="am-top"><span class="am-brand"><svg viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg>Awesome MCP</span><span class="am-user">alex@company.com</span></div><p class="am-h1">Your connections</p><p class="am-sub">Choose which accounts your assistant can reach.</p><div class="am-sec"><p class="am-h2">Your Connected Tools</p><span class="am-btn" id="wC-add">+ Add Tool</span></div><div class="am-list"><div class="am-row"><span class="am-ico" style="background:#4A154B">S</span><span class="am-name">Slack <em>· Sales workspace</em></span><span class="am-acts"><span class="am-btn" id="wC-slack-copy">Copy URL</span><span class="am-btn ghost" id="wC-rules" data-press="1.5">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#C5221F">M</span><span class="am-name">Gmail <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#1E8E3E">D</span><span class="am-name">Google Drive <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div></div></div><div class="am-ov" data-keep data-t="1.9" data-until="6.6"></div><div class="am-modal pop" data-keep data-t="1.9" data-until="6.6"><div class="am-mhead"><p class="am-mtitle">Access Rules</p><span class="am-msub">Slack · Sales workspace</span></div><p class="am-lab">Allowed organisations</p><p class="am-check on"><i></i>Sales workspace <em>(current)</em></p><p class="am-lab">Whitelist channel patterns</p><div class="am-chips"><span class="am-chip">* ×</span></div><p class="am-lab bl">Blacklist channel patterns</p><div class="am-inrow"><span class="am-input" id="wC-in"><span class="ph" data-t="0" data-until="3.3">e.g. secret-*</span><span class="typed" data-t="3.3" data-until="4.85" data-type=".8">hr-*</span><span class="caret" data-t="3.15" data-until="4.85"></span><span class="focus" data-t="3.15" data-until="4.85"></span><span class="ph" data-t="4.85">e.g. secret-*</span></span><span class="am-btn sage" id="wC-addb" data-press="4.75">Add</span></div><div class="am-chips"><span class="am-chip bl" data-keep data-t="4.85">hr-* ×</span></div><p class="am-check"><i></i>Allow only public channels</p><span class="am-btn wide" id="wC-save" data-press="5.75"><span data-t="0" data-until="5.85">Save Rules</span><span data-t="5.85">Saved ✓</span></span></div><p class="am-toast" data-t="6.80">✓ Rules saved. Claude can't read channels that start with hr-.</p><span class="tour-cursor" data-path="0,700,470;0.5,700,470;1.5,@wC-rules,c;2.50,@wC-rules;3.10,@wC-in,c;4.25,@wC-in;4.75,@wC-addb,c;5.15,@wC-addb;5.75,@wC-save,c;6.60,@wC-save;7.30,730,470" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6.2 1.6L10 19z" fill="#302723" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><i class="ring"></i></span></div></div><p class="m-cap" data-t="4.8" data-until="6.6">Blocked channels: hr-*</p><p class="m-cap" data-t="6.800000000000001">Rules saved. Claude can&#39;t read channels that start with hr-.</p></section><section class="tour-slide" hidden data-dur="9" data-title="Paste one link into Claude" data-desc="Copy the link and add it in Claude as a custom connector." data-urls="0|awesome-mcp.xyz/dashboard;2.1|claude.ai/settings/connectors"><div class="tour-canvas"><div class="tour-cam" data-cam="0,1,400,250;2.6,1,400,250;3.1,1.1,400,250;5,1.1,400,250;5.5,1,400,250" data-cam-m="0,1.4,@wD-slack-copy;2,1.4,@wD-slack-copy;2.6,1.3,400,250;3.1,1.7,470,240;4.4,1.7,560,300;5.4,1.7,560,300;5.6,1.2,400,300"><div class="am"><div class="am-top"><span class="am-brand"><svg viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg>Awesome MCP</span><span class="am-user">alex@company.com</span></div><p class="am-h1">Your connections</p><p class="am-sub">Choose which accounts your assistant can reach.</p><div class="am-sec"><p class="am-h2">Your Connected Tools</p><span class="am-btn" id="wD-add">+ Add Tool</span></div><div class="am-list"><div class="am-row"><span class="am-ico" style="background:#4A154B">S</span><span class="am-name">Slack <em>· Sales workspace</em></span><span class="am-acts"><span class="am-btn" id="wD-slack-copy" data-press="1.0"><span data-t="0" data-until="1.10">Copy URL</span><span data-t="1.10">Copied ✓</span></span><span class="am-btn ghost" id="wD-rules">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#C5221F">M</span><span class="am-name">Gmail <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#1E8E3E">D</span><span class="am-name">Google Drive <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div></div></div><div class="cs" data-keep data-t="2.1"><div class="cs-side"><i></i><i></i><i></i><i></i><i></i></div><div class="cs-main"><p class="cs-h">Settings</p><p class="cs-sub">Connectors <span>Add custom connector</span></p><p class="cs-row"><i></i><b></b></p><p class="cs-row"><i></i><b></b></p><p class="cs-row"><i></i><b></b></p><p class="cs-row"><i></i><b></b></p></div><div class="cs-ov" data-t="2.4" data-until="5.5"></div><div class="cs-dlg pop" data-t="2.5" data-until="5.5"><img src="https://app.awesome-mcp.xyz/media/flow-3-claude-connector.jpg" width="720" height="331" alt="claude.ai, Add custom connector: the Server URL field holds the connection&#39;s awesome-mcp.xyz link." loading="eager" decoding="async"><i class="cs-field" data-off="3.6"></i><i class="cs-press" data-t="4.8" data-until="5.05"></i></div><span class="keycap" style="left:455px;top:196px" data-t="3.35" data-until="4.2">⌘V</span><p class="am-toast" data-t="5.7">✓ Done. Claude can now use Slack, within your rules.</p></div><span class="tour-cursor" data-path="0,700,470;0.3,700,470;1,@wD-slack-copy,c;2.3,@wD-slack-copy;3.2,430,238,c;4,430,238;4.8,697,377,c;5.5,697,377;6.2,740,470" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6.2 1.6L10 19z" fill="#302723" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><i class="ring"></i></span></div></div><p class="m-cap" data-t="1.1" data-until="2.3">Copy URL in Awesome MCP</p><p class="m-cap" data-t="3.4" data-until="5.6">claude.ai → Add custom connector → paste the link → Continue</p><p class="m-cap" data-t="5.7">Done. Claude can now use Slack, within your rules.</p></section></div></div><div class="tour-nav"><button class="tour-arrow tour-prev" type="button" aria-label="Previous step"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button><div class="tour-dots"></div><button class="tour-arrow tour-next" type="button" aria-label="Next step"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div><figcaption class="demo-caption">The Awesome MCP dashboard and a real claude.ai dialog.</figcaption></figure>
+</div></section>
+<section class="section ask-section" id="ask" aria-labelledby="ask-title"><div class="wrap ask-layout"><div><p class="eyebrow">Ask us</p><h2 id="ask-title">Would this help you? Tell us what you'd connect first.</h2><p>Pick your tools, tell us what stops you, or just ask. We reply by email.</p></div><form class="ask-form" id="ask-form" novalidate>
           <div class="field-row">
             <div class="field">
               <label for="ask-email">Your email</label>
-              <input id="ask-email" name="email" type="email" autocomplete="email" required>
+              <input id="ask-email" name="email" type="email" autocomplete="email" required aria-describedby="ask-email-error">
+              <p class="field-error" id="ask-email-error" hidden></p>
             </div>
             <div class="field">
               <label for="ask-name">Name <span class="optional">(optional)</span></label>
@@ -1018,119 +799,119 @@
             <label for="ask-message">What stops you from connecting your tools to AI today? Or ask us anything.</label>
             <textarea id="ask-message" name="message" rows="4" maxlength="3500"></textarea>
           </div>
-          <div class="hp-field" aria-hidden="true">
+          <div class="contact-honeypot" aria-hidden="true">
             <label for="ask-website">Leave this empty</label>
             <input id="ask-website" name="website" type="text" tabindex="-1" autocomplete="off">
           </div>
           <div class="ask-actions">
-            <button type="submit" class="btn btn-primary" id="ask-submit">Send</button>
-            <p class="ask-status" id="ask-status" role="status" aria-live="polite"></p>
+            <button type="submit" class="button" id="ask-submit">Send</button>
+            <p class="ask-status" id="ask-status" role="status" aria-live="polite" aria-atomic="true"></p>
           </div>
           <p class="fine-print">Your message is emailed to our team and isn't stored on the site.</p>
-        </form>
-      </div>
-    </section>
+        <noscript><p>This form needs JavaScript to send your message.</p></noscript></form></div></section>
+<dialog class="video-dialog" id="video-dialog" aria-label="One-minute demo">
+<button class="video-close" type="button" data-video-close aria-label="Close">×</button>
+<video id="product-video" controls muted playsinline preload="none" poster="https://app.awesome-mcp.xyz/media/awesome-mcp-poster.jpg"><source src="https://app.awesome-mcp.xyz/media/awesome-mcp.webm" type="video/webm"><source src="https://app.awesome-mcp.xyz/media/awesome-mcp.mp4" type="video/mp4"></video>
+<p id="video-status" role="status" hidden>The video didn't load here. <a href="https://app.awesome-mcp.xyz/media/awesome-mcp.mp4">Open it (MP4)</a> or try again later.</p>
+</dialog>
+</main>
+<footer class="cl-footer"><div class="cl-wrap"><div class="cl-footer-top"><a class="cl-brand" href="/" aria-label="Awesome MCP home" translate="no"><svg class="cl-mark" viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg><span>Awesome MCP</span></a><nav class="cl-footer-links" aria-label="Footer navigation"><a href="/">Home</a><a href="https://app.awesome-mcp.xyz/integrations">Integrations</a><a href="/#ask">Ask a question</a><a href="https://app.awesome-mcp.xyz/privacy">Privacy</a><a href="https://app.awesome-mcp.xyz/terms">Terms</a><a href="https://github.com/boarlabsxyz/awesome-mcp">GitHub</a></nav></div><div class="cl-footer-bottom"><span>Built by Boar Labs · Source available under the Elastic License 2.0</span></div></div></footer>
+<noscript><style>.demo-switch,.demo-disconnect,.demo-reset { display:none; }</style><p class="wrap">JavaScript is off. The control illustrations are static.</p></noscript>
 
-    <!-- Closing -->
-    <section class="closing" aria-labelledby="closing-title">
-      <div class="container">
-        <h2 id="closing-title">Connect your tools. Keep the keys.</h2>
-        <p class="section-lead">A sign-in, one approval and one pasted URL, and an off switch for each.</p>
-        <div class="hero-ctas">
-          <a href="https://app.awesome-mcp.xyz/login?mode=register" class="btn btn-primary">Create account</a>
-          <a href="#ask" class="btn btn-secondary">Tell us what you'd connect</a>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="site-footer">
-    <div class="container">
-      <a href="/" class="brand" translate="no">
-        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0070f3"/><path d="M11 10c-2.5 1.6-4 3.7-4 6s1.5 4.4 4 6M21 10c2.5 1.6 4 3.7 4 6s-1.5 4.4-4 6" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="16" cy="16" r="2.6" fill="#fff"/></svg>
-        Awesome MCP
-      </a>
-      <small>&copy; 2026 <span translate="no">Awesome MCP</span> · Built by <span translate="no">Boar Labs</span> · Source available under the Elastic License 2.0</small>
-      <nav aria-label="Footer">
-        <a href="#why">Why Awesome MCP</a>
-        <a href="https://app.awesome-mcp.xyz/integrations">Integrations</a>
-        <a href="#security">Security</a>
-        <a href="https://app.awesome-mcp.xyz/updates">Updates</a>
-        <a href="https://github.com/boarlabsxyz/awesome-mcp" translate="no">GitHub</a>
-        <a href="#ask">Ask a question</a>
-        <a href="/privacy">Privacy</a>
-        <a href="/terms">Terms</a>
-        <a href="https://app.awesome-mcp.xyz/login">Sign in</a>
-      </nav>
-    </div>
-  </footer>
-
-  <div class="cookie-note" id="cookie-note" role="region" aria-label="Cookie notice" hidden>
-    <span>We use only the cookies needed to sign you in. No tracking or advertising. <a href="/privacy">Privacy Policy</a></span>
-    <button type="button" id="cookie-ok">OK</button>
-  </div>
-
-  <script>
-    (function () {
-      var note = document.getElementById('cookie-note');
-      try { if (localStorage.getItem('cookie-notice-ok') === '1') return; } catch (e) {}
-      note.hidden = false;
-      document.getElementById('cookie-ok').addEventListener('click', function () {
-        try { localStorage.setItem('cookie-notice-ok', '1'); } catch (e) {}
-        note.hidden = true;
+<script>
+(() => {
+  document.documentElement.classList.add('js');
+  const menu = document.querySelector('.cl-menu');
+  const nav = document.getElementById('main-nav');
+  function closeMenu(focus = false) {
+    menu.setAttribute('aria-expanded', 'false'); menu.textContent = 'Menu'; nav.classList.remove('is-open');
+    if (focus) menu.focus();
+  }
+  menu.addEventListener('click', () => {
+    const open = menu.getAttribute('aria-expanded') !== 'true';
+    menu.setAttribute('aria-expanded', String(open)); menu.textContent = open ? 'Close' : 'Menu'; nav.classList.toggle('is-open', open);
+    // The links come before the button, so Tab from it would skip them: start on the first one.
+    if (open) nav.querySelector('a')?.focus();
+  });
+  nav.addEventListener('click', e => { if (e.target.closest('a')) closeMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') closeMenu(true); });
+})();
+</script>
+<script>
+(() => {
+  const boards = document.querySelectorAll('.switchboard');
+  boards.forEach(board => {
+    const feedback = board.querySelector('[role="status"]');
+    const switches = [...board.querySelectorAll('.demo-switch')];
+    switches.forEach(button => button.addEventListener('click', () => {
+      const on = button.getAttribute('aria-pressed') !== 'true';
+      button.setAttribute('aria-pressed', String(on));
+      button.querySelector('.switch-state').textContent = button.dataset.kind === 'channel' ? (on ? 'Allowed' : 'Blocked') : (on ? 'On' : 'Off');
+      const state = button.dataset.kind === 'channel' ? (on ? 'allowed' : 'blocked') : (on ? 'on' : 'off');
+      feedback.textContent = `${button.dataset.name} is ${state} in this illustration. Other controls are unchanged.`;
+    }));
+    board.querySelectorAll('.demo-disconnect').forEach(button => button.addEventListener('click', () => {
+      button.textContent = 'Disconnected'; button.disabled = true;
+      feedback.textContent = `${button.dataset.name} is disconnected in this illustration. Other connections are unchanged.`;
+    }));
+    board.querySelector('.demo-reset').addEventListener('click', () => {
+      switches.forEach(button => {
+        const on = button.dataset.initial !== 'false';
+        button.setAttribute('aria-pressed', String(on)); button.querySelector('.switch-state').textContent = button.dataset.kind === 'channel' ? (on ? 'Allowed' : 'Blocked') : (on ? 'On' : 'Off');
       });
-    })();
+      board.querySelectorAll('.demo-disconnect').forEach(button => { button.disabled = false; button.textContent = 'Disconnect'; });
+      feedback.textContent = 'Illustration reset. All controls are back to their starting state.';
+    });
+  });
+  const video = document.getElementById('product-video');
+  const videoStatus = document.getElementById('video-status');
+  const unavailable = () => { if (videoStatus) videoStatus.hidden = false; };
+  // The browser falls back to the next <source> when one fails, so only the
+  // last one failing means nothing will play.
+  const sources = video.querySelectorAll('source');
+  video.addEventListener('error', unavailable);
+  if (sources.length) sources[sources.length - 1].addEventListener('error', unavailable);
 
-    // Example tabs. Without JS the first example stays visible, which is enough.
-    (function () {
-      var tabs = Array.prototype.slice.call(document.querySelectorAll('.example-tab'));
-      function select(tab, focus) {
-        tabs.forEach(function (t) {
-          var on = t === tab;
-          t.setAttribute('aria-selected', on ? 'true' : 'false');
-          t.tabIndex = on ? 0 : -1;
-          document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
-        });
-        if (focus) tab.focus();
-      }
-      tabs.forEach(function (tab, i) {
-        tab.addEventListener('click', function () { select(tab, false); });
-        tab.addEventListener('keydown', function (e) {
-          var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-          if (d) { e.preventDefault(); select(tabs[(i + d + tabs.length) % tabs.length], true); }
-        });
-      });
-    })();
+})();
+</script>
+<script>
     // "Ask a question" form → POST /api/contact (src/website/contactForm.ts).
     (function () {
       var form = document.getElementById('ask-form');
       if (!form) return;
       var status = document.getElementById('ask-status');
       var button = document.getElementById('ask-submit');
+      var emailErr = document.getElementById('ask-email-error');
+      function emailError(text) {
+        emailErr.textContent = text; emailErr.hidden = !text;
+        if (text) form.elements.email.setAttribute('aria-invalid', 'true'); else form.elements.email.removeAttribute('aria-invalid');
+      }
+      form.elements.email.addEventListener('input', function () { if (!emailErr.hidden) emailError(''); });
       function say(text, isError) {
         status.textContent = text;
         status.classList.toggle('is-error', !!isError);
       }
       form.addEventListener('submit', function (e) {
         e.preventDefault();
-        var email = form.email.value.trim();
+        var email = form.elements.email.value.trim();
         var picked = Array.prototype.slice.call(form.querySelectorAll('input[name="tool"]:checked')).map(function (c) { return c.value; });
-        var text = form.message.value.trim();
-        var control = form.querySelector('input[name="control"]:checked');
+        var text = form.elements.message.value.trim();
         var lines = [];
         if (picked.length) lines.push('Would connect first: ' + picked.join(', '));
+        var control = form.querySelector('input[name="control"]:checked');
         if (control) lines.push('Control over what the AI reads: ' + control.value);
         var message = lines.join('\n') + (lines.length && text ? '\n\n' : '') + text;
-        if (!form.email.checkValidity() || !email) { say('Enter a valid email address, so we can reply.', true); form.email.focus(); return; }
-        if (message.length < 5) { say('Pick an answer or write a few words first.', true); form.message.focus(); return; }
+        if (!form.elements.email.checkValidity() || !email) { emailError('Enter a valid email address, so we can reply.'); form.elements.email.focus(); return; }
+        emailError('');
+        if (message.length < 5) { say('Pick an answer or write a few words first.', true); form.elements.message.focus(); return; }
         button.disabled = true;
         say('Sending…', false);
-        fetch('/api/contact', {
+        fetch('https://app.awesome-mcp.xyz/api/contact', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            email: email, name: form.name.value.trim(), message: message,
-            website: form.website.value, page: location.pathname
+            email: email, name: form.elements.name.value.trim(), message: message,
+            website: form.elements.website.value, page: location.pathname
           })
         }).then(function (res) {
           return res.json().catch(function () { return {}; }).then(function (body) {
@@ -1142,6 +923,169 @@
         }).then(function () { button.disabled = false; });
       });
     })();
-  </script>
+</script>
+<div class="cookie-note" id="cookie-note" role="region" aria-label="Cookie notice" hidden>
+    <span>We use only the cookies needed to sign you in. No tracking or advertising. <a href="https://app.awesome-mcp.xyz/privacy">Privacy Policy</a></span>
+    <button type="button" id="cookie-ok">OK</button>
+  </div>
+<script>
+(function(){
+  var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Walkthroughs (.tour): one step at a time, arrows and dots, each step a timeline.
+  // A step's elements use data-t/data-until (show), data-keep (keep layout while hidden),
+  // data-type (type text), data-off (cover fades out), data-wipe="t,dur", data-press="t;t",
+  // and a .tour-cam (data-cam "t,scale,x,y[,l]") and .tour-cursor (data-path "t,x,y[,c]" or "t,@id[,c]").
+  function keys(str){ return (str||'').split(';').filter(Boolean).map(function(p){ return p.trim().split(','); }); }
+  function ease(u){ return u*u*(3-2*u); }
+  function clamp(v){ return v<0?0:v>1?1:v; }
+  function centerOf(el, stop){
+    var x=el.offsetWidth/2, y=el.offsetHeight/2;
+    while(el && el!==stop){ x+=el.offsetLeft; y+=el.offsetTop; el=el.offsetParent; }
+    return [x,y];
+  }
+  function at(list, t, value){ // list of keyframes; value(k) -> number array; eased between keys
+    if(!list.length) return null;
+    if(t<=+list[0][0]) return value(list[0]);
+    for(var i=1;i<list.length;i++){
+      if(t<=+list[i][0]){
+        var a=list[i-1], b=list[i], u=(t-a[0])/(b[0]-a[0]||1);
+        if(b[b.length-1]!=='l') u=ease(u);
+        var va=value(a), vb=value(b);
+        return va.map(function(v,j){ return v+(vb[j]-v)*u; });
+      }
+    }
+    return value(list[list.length-1]);
+  }
+  function prep(s){
+    s.dur=+s.dataset.dur||8;
+    s.items=[].slice.call(s.querySelectorAll('[data-t]'));
+    s.items.forEach(function(e){ if(e.dataset.type) e._full=e.textContent; });
+    s.offs=[].slice.call(s.querySelectorAll('[data-off]'));
+    s.wipes=[].slice.call(s.querySelectorAll('[data-wipe]'));
+    s.presses=[].slice.call(s.querySelectorAll('[data-press]'));
+    s.cam=s.querySelector('.tour-cam'); s.camKeys=keys(s.cam&&s.cam.dataset.cam); s.camKeysM=keys(s.cam&&s.cam.dataset.camM);
+    s.cursor=s.querySelector('.tour-cursor'); s.path=keys(s.cursor&&s.cursor.dataset.path);
+    s.ring=s.cursor&&s.cursor.querySelector('.ring');
+    s.urls=(s.dataset.urls||'').split(';').filter(Boolean).map(function(p){ var i=p.indexOf('|'); return [+p.slice(0,i), p.slice(i+1)]; });
+  }
+  function render(s, t, phone){
+    s.items.forEach(function(e){
+      var t0=+e.dataset.t, u=e.dataset.until?+e.dataset.until:1e9, on=t>=t0&&t<u;
+      if(e.hasAttribute('data-keep')) e.style.visibility=on?'':'hidden'; else e.style.display=on?'':'none';
+      if(!on) return;
+      var p=Math.min(clamp((t-t0)/.25), clamp((u-t)/.25));
+      e.style.opacity=p;
+      if(e.classList.contains('pop')) e.style.transform='scale('+(.96+.04*p)+')';
+      if(e._full!=null){ var n=Math.ceil(clamp((t-t0)/+e.dataset.type)*e._full.length); if(e.textContent.length!==n) e.textContent=e._full.slice(0,n); }
+    });
+    s.offs.forEach(function(e){ var o=clamp(1-(t-+e.dataset.off)/.35); e.style.opacity=o; e.style.visibility=o>0?'':'hidden'; });
+    s.wipes.forEach(function(e){ var w=e.dataset.wipe.split(','); e.style.transform='scaleY('+(1-ease(clamp((t-w[0])/w[1])))+')'; });
+    s.presses.forEach(function(e){ var on=e.dataset.press.split(';').some(function(pt){ return t>=+pt&&t<+pt+.25; }); e.classList.toggle('is-pressed', on); });
+    var ck=(phone&&s.camKeysM.length)?s.camKeysM:s.camKeys;
+    if(s.cam&&ck.length){
+      // a key is "t,scale,x,y[,l]" or "t,scale,@id[,dx,dy]" (centre on an element); the view never leaves the content
+      var c=at(ck,t,function(k){ if(k[2]&&k[2].charAt(0)==='@'){ var el=document.getElementById(k[2].slice(1)); var pt=el?centerOf(el,s.cam):[400,250]; return [+k[1],pt[0]+(+k[3]||0),pt[1]+(+k[4]||0)]; } return [+k[1],+k[2],+k[3]]; });
+      var W=800, H=s.cam.offsetHeight||500, hw=400/c[0], hh=250/c[0];
+      var x=W>2*hw?Math.min(Math.max(c[1],hw),W-hw):W/2, y=H>2*hh?Math.min(Math.max(c[2],hh),H-hh):H/2;
+      s.cam.style.transform='translate('+(400-x*c[0])+'px,'+(250-y*c[0])+'px) scale('+c[0]+')';
+    }
+    if(s.cursor&&s.path.length){
+      var pos=at(s.path,t,function(k){ if(k[1].charAt(0)==='@'){ var el=document.getElementById(k[1].slice(1)); return el?centerOf(el,s.cam):[0,0]; } return [+k[1],+k[2]]; });
+      s.cursor.style.transform='translate('+(pos[0]-6)+'px,'+(pos[1]-4)+'px)';
+      var ring=0;
+      s.path.forEach(function(k){ if(k.indexOf('c')>1){ var d=(t-+k[0])/.45; if(d>=0&&d<1) ring=d; } });
+      if(s.ring){ s.ring.style.opacity=ring?1-ring:0; s.ring.style.transform='scale('+(.4+ring*.8)+')'; }
+    }
+  }
+  var tours=[];
+  document.querySelectorAll('.tour').forEach(function(root){
+    var view=root.querySelector('.tour-view'), slides=[].slice.call(root.querySelectorAll('.tour-slide')), n=slides.length;
+    var head=root.querySelector('.tour-head'), num=root.querySelector('.tour-num'), title=root.querySelector('.tour-title'), desc=root.querySelector('.tour-desc');
+    var url=root.querySelector('.tour-url'), dots=root.querySelector('.tour-dots');
+    var tour={root:root, idx:0, t:0, auto:!reduce, visible:true, paused:false};
+    // Pause keeps the current frame; it also stops the steps rotating (WCAG 2.2.2).
+    // Keyboard focus entering the walkthrough pauses it, so a step never changes while being read.
+    var pauseBtn=null;
+    function setPaused(p){
+      tour.paused=p;
+      if(!pauseBtn) return;
+      pauseBtn.setAttribute('aria-label', p?'Play walkthrough':'Pause walkthrough');
+      pauseBtn.innerHTML=p?'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>':'<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>';
+    }
+    if(!reduce){
+      pauseBtn=document.createElement('button'); pauseBtn.type='button'; pauseBtn.className='tour-arrow tour-pause';
+      root.querySelector('.tour-nav').appendChild(pauseBtn);
+      setPaused(false);
+      pauseBtn.addEventListener('click',function(){ setPaused(!tour.paused); if(!tour.paused) tour.auto=true; });
+      root.addEventListener('focusin',function(e){
+        if(e.target===pauseBtn) return;
+        var keyboard=true; try{ keyboard=e.target.matches(':focus-visible'); }catch(_){}
+        if(keyboard) setPaused(true);
+      });
+    }
+    function equalize(){ // every step's heading takes the same height, so nothing below it jumps
+      head.style.minHeight='';
+      var cur=[title.textContent, desc.textContent], max=0;
+      slides.forEach(function(x){ title.textContent=x.dataset.title; desc.textContent=x.dataset.desc; max=Math.max(max, head.offsetHeight); });
+      title.textContent=cur[0]; desc.textContent=cur[1];
+      head.style.minHeight=max+'px';
+    }
+    function fit(){
+      view.style.setProperty('--k', view.clientWidth/800);
+      tour.phone=view.clientWidth<520; root.classList.toggle('is-phone', tour.phone);
+      equalize();
+    }
+    if('ResizeObserver' in window) new ResizeObserver(fit).observe(view); else window.addEventListener('resize', fit);
+    fit();
+    slides.forEach(function(s,i){
+      prep(s);
+      s.setAttribute('role','group'); s.setAttribute('aria-roledescription','slide'); s.setAttribute('aria-label',(i+1)+' of '+n+': '+s.dataset.title);
+      var b=document.createElement('button'); b.type='button'; b.className='tour-dot'; b.setAttribute('aria-label','Step '+(i+1)+': '+s.dataset.title);
+      b.addEventListener('click',function(){ user(); go(i); }); dots.appendChild(b); s.dot=b;
+    });
+    // A chosen step plays through once and stays: no rotation after the visitor picks one.
+    function user(){ tour.auto=false; setPaused(false); head.setAttribute('aria-live','polite'); }
+    function go(i){
+      tour.idx=(i+n)%n; var s=slides[tour.idx];
+      tour.t=reduce?s.dur:0;
+      slides.forEach(function(x,j){ x.hidden=j!==tour.idx; x.dot.setAttribute('aria-current', j===tour.idx?'true':'false'); x.dot.style.setProperty('--p', 0); });
+      num.textContent=tour.idx+1; title.textContent=s.dataset.title; desc.textContent=s.dataset.desc;
+      draw();
+    }
+    function draw(){
+      var s=slides[tour.idx];
+      render(s, tour.t, tour.phone);
+      s.dot.style.setProperty('--p', clamp(tour.t/s.dur));
+      var u=s.urls.length?s.urls[0][1]:''; s.urls.forEach(function(x){ if(tour.t>=x[0]) u=x[1]; });
+      if(url.textContent!==u) url.textContent=u;
+    }
+    root.querySelector('.tour-prev').addEventListener('click',function(){ user(); go(tour.idx-1); });
+    root.querySelector('.tour-next').addEventListener('click',function(){ user(); go(tour.idx+1); });
+    root.addEventListener('keydown',function(e){
+      if(e.target.closest&&e.target.closest('input,textarea')) return;
+      if(e.key==='ArrowLeft'){ user(); go(tour.idx-1); } else if(e.key==='ArrowRight'){ user(); go(tour.idx+1); }
+    });
+    if('IntersectionObserver' in window){ new IntersectionObserver(function(es){ tour.visible=es[0].isIntersecting; },{threshold:.25}).observe(view); }
+    tour.step=function(dt){
+      if(reduce||tour.paused||!tour.visible||document.hidden) return;
+      var s=slides[tour.idx]; tour.t+=dt;
+      if(tour.t>=s.dur){ if(tour.auto){ go(tour.idx+1); return; } tour.t=s.dur; }
+      draw();
+    };
+    tour.seek=function(i,t){ go(i); tour.t=t; draw(); }; // for screenshots
+    root.__tour=tour; tours.push(tour);
+    go(0);
+  });
+  if(tours.length&&!reduce){
+    var last=null;
+    var loop=function(ts){ if(last!==null){ var dt=Math.min(.1,(ts-last)/1000); tours.forEach(function(x){ x.step(dt); }); } last=ts; requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  }
+  var dlg=document.getElementById('video-dialog'), vid=document.getElementById('product-video');
+  document.querySelectorAll('[data-video-open]').forEach(function(b){ b.addEventListener('click',function(){ if(dlg.showModal){ dlg.showModal(); } else { dlg.setAttribute('open',''); } vid.play().catch(function(){}); }); });
+  var closeBtn=document.querySelector('[data-video-close]'); if(closeBtn) closeBtn.addEventListener('click',function(){ vid.pause(); dlg.close(); });
+  if(dlg) dlg.addEventListener('close',function(){ vid.pause(); });
+})();
+</script>
 </body>
 </html>

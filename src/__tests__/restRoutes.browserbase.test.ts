@@ -12,6 +12,9 @@ import { createWebOnlyApp } from '../website/webServer.js';
 import { createOrUpdateUser, getUserByGoogleId, UserTokens } from '../userStore.js';
 import { createMcpInstance, GoogleTokens } from '../mcpConnectionStore.js';
 import { createMcpCatalog } from '../mcpCatalogStore.js';
+import { __setReleaseCheckDelayForTests } from '../browserbase/apiHelpers.js';
+
+__setReleaseCheckDelayForTests(0);
 
 if (!process.env.GOOGLE_CREDENTIALS) {
   process.env.GOOGLE_CREDENTIALS = JSON.stringify({
@@ -268,6 +271,8 @@ describe('REST data plane: Browserbase handlers', () => {
     assert.equal(res.status, 200);
     assert.equal(res.body.released, true);
     assert.equal(res.body.sessionId, 'sess-1');
+    // Accepted is not ended: the session still reads REQUEST_RELEASE here.
+    assert.equal(res.body.billingStopped, null);
     assert.equal(JSON.parse(calls[0].body ? JSON.stringify(calls[0].body) : '{}').status, 'REQUEST_RELEASE');
   });
 

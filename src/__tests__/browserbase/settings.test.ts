@@ -107,7 +107,10 @@ describe('Browserbase settings', () => {
   it('end releases the session too, and only then says billing stopped', async () => {
     const proxy = async () => 'ok';
     let released = 0;
-    const ok = await opEnd(proxy as any, { releaseSession: async () => { released++; } } as any, { sessionId: 's1' });
+    const ok = await opEnd(proxy as any, {
+      releaseSession: async () => { released++; },
+      getSession: async () => ({ id: 's1', status: 'COMPLETED' }),
+    } as any, { sessionId: 's1' });
     assert.equal(released, 1);
     assert.match(ok, /no longer billing/);
     const failed = await opEnd(proxy as any, { releaseSession: async () => { throw new Error('409'); } } as any, { sessionId: 's1' });

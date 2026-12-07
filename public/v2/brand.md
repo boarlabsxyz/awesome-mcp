@@ -6,7 +6,9 @@ Common Line treats a software connection as a piece of shared workshop equipment
 
 The accent is now **Forest `#244C3E`**. Its low saturation and depth make the page quiet while the brown ink and warm paper retain warmth. Green also connects naturally to the switchboard's enabled state. The hero is paper with ink type, rather than a solid accent field. Sage is a supporting surface, not a second competing accent. There is no saffron or yellow in the identity.
 
-This is a local site in `public/v2/`: landing, integrations, login, email confirmation, updates, Privacy Policy, Terms and dashboard. Production paths are mapped to these replacements by the preview proxy. The original product pages are unchanged.
+Every public page uses this design at its production path: `public/index.html` (landing, hosted on awesome-mcp.xyz), `integrations.html`, `login.html`, `verify.html`, `updates.html`, `privacy.html` and `terms.html`, plus the inline Account Not Found page in `webServer.ts`. Shared assets stay in `public/v2/` (`public.css`, `public.js`, `logo.svg`, `video-poster.svg`). `public/v2/dashboard.html` is still a preview; the signed-in dashboard keeps its own dark design for now.
+
+The app's `/` redirects to `/dashboard`, so pages served by the app link to the landing as `https://awesome-mcp.xyz/...`, and the landing links to the app, its assets and `/api/contact` as `https://app.awesome-mcp.xyz/...`.
 
 ## Palette and roles
 
@@ -83,7 +85,7 @@ The landing validates value with visitors, led by “Your data never stays with 
 
 The roadmap describes a team admin view coming soon to the self-hosted version, with SSO and a SOC 2 report still unavailable. Keep the plan caveats and avoid hosted administration or encryption claims. The validation form uses native tool checkboxes styled as toggle chips, an optional message, email, optional name and a honeypot. It composes “Would connect first: …” plus the visitor's message and posts JSON to `/api/contact` using the original validation and response wording. No control-preference question is included in this version.
 
-Every public page shares a calm Sage public-beta bar, the Boar Labs / MIT footer with legal links, and a cookie notice hidden until JavaScript runs. Dismissal uses local storage key `cookie-notice-ok`, with graceful behavior when storage is unavailable. Shared assets are `/v2/public.css` and `/v2/public.js`.
+Every public page shares a calm Sage public-beta bar, the Boar Labs / Elastic License 2.0 footer with legal links, and a cookie notice hidden until JavaScript runs. Dismissal uses local storage key `cookie-notice-ok`, with graceful behavior when storage is unavailable. Shared assets are `/v2/public.css` and `/v2/public.js`.
 
 The shared public navigation closes with Escape and returns focus. Native FAQ disclosures work without JavaScript, and navigation remains readable. Demo controls update local illustration state only, announce changes through polite live regions and have independent reset buttons per illustration. Transitions last 150 ms and are disabled for reduced motion. The authentication, catalog, updates and dashboard pages retain their original application scripts, with only generated label associations and the dashboard help-panel ARIA selector adjusted. Both Google sign-in marker blocks are preserved verbatim.
 
@@ -108,4 +110,4 @@ The value-validation update passed 93 structural and behavior checks: form paylo
 
 Rendered browser verification could not run because Chromium could not start in this sandbox. Responsive CSS targets 360 px and disables transitions and smooth scrolling for reduced motion, but rendered layout and contrast still need browser verification. Live OAuth providers and contact delivery were not exercised; form checks use mocked responses.
 
-Only files inside `public/v2/` were changed for this update. The application server currently serves `/privacy` and `/terms` from `public/`; mapping these routes to the new legal pages requires a change outside the authorized directory (or the existing preview proxy's route mapping).
+The pages now live at their production paths, so `/privacy` and `/terms` serve the Common Line legal pages directly.

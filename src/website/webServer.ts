@@ -310,14 +310,26 @@ function registerOAuthProxy(app: express.Express, resource: string, scopes: stri
       const user = allUsers.find(u => u.email === userinfo.email);
 
       if (!user) {
+        // Common Line palette (public/v2/brand.md), inline because this page
+        // is built here rather than served from public/. The email comes from
+        // the identity provider, so it is escaped like any other input.
         res.status(403).send(`
           <!DOCTYPE html>
-          <html><head><title>Account Not Found</title>
-          <style>body { font-family: system-ui, sans-serif; max-width: 600px; margin: 50px auto; padding: 20px; } h1 { color: #c53030; } a { color: #2563eb; }</style>
-          </head><body>
+          <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="theme-color" content="#F8F6F0"><title>Account Not Found - Awesome MCP</title>
+          <style>
+            body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1.5rem; box-sizing: border-box; background: #F8F6F0; color: #302723; font: 400 1rem/1.65 'Public Sans', Arial, sans-serif; }
+            main { max-width: 34rem; background: #FFFEFA; border: 1px solid #A99A8D; padding: 2.5rem; }
+            h1 { font: 400 2.25rem/1.12 Georgia, serif; margin: 0 0 1rem; }
+            p { margin: 0; color: #665C55; }
+            strong { color: #302723; font-weight: 600; word-break: break-all; }
+            a { color: #244C3E; }
+            a:focus-visible { outline: 3px solid #244C3E; outline-offset: 5px; }
+          </style>
+          </head><body><main>
           <h1>Account Not Found</h1>
-          <p>No account found for <strong>${userinfo.email}</strong>. Please register on the <a href="${resource}/dashboard">dashboard</a> first.</p>
-          </body></html>
+          <p>No account found for <strong>${escapeHtml(userinfo.email)}</strong>. Please register on the <a href="${escapeHtml(`${resource}/dashboard`)}">dashboard</a> first.</p>
+          </main></body></html>
         `);
         return;
       }
@@ -377,8 +389,8 @@ import { instanceIdFromPath, instancePathToQuery, instanceResourceMetadataRoute,
 import { createSession, getSession, deleteSession, Session } from './sessionStore.js';
 import { consumeLoginAttempt, resetLoginAttempts, RateLimitVerdict, LOGIN_RATE_LIMIT } from './loginRateLimit.js';
 import { sendMail, isMailConfigured, MailNotConfiguredError } from './mailer.js';
-import { verificationEmail, alreadyRegisteredEmail } from './authEmails.js';
-import { parseContactRequest, contactEmail, contactRecipient, CONTACT_ACCEPTED, CONTACT_LIMITS } from './contactForm.js';
+import { verificationEmail, alreadyRegisteredEmail, escapeHtml } from './authEmails.js';
+import { parseContactRequest, contactEmail, contactRecipient, contactFormOrigins, CONTACT_ACCEPTED, CONTACT_LIMITS } from './contactForm.js';
 import { createPendingRegistration, consumePendingRegistration, deletePendingRegistration, restorePendingRegistration, PENDING_REGISTRATION } from './pendingRegistrationStore.js';
 import { lookupRestToken, lookupRestTokenRecord } from './restTokenStore.js';
 import { mapSlackErrorToHttpStatus, slackWriteErrorStatus } from './slackErrorMapper.js';
@@ -1536,7 +1548,28 @@ function registerSharedRoutes(app: express.Express): void {
   // "Ask a question" form on the public pages (src/website/contactForm.ts).
   // The question is mailed to CONTACT_EMAIL and kept nowhere: no table, and
   // the only log line says that a question went out, never what it said.
-  app.post('/api/contact', express.json({ limit: '16kb' }), async (req: Request, res: Response) => {
+  //
+  // The landing is hosted on its own domain and posts here cross-origin, so an
+  // allowed Origin gets CORS headers on every answer, errors included: without
+  // them the browser hides a 202 and the visitor retries a question already sent.
+  // No credentials: the form needs no cookies.
+  const contactCors = (req: Request, res: Response, next: NextFunction): void => {
+    res.vary('Origin');
+    const origin = req.headers.origin;
+    if (typeof origin === 'string' && contactFormOrigins().has(origin)) {
+      res.set('Access-Control-Allow-Origin', origin);
+    }
+    next();
+  };
+  app.options('/api/contact', contactCors, (_req: Request, res: Response) => {
+    if (res.get('Access-Control-Allow-Origin')) {
+      res.set('Access-Control-Allow-Methods', 'POST');
+      res.set('Access-Control-Allow-Headers', 'Content-Type');
+      res.set('Access-Control-Max-Age', '600');
+    }
+    res.sendStatus(204);
+  });
+  app.post('/api/contact', contactCors, express.json({ limit: '16kb' }), async (req: Request, res: Response) => {
     const parsed = parseContactRequest(req.body);
     if (!parsed.ok) {
       res.status(400).json({ error: parsed.error });
@@ -1599,8 +1632,25 @@ function registerSharedRoutes(app: express.Express): void {
     void sendSigninPage(res, 'login.html');
   });
 
-  // Dashboard - always serve the page (JS handles auth via /api/me)
-  app.get('/dashboard', (_req, res) => {
+  // Dashboard - always serve the page (JS handles auth via /api/me).
+  // A signed-out visit with ?add=<slug> (a Connect link on /integrations)
+  // parks the URL like /connect does, so the sign-in that follows, Google or
+  // email, comes back to that connector's setup instead of the bare dashboard.
+  app.get('/dashboard', async (req, res) => {
+    if (typeof req.query.add === 'string' && req.query.add !== '') {
+      const sessionId = req.signedCookies?.session;
+      const session = sessionId ? await getSession(sessionId).catch(() => null) : null;
+      const parkable = sanitizePostLoginRedirect(req.originalUrl);
+      if ((!session || session.expiresAt < Date.now()) && parkable) {
+        res.cookie(POST_LOGIN_REDIRECT_COOKIE, parkable, {
+          signed: true,
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          maxAge: POST_LOGIN_REDIRECT_MAX_AGE,
+        });
+      }
+    }
     void sendSigninPage(res, 'dashboard.html');
   });
 
