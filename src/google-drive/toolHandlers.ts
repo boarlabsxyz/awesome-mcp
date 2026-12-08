@@ -484,10 +484,22 @@ export async function handleCreateFolder(
   }
 }
 
+/**
+ * Removes what the connection's access rules hide from a listing and says how
+ * many it removed (src/google-drive/accessRules.ts). Absent: nothing is hidden.
+ */
+export type ListingFilter = <T extends { id?: string | null }>(items: readonly T[]) => Promise<{ kept: T[]; hidden: number }>;
+
+/** The line a listing ends with when rules hid part of it. */
+function hiddenLine(hidden: number): string {
+  return hidden > 0 ? `\n${hidden} result${hidden === 1 ? '' : 's'} hidden by this connection's access rules.` : '';
+}
+
 export async function handleListFolderContents(
   drive: drive_v3.Drive,
   args: { folderId: string; includeSubfolders: boolean; includeFiles: boolean; maxResults: number; pageToken?: string } & SharedDriveArgs,
-  log: Log
+  log: Log,
+  filter?: ListingFilter,
 ): Promise<string> {
   log.info(`Listing contents of folder: ${args.folderId}`);
   if (!args.includeSubfolders && !args.includeFiles) {
@@ -505,14 +517,21 @@ export async function handleListFolderContents(
       fields: 'nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink,owners(displayName),driveId)',
       ...buildSharedDriveParams(args),
     });
-    const items = response.data.files || [];
-    if (items.length === 0) return "The folder is empty or you don't have permission to view its contents.";
+    const listed = response.data.files || [];
+    const { kept: items, hidden } = filter ? await filter(listed) : { kept: listed, hidden: 0 };
+    const more = response.data.nextPageToken
+      ? ` MORE remain — call again with pageToken "${response.data.nextPageToken}".`
+      : '';
+    // Never "empty" when the rules hid what was there.
+    if (items.length === 0 && hidden > 0) return `No items shown.${hiddenLine(hidden)}${more}`;
+    if (items.length === 0 && !more) return "The folder is empty or you don't have permission to view its contents.";
     let result = `Contents of folder (${items.length} item${items.length !== 1 ? 's' : ''}):\n\n`;
     // A full page used to end here with no hint that more existed, which read
     // as the whole folder.
     if (response.data.nextPageToken) {
       result = `Contents of folder (first ${items.length} items; MORE remain — call again with pageToken "${response.data.nextPageToken}"):\n\n`;
     }
+    if (hidden > 0) result += `${hiddenLine(hidden).trimStart()}\n\n`;
     const folders = items.filter(i => i.mimeType === 'application/vnd.google-apps.folder');
     const files = items.filter(i => i.mimeType !== 'application/vnd.google-apps.folder');
     if (folders.length > 0 && args.includeSubfolders) {
@@ -762,7 +781,8 @@ export async function handleCreateFromTemplate(
 export async function handleListSharedDrives(
   drive: drive_v3.Drive,
   args: { maxResults: number; query?: string },
-  log: Log
+  log: Log,
+  filter?: (drives: drive_v3.Schema$Drive[]) => { kept: drive_v3.Schema$Drive[]; hidden: number },
 ): Promise<string> {
   log.info(`Listing shared drives. Query: ${args.query || 'none'}, Max: ${args.maxResults}`);
   try {
@@ -771,7 +791,9 @@ export async function handleListSharedDrives(
       q: args.query ? `name contains '${escapeDriveQueryLiteral(args.query)}'` : undefined,
       fields: 'drives(id,name,createdTime,capabilities)',
     });
-    const drives = response.data.drives || [];
+    const listed = response.data.drives || [];
+    const { kept: drives, hidden } = filter ? filter(listed) : { kept: listed, hidden: 0 };
+    if (drives.length === 0 && hidden > 0) return `No shared drives shown.${hiddenLine(hidden)}`;
     if (drives.length === 0) {
       return args.query
         ? `No shared drives found matching "${args.query}".`
@@ -785,7 +807,7 @@ export async function handleListSharedDrives(
       result += `   Can Edit: ${capabilities.canEdit ? 'Yes' : 'No'}\n   Can Manage Members: ${capabilities.canManageMembers ? 'Yes' : 'No'}\n\n`;
     });
     result += `\nUse a Drive ID with other tools (e.g., listFolderContents, listGoogleDocs) to browse shared drive contents.`;
-    return result;
+    return result + hiddenLine(hidden);
   } catch (error: any) {
     log.error(`Error listing shared drives: ${error.message || error}`);
     if (error.code === 403) throw new UserError("Permission denied. Make sure you have granted Google Drive access to the application.");

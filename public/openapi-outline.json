@@ -2334,6 +2334,15 @@
               "type": "string"
             },
             "description": "The attachment UUID"
+          },
+          {
+            "name": "documentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A document in an allowed collection whose content embeds this attachment. Required while the connection's access rules limit collections; otherwise ignored."
           }
         ],
         "responses": {

@@ -24485,6 +24485,15 @@
               "type": "string"
             },
             "description": "The attachment UUID"
+          },
+          {
+            "name": "documentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A document in an allowed collection whose content embeds this attachment. Required while the connection's access rules limit collections; otherwise ignored."
           }
         ],
         "responses": {
@@ -46230,6 +46239,10 @@
           "associateToObjectId": {
             "type": "string",
             "description": "ID of the record to attach the activity to. Must be given together with associateToObjectType."
+          },
+          "ownerId": {
+            "type": "string",
+            "description": "HubSpot owner ID to set as the activity's hubspot_owner_id. Required in practice when this connection's access rules limit owners or teams: an activity owned by no one is outside them."
           }
         }
       },
@@ -46280,6 +46293,10 @@
           "associateToObjectId": {
             "type": "string",
             "description": "ID of the record to attach the activity to. Must be given together with associateToObjectType."
+          },
+          "ownerId": {
+            "type": "string",
+            "description": "HubSpot owner ID to set as the activity's hubspot_owner_id. Required in practice when this connection's access rules limit owners or teams: an activity owned by no one is outside them."
           }
         }
       },
@@ -46340,6 +46357,10 @@
           "associateToObjectId": {
             "type": "string",
             "description": "ID of the record to attach the activity to. Must be given together with associateToObjectType."
+          },
+          "ownerId": {
+            "type": "string",
+            "description": "HubSpot owner ID to set as the activity's hubspot_owner_id. Required in practice when this connection's access rules limit owners or teams: an activity owned by no one is outside them."
           }
         }
       },
@@ -46572,6 +46593,10 @@
           "associateToObjectId": {
             "type": "string",
             "description": "ID of the record to attach this activity to."
+          },
+          "ownerId": {
+            "type": "string",
+            "description": "HubSpot owner ID to set as the activity's hubspot_owner_id. Required in practice when this connection's access rules limit owners or teams: an activity owned by no one is outside them."
           }
         }
       },
@@ -46787,6 +46812,10 @@
           "associateToObjectId": {
             "type": "string",
             "description": "ID of the record to attach the email to. Must be given together with associateToObjectType."
+          },
+          "ownerId": {
+            "type": "string",
+            "description": "HubSpot owner ID to set as the activity's hubspot_owner_id. Required in practice when this connection's access rules limit owners or teams: an activity owned by no one is outside them."
           }
         }
       },

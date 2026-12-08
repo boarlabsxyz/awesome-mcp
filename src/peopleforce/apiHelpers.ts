@@ -19,6 +19,7 @@
 
 import { UserError } from 'fastmcp';
 import { UserSession } from '../userSession.js';
+import { AccessRuleDenied } from '../accessRules/core.js';
 
 const DEFAULT_BASE_URL = process.env.PEOPLEFORCE_BASE_URL || 'https://app.peopleforce.io/api/public/v2';
 
@@ -649,6 +650,11 @@ export type PeopleForceListResponse<T> = {
   metadata?: { pagination?: PeopleForcePagination };
 };
 
+export type PeopleForceClientOptions = {
+  /** Rewrites each parsed JSON response (the access rules' key-stripping). */
+  transformResponse?: (payload: unknown, path: string) => unknown;
+};
+
 export class PeopleForceClient {
   public readonly baseUrl: string;
   /** v3 base for the Recruitment API (candidates, vacancies, applications). */
@@ -656,7 +662,15 @@ export class PeopleForceClient {
   /** Public Careers API base (published job descriptions). */
   public readonly careersBaseUrl: string;
 
-  constructor(private token: string, baseUrl?: string) {
+  /**
+   * Applied to every parsed JSON response before any caller sees it. The
+   * access rules install their key-stripping here (src/peopleforce/accessRules.ts),
+   * so a hidden key cannot reach a formatter or a REST body by any path.
+   */
+  private readonly transformResponse?: (payload: unknown, path: string) => unknown;
+
+  constructor(private token: string, baseUrl?: string, options: PeopleForceClientOptions = {}) {
+    this.transformResponse = options.transformResponse;
     this.baseUrl = (baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
     this.recruitmentBaseUrl = deriveRecruitmentBaseUrl(this.baseUrl);
     this.careersBaseUrl = deriveCareersBaseUrl(this.baseUrl);
@@ -724,7 +738,8 @@ export class PeopleForceClient {
     }
     if (res.status === 204) return undefined as unknown as T;
     if (res.headers.get('content-type')?.includes('application/json')) {
-      return (await res.json()) as T;
+      const json = await res.json();
+      return (this.transformResponse ? this.transformResponse(json, path) : json) as T;
     }
     return undefined as unknown as T;
   }
@@ -2322,6 +2337,9 @@ export function getPeopleForceClient(session?: UserSession): PeopleForceClient {
 }
 
 export function mapPeopleForceError(prefix: string, error: any, log: PeopleForceToolLog): never {
+  // A refusal by the connection's own access rules already names the rule to
+  // edit; prefixing it or mapping its 403 to "check your key" would hide that.
+  if (error instanceof AccessRuleDenied) throw error;
   log.error(`${prefix}: ${error?.message ?? error}`);
   if (error?.status === 401 || error?.status === 403) {
     throw new UserError(`${prefix}: not authorized. Check that your PeopleForce API key is valid.`);

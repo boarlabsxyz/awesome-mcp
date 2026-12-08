@@ -22,6 +22,7 @@ Service-specific rules and limitations live next to the code, in nested `CLAUDE.
 - `src/google-drive/CLAUDE.md` — Google Drive: search, change feed, upload
 - `src/google-gmail/CLAUDE.md` — Gmail
 - `src/google-sheets/CLAUDE.md` — Google Sheets
+- `src/google-slides/CLAUDE.md` — Google Slides
 - `src/hubspot/CLAUDE.md` — HubSpot
 - `src/outline/CLAUDE.md` — Outline
 - `src/peopleforce/CLAUDE.md` — PeopleForce (v2/v3) and the snapshot collector

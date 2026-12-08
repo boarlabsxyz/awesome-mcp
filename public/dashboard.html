@@ -1218,6 +1218,25 @@
     </div>
   </div>
 
+  <div id="connectorRulesModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="connectorRulesModalTitle">
+    <div class="modal" style="max-width: 600px;">
+      <div class="modal-header">
+        <h3 id="connectorRulesModalTitle">Access Rules</h3>
+        <button class="btn-close" type="button" onclick="closeConnectorRules()" aria-label="Close dialog">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <p id="connectorRulesIntro" style="margin: 0 0 10px; opacity: 0.8; font-size: 0.9em;"></p>
+      <div id="connectorRulesContent" class="access-rules-content">
+        <p>Loading&hellip;</p>
+      </div>
+      <p id="connectorRulesStatus" role="status" style="margin: 8px 0 0; font-size: 0.85em; display: none;"></p>
+      <div style="margin-top: 12px;">
+        <button class="btn-connect-google" type="button" id="saveConnectorRulesBtn" onclick="saveConnectorRules()">Save Rules</button>
+      </div>
+    </div>
+  </div>
+
   <div id="pineconeRulesModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pineconeRulesModalTitle">
     <div class="modal" style="max-width: 600px;">
       <div class="modal-header">
@@ -1264,9 +1283,11 @@
           <ul>
             <li><strong>All organizations</strong> &mdash; no restriction: the connector reaches everything this <span translate="no">GitHub</span> account granted it. This is the default.</li>
             <li><strong>Only the ticked ones</strong> &mdash; every tool and REST call into any other owner is refused, and search results from them are left out. Your own account is always included.</li>
+            <li><strong>Repositories</strong> &mdash; list <code>owner/name</code> to limit the connector to those repositories, inside the organizations above: a repository must pass both. Repository searches, code and issue searches leave out everything else and say how many results they hid. Leave the list empty for every repository of the allowed organizations.</li>
+            <li><strong>Read-only</strong> &mdash; every write is refused: files, commits, branches, issues and comments, pull requests, reviews, merges, forks and new repositories. Reads still work.</li>
             <li>To use one <span translate="no">GitHub</span> account for several workspaces, add one connector per workspace and tick a different set on each.</li>
             <li><strong>Which connector a REST (curl) call uses.</strong> A bearer minted from this connector uses this connector and its rules. To pick another, send its instance id in the <code>X-Instance-Id</code> header. Your permanent API key names no connector, so without that header it uses your first <span translate="no">GitHub</span> connector.</li>
-            <li><strong>A guardrail, not a security boundary.</strong> The token itself can still reach every organization you granted; only this connector refuses. For a limit <span translate="no">GitHub</span> enforces, connect with a fine-grained token scoped to one organization instead.</li>
+            <li><strong>A guardrail, not a security boundary.</strong> The token itself can still reach every organization and repository you granted, and can still write; only this connector refuses. For a limit <span translate="no">GitHub</span> enforces, connect with a fine-grained token scoped to the repositories you want, with read-only permissions.</li>
           </ul>
         </div>
       </div>
@@ -1756,11 +1777,12 @@
               ? `<button class="${repairClass}" type="button" data-action="reenter-token" title="Paste a fresh API key or token for this connection. Replaces the credential in place, so the MCP URL you already configured keeps working.">Re-enter token</button>`
               : ''}
             ${instance.provider === 'slack' ? `<button class="btn-rename" type="button" data-action="access-rules">Access Rules</button>` : ''}
-            ${instance.provider === 'github' ? `<button class="btn-rename" type="button" data-action="github-access-rules" title="Limit which organizations this connector may reach. A guardrail, not a security boundary \u2014 see the note in the dialog.">Access Rules</button>` : ''}
+            ${instance.provider === 'github' ? `<button class="btn-rename" type="button" data-action="github-access-rules" title="Limit which organizations and repositories this connector may reach, or make it read-only. A guardrail, not a security boundary \u2014 see the note in the dialog.">Access Rules</button>` : ''}
             ${instance.provider === 'browserbase' ? `<button class="btn-rename" type="button" data-action="browserbase-settings" title="Choose the automation model (with your own model API key), keep-alive, proxies and verified browsers.">Settings</button>` : ''}
             ${instance.provider === 'supabase' ? `<button class="btn-rename" type="button" data-action="supabase-settings" title="Limit this connection to one project, make it read-only, or choose its feature groups.">Settings</button>` : ''}
             ${instance.provider === 'browserbase' ? `<button class="btn-rename" type="button" data-action="domain-rules" title="Limit which sites this browser may navigate to. A guardrail, not a security boundary \u2014 see the note in the dialog.">Domain Rules</button>` : ''}
             ${instance.provider === 'pinecone' ? `<button class="btn-rename" type="button" data-action="pinecone-rules" title="Limit which indexes and namespaces this connection may use, and switch it to read-only.">Access Rules</button>` : ''}
+            ${connectorRulesSpecs[instance.mcpSlug] ? `<button class="btn-rename" type="button" data-action="connector-rules" title="Limit what this connection can reach, or make it read-only.">Access Rules</button>` : ''}
             <button class="btn-delete" type="button" data-action="delete">Delete</button>
           </div>
         </div>
@@ -2979,6 +3001,181 @@
       blockedNamespaces: { label: 'Blocked namespaces', color: '#f87171', placeholder: 'scratch', empty: 'Empty &mdash; no namespace is blocked.' },
     };
 
+    // ---- Shared access rules (src/accessRules) ----
+    //
+    // One dialog for every connector in src/accessRules/registry.ts. The
+    // fields come from the server's spec, so adding a rule there adds it here.
+    // State lives in connectorRulesState and is posted as is, never re-read
+    // from rendered chips (the bug saveAccessRules had to be fixed for).
+    let connectorRulesSpecs = {};
+    let connectorRulesInstanceId = null;
+    let connectorRulesSpec = null;
+    let connectorRulesState = {};
+    // Bumped on every open and close: a load or save answers only the opening
+    // that started it, so one connection's rules are never shown under, or
+    // written to, another.
+    let connectorRulesOpening = 0;
+
+    /** Which connectors have the shared dialog. Never blocks the dashboard. */
+    async function loadConnectorRulesSpecs() {
+      try {
+        const response = await fetch('/api/connector-rules/specs', { credentials: 'include' });
+        if (!response.ok) return;
+        const data = await response.json();
+        const next = {};
+        for (const spec of (data.specs || [])) next[spec.slug] = spec;
+        connectorRulesSpecs = next;
+        if (Object.keys(next).length) renderInstances();
+      } catch (err) {
+        console.error('Could not load access-rule specs:', err);
+      }
+    }
+
+    async function openConnectorRules(instanceId) {
+      const opening = ++connectorRulesOpening;
+      connectorRulesInstanceId = instanceId;
+      connectorRulesSpec = null;
+      const saveBtn = document.getElementById('saveConnectorRulesBtn');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Save Rules';
+      document.getElementById('connectorRulesModalTitle').textContent = 'Access Rules';
+      document.getElementById('connectorRulesIntro').textContent = '';
+      setConnectorRulesStatus('');
+      openModal(document.getElementById('connectorRulesModal'));
+      const content = document.getElementById('connectorRulesContent');
+      content.innerHTML = '<p>Loading&hellip;</p>';
+      try {
+        // A save still in flight for this connection lands first, so the form never shows the rules from before it.
+        await settingsSaveSettled(`connector-rules:${instanceId}`);
+        if (opening !== connectorRulesOpening) return;
+        const response = await fetch(`/api/instances/${encodeURIComponent(instanceId)}/connector-rules`, { credentials: 'include' });
+        const data = await response.json().catch(() => ({}));
+        if (opening !== connectorRulesOpening) return;
+        if (!response.ok) throw new Error(data.error || 'Failed to load');
+        connectorRulesSpec = data.spec;
+        connectorRulesState = data.currentRules || {};
+        document.getElementById('connectorRulesModalTitle').textContent = `Access Rules — ${data.spec.label}`;
+        document.getElementById('connectorRulesIntro').textContent = data.spec.intro || '';
+        renderConnectorRulesForm();
+        saveBtn.disabled = false;
+      } catch (err) {
+        if (opening !== connectorRulesOpening) return;
+        content.innerHTML = `<p style="color: #dc3545;" role="alert">Error: ${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    function closeConnectorRules() {
+      connectorRulesOpening++;
+      closeModal(document.getElementById('connectorRulesModal'));
+      connectorRulesInstanceId = null;
+    }
+
+    function setConnectorRulesStatus(message, isError) {
+      const el = document.getElementById('connectorRulesStatus');
+      el.textContent = message;
+      el.style.display = message ? '' : 'none';
+      el.style.color = isError ? '#f87171' : '#6ee7b7';
+    }
+
+    function renderConnectorRulesForm() {
+      const spec = connectorRulesSpec;
+      if (!spec) return;
+      document.getElementById('connectorRulesContent').innerHTML = spec.fields.map((field) => {
+        const key = escapeAttr(field.key);
+        if (field.kind === 'bool') {
+          return `
+            <div class="rules-section">
+              <label style="display:flex; align-items:center; gap:8px;">
+                <input type="checkbox" id="cr-${key}" ${connectorRulesState[field.key] ? 'checked' : ''}
+                       onchange="connectorRulesState['${key}'] = this.checked" />
+                <span><strong>${escapeHtml(field.label)}</strong></span>
+              </label>
+              <div style="opacity:0.7; font-size:0.9em; margin-top:4px;">${escapeHtml(field.help)}</div>
+            </div>`;
+        }
+        const color = field.tone === 'block' ? '#f87171' : '#6ee7b7';
+        return `
+          <div class="rules-section">
+            <label for="cr-${key}-input" style="display:block; font-weight:600; color:${color}; margin-bottom:4px;">${escapeHtml(field.label)}</label>
+            <div style="opacity:0.7; font-size:0.9em; margin-bottom:6px;">${escapeHtml(field.help)}</div>
+            <div style="display:flex; gap:6px;">
+              <input type="text" id="cr-${key}-input" placeholder="${escapeAttr(field.placeholder || '')}" style="flex:1;" autocomplete="off" spellcheck="false"
+                     onkeydown="if(event.key==='Enter'){event.preventDefault();addConnectorRuleEntry('${key}');}" />
+              <button type="button" class="btn-rename" onclick="addConnectorRuleEntry('${key}')">Add</button>
+            </div>
+            <div id="cr-${key}-chips" style="margin-top:8px;"></div>
+          </div>`;
+      }).join('');
+      spec.fields.filter(f => f.kind === 'list').forEach(f => renderConnectorRuleChips(f.key));
+    }
+
+    function renderConnectorRuleChips(key) {
+      const container = document.getElementById(`cr-${key}-chips`);
+      if (!container) return;
+      const list = connectorRulesState[key] || [];
+      if (!list.length) {
+        container.innerHTML = '<span style="opacity:0.7; font-size:0.9em;">Empty &mdash; no restriction from this list.</span>';
+        return;
+      }
+      container.innerHTML = list.map((entry, index) => `
+        <span class="chip">
+          ${escapeHtml(entry)}
+          <button type="button" class="chip-remove" onclick="removeConnectorRuleEntry('${escapeAttr(key)}', ${index})" aria-label="Remove ${escapeAttr(entry)}">
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </span>`).join('');
+    }
+
+    function addConnectorRuleEntry(key) {
+      const input = document.getElementById(`cr-${key}-input`);
+      const value = (input.value || '').trim();
+      if (!value) return;
+      const list = connectorRulesState[key] || (connectorRulesState[key] = []);
+      // Drive IDs are case-sensitive: two that differ only in case are two files.
+      const field = (connectorRulesSpec?.fields || []).find(f => f.key === key);
+      const same = field?.caseSensitive ? (v => v === value) : (v => v.toLowerCase() === value.toLowerCase());
+      if (!list.some(same)) list.push(value);
+      input.value = '';
+      renderConnectorRuleChips(key);
+    }
+
+    function removeConnectorRuleEntry(key, index) {
+      const list = connectorRulesState[key] || [];
+      list.splice(index, 1);
+      renderConnectorRuleChips(key);
+    }
+
+    async function saveConnectorRules() {
+      if (!connectorRulesInstanceId || !connectorRulesSpec) return;
+      const opening = connectorRulesOpening;
+      const btn = document.getElementById('saveConnectorRulesBtn');
+      const original = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      setConnectorRulesStatus('');
+      try {
+        const response = await trackSettingsSave(`connector-rules:${connectorRulesInstanceId}`, fetch(`/api/instances/${encodeURIComponent(connectorRulesInstanceId)}/connector-rules`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ accessRules: connectorRulesState }),
+        }));
+        const data = await response.json().catch(() => ({}));
+        // Closed, or reopened for another connection, while saving.
+        if (opening !== connectorRulesOpening) return;
+        if (!response.ok) throw new Error(data.error || 'Failed to save access rules');
+        closeConnectorRules();
+        showSuccess('Access rules saved.');
+      } catch (err) {
+        if (opening === connectorRulesOpening) setConnectorRulesStatus(err.message, true);
+      } finally {
+        if (opening === connectorRulesOpening) {
+          btn.disabled = false;
+          btn.textContent = original;
+        }
+      }
+    }
+
     async function openPineconeRules(instanceId) {
       const opening = ++pineconeRulesOpening;
       // Nothing to save until this connection's rules have loaded.
@@ -3172,8 +3369,10 @@
     // Bumped on every open and close: a load or save answers only the opening
     // that started it, as for Browserbase.
     let githubRulesOpening = 0;
-    let githubRules = { restricted: false, allowed: [], self: '', owners: [], truncated: false, notes: [], approvalUrl: null };
+    let githubRules = { restricted: false, allowed: [], self: '', owners: [], truncated: false, notes: [], approvalUrl: null, repos: [], readOnly: false };
     const GITHUB_LOGIN_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
+    // GitHub's repository-name rule; "." and ".." are not names.
+    const GITHUB_REPO_NAME_RE = /^[a-z\d._-]{1,100}$/i;
 
     async function openGithubRules(instanceId) {
       const opening = ++githubRulesOpening;
@@ -3203,6 +3402,10 @@
           truncated: !!data.truncated,
           notes: data.notes || [],
           approvalUrl: data.approvalUrl || null,
+          // Held separately from currentRules (owners only), which a tab
+          // loaded before repository rules existed also reads.
+          repos: ((data.repoRules && data.repoRules.allowedRepos) || []).map(r => String(r).toLowerCase()),
+          readOnly: !!(data.repoRules && data.repoRules.readOnly),
         };
         renderGithubRulesForm();
         saveBtn.disabled = false;
@@ -3272,7 +3475,77 @@
           ${r.restricted ? '' : '<p style="color: #9ca3af; font-size: 11px; margin: 4px 0 0;">To add one by name, choose “Only the ticked ones” first. Only the ticked organizations stay reachable, and any missing from this list are not carried over.</p>'}
           <p id="githubOwnerError" role="alert" style="color: #f87171; font-size: 11px; margin: 4px 0 0; display: none;"></p>
           <p id="githubOwnerStatus" role="status" style="color: #6ee7b7; font-size: 11px; margin: 4px 0 0; display: none;"></p>
+        </div>
+        <div class="rules-section">
+          <div class="rules-section-label" style="color: #a78bfa;">Allowed Repositories</div>
+          <div id="githubRepoChips">${r.repos.length
+            ? r.repos.map((repo, i) => `
+              <span class="chip">
+                <span translate="no">${escapeHtml(repo)}</span>
+                <button type="button" class="chip-remove" onclick="removeGithubRepo(${i})" aria-label="Remove ${escapeAttr(repo)}">
+                  <span aria-hidden="true">&times;</span>
+                </button>
+              </span>`).join('')
+            : '<span style="opacity: 0.7; font-size: 0.9em;">Empty &mdash; every repository of the allowed organizations.</span>'}</div>
+          <div style="display: flex; gap: 6px; margin-top: 8px;">
+            <input type="text" id="githubRepoInput" placeholder="owner/name, e.g. acme-inc/website" autocomplete="off" spellcheck="false" class="rules-input" aria-label="Allow a repository, as owner/name"
+                   onkeydown="if(event.key==='Enter'){event.preventDefault();addGithubRepo();}" />
+            <button type="button" onclick="addGithubRepo()" class="rules-add-btn">Add</button>
+          </div>
+          <p id="githubRepoError" role="alert" style="color: #f87171; font-size: 11px; margin: 4px 0 0; display: none;"></p>
+        </div>
+        <div class="rules-section">
+          <label style="display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer;">
+            <input type="checkbox" id="githubReadOnly" ${r.readOnly ? 'checked' : ''} onchange="githubRules.readOnly = this.checked" style="width: 16px; height: 16px; accent-color: #4f8df7;" />
+            <span><strong>Read-only</strong> <span style="color: #666; font-size: 11px;">(refuse every write: files, branches, issues, comments, pull requests, merges, forks, new repositories)</span></span>
+          </label>
         </div>`;
+    }
+
+    /** Normalise `owner/name` (or a github.com URL, or a trailing .git) to lower case, or return null. */
+    function normalizeGithubRepo(raw) {
+      let text = String(raw || '').trim();
+      const url = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/?#]+)\/([^/?#]+)\/?(?:[?#].*)?$/i.exec(text);
+      if (url) text = `${url[1]}/${url[2]}`;
+      const parts = text.split('/');
+      if (parts.length !== 2) return null;
+      const owner = parts[0].replace(/^@/, '');
+      const name = parts[1].replace(/\.git$/i, '');
+      if (!GITHUB_LOGIN_RE.test(owner) || !GITHUB_REPO_NAME_RE.test(name) || name === '.' || name === '..') return null;
+      return `${owner}/${name}`.toLowerCase();
+    }
+
+    function addGithubRepo() {
+      const input = document.getElementById('githubRepoInput');
+      const error = document.getElementById('githubRepoError');
+      const repo = normalizeGithubRepo(input.value);
+      if (!repo) {
+        error.textContent = 'Enter a repository as owner/name, e.g. acme-inc/website.';
+        error.style.display = '';
+        return;
+      }
+      // An owner the organization rules exclude could never be reached; the
+      // server refuses it on Save too, this just says so sooner.
+      const owner = repo.split('/')[0];
+      if (githubRules.restricted && owner !== githubRules.self.toLowerCase()) {
+        syncGithubRulesFromDom();
+        if (!githubRules.allowed.includes(owner)) {
+          error.textContent = `${owner} is not ticked above, so ${repo} could never be reached. Tick or add ${owner} first.`;
+          error.style.display = '';
+          return;
+        }
+      }
+      error.style.display = 'none';
+      syncGithubRulesFromDom();
+      if (!githubRules.repos.includes(repo)) githubRules.repos.push(repo);
+      renderGithubRulesForm();
+      document.getElementById('githubRepoInput').focus();
+    }
+
+    function removeGithubRepo(index) {
+      syncGithubRulesFromDom();
+      githubRules.repos.splice(index, 1);
+      renderGithubRulesForm();
     }
 
     /** Fold the ticked boxes into state before anything re-renders. */
@@ -3360,9 +3633,16 @@
       btn.disabled = true;
       btn.textContent = 'Saving…';
       try {
-        const body = githubRules.restricted
-          ? { accessRules: { allowedOwners: [githubRules.self.toLowerCase(), ...githubRules.allowed] } }
-          : { accessRules: null };
+        // Every key is sent, so the stored rules become exactly what the
+        // dialog shows (the route keeps any key a body leaves out). All three
+        // empty is "no rules", which the route stores by deleting the key.
+        const body = {
+          accessRules: {
+            allowedOwners: githubRules.restricted ? [githubRules.self.toLowerCase(), ...githubRules.allowed] : null,
+            allowedRepos: githubRules.repos,
+            readOnly: !!githubRules.readOnly,
+          },
+        };
         const response = await trackSettingsSave(`github-access-rules:${githubRulesInstanceId}`, fetch(`/api/instances/${githubRulesInstanceId}/github-access-rules`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -3665,6 +3945,7 @@
         // block on third parties. Rows render with no Reconnect button and one
         // appears only where a provider actually rejected the credential.
         void refreshConnectionHealth();
+        void loadConnectorRulesSpecs();
         void loadOAuthClients();
 
         // Show success/error message based on redirect params
@@ -3743,6 +4024,7 @@
         case 'browserbase-settings': openBrowserbaseSettings(id); break;
         case 'supabase-settings': openSupabaseSettings(id); break;
         case 'pinecone-rules': openPineconeRules(id); break;
+        case 'connector-rules': openConnectorRules(id); break;
         case 'github-access-rules': openGithubRules(id); break;
         case 'delete':       deleteInstance(id, row.dataset.instanceName); break;
       }

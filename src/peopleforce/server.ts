@@ -37,7 +37,6 @@ import {
   formatNamedList,
   formatTaskList,
   formatUnknownItemList,
-  withPeopleForceClient,
   // Recruitment (v3)
   formatVacancyList,
   formatVacancy,
@@ -61,6 +60,7 @@ import {
   formatEmployeeTable,
   EMPLOYEE_STATUS_VALUES,
 } from './apiHelpers.js';
+import { redactEmployeeTable, runPeopleForceGuarded } from './rulesOps.js';
 
 /** Tools that return employee compensation; see src/auth/compensationAccess.ts. */
 export const PEOPLEFORCE_COMPENSATION_TOOLS: ReadonlySet<string> = new Set(['listEmployeeSalaries']);
@@ -82,7 +82,7 @@ registerListRestEndpoints(peopleForceServer);
 
 // ---------------------------------------------------------------------------
 // Shared building blocks — every list tool has essentially the same body:
-// `withPeopleForceClient` wrapper, a `log.info` breadcrumb, one client call,
+// `runPeopleForceGuarded` wrapper (access rules, see rulesOps.ts), a `log.info` breadcrumb, one client call,
 // and a formatter over `{data, metadata.pagination}`. The two helpers below
 // collapse ~250 lines of near-identical addTool blocks into ~60 while keeping
 // per-tool descriptions, error prefixes, and formatters inline at the call
@@ -109,10 +109,13 @@ function addPaginatedListTool<T>(config: {
       page: z.number().int().min(1).optional().default(1).describe('Page number (1-based). Server-fixed page size.'),
     }),
     execute: (args, { log, session }) =>
-      withPeopleForceClient(config.errorPrefix, session, log, async (client) => {
-        log.info(`${config.name} (page=${args.page})`);
-        const res = await config.fetch(client, args.page);
-        return config.format(res.data ?? [], res.metadata?.pagination);
+      runPeopleForceGuarded({
+        tool: config.name, errorPrefix: config.errorPrefix, session, log, args,
+        call: (client) => {
+          log.info(`${config.name} (page=${args.page})`);
+          return config.fetch(client, args.page);
+        },
+        format: (res) => config.format(res.data ?? [], res.metadata?.pagination),
       }),
   });
 }
@@ -137,10 +140,13 @@ function addEmployeeScopedListTool<T>(config: {
       employeeId: z.union([z.string(), z.number()]).describe('The employee ID.'),
     }),
     execute: (args, { log, session }) =>
-      withPeopleForceClient(config.errorPrefix, session, log, async (client) => {
-        log.info(`${config.name} for employee ${args.employeeId}`);
-        const res = await config.fetch(client, args.employeeId);
-        return config.format(res.data ?? []);
+      runPeopleForceGuarded({
+        tool: config.name, errorPrefix: config.errorPrefix, session, log, args,
+        call: (client) => {
+          log.info(`${config.name} for employee ${args.employeeId}`);
+          return config.fetch(client, args.employeeId);
+        },
+        format: (res) => config.format(res.data ?? []),
       }),
   });
 }
@@ -165,10 +171,13 @@ function addCandidateScopedListTool<T>(config: {
       candidateId: z.union([z.string(), z.number()]).describe('The recruitment candidate ID.'),
     }),
     execute: (args, { log, session }) =>
-      withPeopleForceClient(config.errorPrefix, session, log, async (client) => {
-        log.info(`${config.name} for candidate ${args.candidateId}`);
-        const res = await config.fetch(client, args.candidateId);
-        return config.format(res.data ?? []);
+      runPeopleForceGuarded({
+        tool: config.name, errorPrefix: config.errorPrefix, session, log, args,
+        call: (client) => {
+          log.info(`${config.name} for candidate ${args.candidateId}`);
+          return config.fetch(client, args.candidateId);
+        },
+        format: (res) => config.format(res.data ?? []),
       }),
   });
 }
@@ -242,13 +251,18 @@ peopleForceServer.addTool({
       ),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to list employees', session, log, async (client) => {
-      log.info(`Listing PeopleForce employees (page=${args.page}${args.status ? `, status=${args.status}` : ''})`);
-      const res = await client.listEmployees({
-        page: args.page,
-        status: args.status,
-      });
-      return formatEmployeeList(res.data ?? [], res.metadata?.pagination);
+    runPeopleForceGuarded({
+      tool: 'listEmployees', errorPrefix: 'Failed to list employees', session, log, args,
+      call: (client) => {
+        log.info(`Listing PeopleForce employees (page=${args.page}${args.status ? `, status=${args.status}` : ''})`);
+        return client.listEmployees({
+          page: args.page,
+          status: args.status,
+        });
+      },
+      format: (res) => {
+        return formatEmployeeList(res.data ?? [], res.metadata?.pagination);
+      },
     }),
 });
 
@@ -261,11 +275,16 @@ peopleForceServer.addTool({
     employeeId: z.union([z.string(), z.number()]).describe('The PeopleForce employee ID.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to fetch employee', session, log, async (client) => {
-      log.info(`Fetching PeopleForce employee ${args.employeeId}`);
-      const res = await client.getEmployee(args.employeeId);
-      if (!res?.data) throw new UserError('Employee not found.');
-      return formatEmployee(res.data);
+    runPeopleForceGuarded({
+      tool: 'getEmployee', errorPrefix: 'Failed to fetch employee', session, log, args,
+      call: (client) => {
+        log.info(`Fetching PeopleForce employee ${args.employeeId}`);
+        return client.getEmployee(args.employeeId);
+      },
+      format: (res) => {
+        if (!res?.data) throw new UserError('Employee not found.');
+        return formatEmployee(res.data);
+      },
     }),
 });
 
@@ -291,13 +310,18 @@ peopleForceServer.addTool({
     state: z.string().optional().describe('Filter by leave-request state (e.g. "pending", "approved", "declined").'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to list leave requests', session, log, async (client) => {
-      log.info(`Listing PeopleForce leave requests (page=${args.page}${args.state ? `, state=${args.state}` : ''})`);
-      const res = await client.listLeaveRequests({
-        page: args.page,
-        state: args.state,
-      });
-      return formatLeaveRequestList(res.data ?? [], res.metadata?.pagination);
+    runPeopleForceGuarded({
+      tool: 'listLeaveRequests', errorPrefix: 'Failed to list leave requests', session, log, args,
+      call: (client) => {
+        log.info(`Listing PeopleForce leave requests (page=${args.page}${args.state ? `, state=${args.state}` : ''})`);
+        return client.listLeaveRequests({
+          page: args.page,
+          state: args.state,
+        });
+      },
+      format: (res) => {
+        return formatLeaveRequestList(res.data ?? [], res.metadata?.pagination);
+      },
     }),
 });
 
@@ -307,17 +331,22 @@ peopleForceServer.addTool({
   description: 'Creates a new PeopleForce leave request (time off) for an employee against a specific leave-type ID. Call `listLeaveTypes` first if you need the ID.',
   parameters: createLeaveRequestSchema,
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to create leave request', session, log, async (client) => {
-      log.info(`Creating PeopleForce leave request for employee ${args.employeeId} (leave_type_id=${args.leaveTypeId})`);
-      const res = await client.createLeaveRequest({
-        employeeId: args.employeeId,
-        leaveTypeId: args.leaveTypeId,
-        startsOn: args.startsOn,
-        endsOn: args.endsOn,
-        comment: args.comment,
-      });
-      if (!res?.data) throw new UserError('Failed to create leave request.');
-      return `Leave request created successfully (ID: ${res.data.id ?? 'unknown'})`;
+    runPeopleForceGuarded({
+      tool: 'createLeaveRequest', errorPrefix: 'Failed to create leave request', session, log, args,
+      call: (client) => {
+        log.info(`Creating PeopleForce leave request for employee ${args.employeeId} (leave_type_id=${args.leaveTypeId})`);
+        return client.createLeaveRequest({
+          employeeId: args.employeeId,
+          leaveTypeId: args.leaveTypeId,
+          startsOn: args.startsOn,
+          endsOn: args.endsOn,
+          comment: args.comment,
+        });
+      },
+      format: (res) => {
+        if (!res?.data) throw new UserError('Failed to create leave request.');
+        return `Leave request created successfully (ID: ${res.data.id ?? 'unknown'})`;
+      },
     }),
 });
 
@@ -329,11 +358,16 @@ peopleForceServer.addTool({
     leaveRequestId: z.union([z.string(), z.number()]).describe('The leave-request ID.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to fetch leave request', session, log, async (client) => {
-      log.info(`Fetching PeopleForce leave request ${args.leaveRequestId}`);
-      const res = await client.getLeaveRequest(args.leaveRequestId);
-      if (!res?.data) throw new UserError('Leave request not found.');
-      return formatLeaveRequestList([res.data]);
+    runPeopleForceGuarded({
+      tool: 'getLeaveRequest', errorPrefix: 'Failed to fetch leave request', session, log, args,
+      call: (client) => {
+        log.info(`Fetching PeopleForce leave request ${args.leaveRequestId}`);
+        return client.getLeaveRequest(args.leaveRequestId);
+      },
+      format: (res) => {
+        if (!res?.data) throw new UserError('Leave request not found.');
+        return formatLeaveRequestList([res.data]);
+      },
     }),
 });
 
@@ -439,10 +473,15 @@ peopleForceServer.addTool({
     page: z.number().int().min(1).optional().default(1).describe('Page number (1-based).'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to list employee holidays', session, log, async (client) => {
-      log.info(`listEmployeeHolidays for employee ${args.employeeId} (page=${args.page})`);
-      const res = await client.listEmployeeHolidays(args.employeeId, { page: args.page });
-      return formatHolidayList(res.data ?? [], res.metadata?.pagination);
+    runPeopleForceGuarded({
+      tool: 'listEmployeeHolidays', errorPrefix: 'Failed to list employee holidays', session, log, args,
+      call: (client) => {
+        log.info(`listEmployeeHolidays for employee ${args.employeeId} (page=${args.page})`);
+        return client.listEmployeeHolidays(args.employeeId, { page: args.page });
+      },
+      format: (res) => {
+        return formatHolidayList(res.data ?? [], res.metadata?.pagination);
+      },
     }),
 });
 
@@ -459,9 +498,13 @@ peopleForceServer.addTool({
   }),
   execute: (args, { log, session }) => {
     if (args.from > args.to) throw new UserError('from must not be after to.');
-    return withPeopleForceClient('Failed to read absences', session, log, async (client) => {
-      log.info(`getEmployeeAbsences for employee ${args.employeeId} ${args.from}..${args.to}`);
-      return formatEmployeeAbsences(await collectEmployeeAbsences(client, args));
+    return runPeopleForceGuarded({
+      tool: 'getEmployeeAbsences', errorPrefix: 'Failed to read absences', session, log, args,
+      call: (client) => {
+        log.info(`getEmployeeAbsences for employee ${args.employeeId} ${args.from}..${args.to}`);
+        return collectEmployeeAbsences(client, args);
+      },
+      format: formatEmployeeAbsences,
     });
   },
 });
@@ -482,19 +525,22 @@ peopleForceServer.addTool({
     + 'Records come newest first; the one in force today is marked Current (a future-dated one is "scheduled") with the previous rate beside it.',
   parameters: z.object({ employeeId: z.union([z.string(), z.number()]).describe('The employee ID.') }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to list salaries', session, log, async (client) => {
-      log.info(`listEmployeeSalaries for employee ${args.employeeId}`);
-      try {
-        const res = await client.listEmployeeSalaries(args.employeeId);
-        return formatSalaries(res.data ?? []);
-      } catch (err: any) {
-        // The generic mapper says "check your key" for 403; here the key is fine
-        // and the restriction is what blocks it, so name the fix.
-        if (err?.status === 403) {
-          throw new UserError('This PeopleForce API key may not view compensation (403). An admin can allow it in Settings → API keys → the key\'s restrictions (People → Compensation).');
+    runPeopleForceGuarded({
+      tool: 'listEmployeeSalaries', errorPrefix: 'Failed to list salaries', session, log, args,
+      call: async (client) => {
+        log.info(`listEmployeeSalaries for employee ${args.employeeId}`);
+        try {
+          return await client.listEmployeeSalaries(args.employeeId);
+        } catch (err: any) {
+          // The generic mapper says "check your key" for 403; here the key is fine
+          // and the restriction is what blocks it, so name the fix.
+          if (err?.status === 403) {
+            throw new UserError('This PeopleForce API key may not view compensation (403). An admin can allow it in Settings → API keys → the key\'s restrictions (People → Compensation).');
+          }
+          throw err;
         }
-        throw err;
-      }
+      },
+      format: (res) => formatSalaries(res.data ?? []),
     }),
 });
 
@@ -577,10 +623,15 @@ peopleForceServer.addTool({
     page: z.number().int().min(1).optional().default(1).describe('Page number (1-based). Server-fixed page size.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to list knowledge base articles', session, log, async (client) => {
-      log.info(`Listing PeopleForce knowledge base articles for category ${args.categoryId} (page=${args.page})`);
-      const res = await client.listKnowledgeBaseArticles({ categoryId: args.categoryId, page: args.page });
-      return formatKnowledgeArticleList(res.data ?? [], res.metadata?.pagination);
+    runPeopleForceGuarded({
+      tool: 'listKnowledgeBaseArticles', errorPrefix: 'Failed to list knowledge base articles', session, log, args,
+      call: (client) => {
+        log.info(`Listing PeopleForce knowledge base articles for category ${args.categoryId} (page=${args.page})`);
+        return client.listKnowledgeBaseArticles({ categoryId: args.categoryId, page: args.page });
+      },
+      format: (res) => {
+        return formatKnowledgeArticleList(res.data ?? [], res.metadata?.pagination);
+      },
     }),
 });
 
@@ -605,11 +656,18 @@ peopleForceServer.addTool({
     tableInternalName: z.string().describe('The table\'s internal_name — get the exact value from listEmployeeTables (it is a system-generated slug, often unrelated to the display name; do not guess it).'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to fetch employee table', session, log, async (client) => {
-      log.info(`Fetching PeopleForce table ${args.tableInternalName} for employee ${args.employeeId}`);
-      const data = await client.getEmployeeTable(args.employeeId, args.tableInternalName);
-      if (!data || typeof data !== 'object') throw new UserError('Employee table not found.');
-      return formatEmployeeTable(data);
+    runPeopleForceGuarded({
+      tool: 'getEmployeeTable', errorPrefix: 'Failed to fetch employee table', session, log, args,
+      call: async (client, guard) => {
+        log.info(`Fetching PeopleForce table ${args.tableInternalName} for employee ${args.employeeId}`);
+        const table = await client.getEmployeeTable(args.employeeId, args.tableInternalName);
+        // Cell keys are slugs; the hide rules act on the column display names.
+        return table && typeof table === 'object' ? redactEmployeeTable(client, guard, args.tableInternalName, table) : table;
+      },
+      format: (data) => {
+        if (!data || typeof data !== 'object') throw new UserError('Employee table not found.');
+        return formatEmployeeTable(data);
+      },
     }),
 });
 
@@ -621,11 +679,16 @@ peopleForceServer.addTool({
     articleId: z.union([z.string(), z.number()]).describe('The knowledge base article ID.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to fetch knowledge base article', session, log, async (client) => {
-      log.info(`Fetching PeopleForce knowledge base article ${args.articleId}`);
-      const res = await client.getKnowledgeBaseArticle(args.articleId);
-      if (!res?.data) throw new UserError('Knowledge base article not found.');
-      return formatKnowledgeArticle(res.data);
+    runPeopleForceGuarded({
+      tool: 'getKnowledgeBaseArticle', errorPrefix: 'Failed to fetch knowledge base article', session, log, args,
+      call: (client) => {
+        log.info(`Fetching PeopleForce knowledge base article ${args.articleId}`);
+        return client.getKnowledgeBaseArticle(args.articleId);
+      },
+      format: (res) => {
+        if (!res?.data) throw new UserError('Knowledge base article not found.');
+        return formatKnowledgeArticle(res.data);
+      },
     }),
 });
 
@@ -655,10 +718,15 @@ peopleForceServer.addTool({
     tagIds: z.array(z.union([z.string(), z.number()])).optional().describe('Filter by one or more vacancy tag IDs.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to list vacancies', session, log, async (client) => {
-      log.info(`Listing PeopleForce vacancies (page=${args.page})`);
-      const res = await client.listVacancies({ page: args.page, status: args.status, tagIds: args.tagIds });
-      return formatVacancyList(res.data ?? [], res.metadata?.pagination);
+    runPeopleForceGuarded({
+      tool: 'listVacancies', errorPrefix: 'Failed to list vacancies', session, log, args,
+      call: (client) => {
+        log.info(`Listing PeopleForce vacancies (page=${args.page})`);
+        return client.listVacancies({ page: args.page, status: args.status, tagIds: args.tagIds });
+      },
+      format: (res) => {
+        return formatVacancyList(res.data ?? [], res.metadata?.pagination);
+      },
     }),
 });
 
@@ -671,11 +739,16 @@ peopleForceServer.addTool({
     vacancyId: z.union([z.string(), z.number()]).describe('The vacancy ID (from listVacancies).'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to fetch vacancy', session, log, async (client) => {
-      log.info(`Fetching PeopleForce vacancy ${args.vacancyId}`);
-      const res = await client.getVacancy(args.vacancyId);
-      if (!res?.data) throw new UserError('Vacancy not found.');
-      return formatVacancy(res.data);
+    runPeopleForceGuarded({
+      tool: 'getVacancy', errorPrefix: 'Failed to fetch vacancy', session, log, args,
+      call: (client) => {
+        log.info(`Fetching PeopleForce vacancy ${args.vacancyId}`);
+        return client.getVacancy(args.vacancyId);
+      },
+      format: (res) => {
+        if (!res?.data) throw new UserError('Vacancy not found.');
+        return formatVacancy(res.data);
+      },
     }),
 });
 
@@ -707,20 +780,25 @@ peopleForceServer.addTool({
     updatedAtLte: z.string().optional().describe('Only candidates updated on/before this date.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to list candidates', session, log, async (client) => {
-      log.info(`Listing PeopleForce candidates (page=${args.page})`);
-      const res = await client.listCandidates({
-        page: args.page,
-        vacancyIds: args.vacancyIds,
-        pipelineStageId: args.pipelineStageId,
-        skills: args.skills,
-        email: args.email,
-        createdAtGte: args.createdAtGte,
-        createdAtLte: args.createdAtLte,
-        updatedAtGte: args.updatedAtGte,
-        updatedAtLte: args.updatedAtLte,
-      });
-      return formatCandidateList(res.data ?? [], res.metadata?.pagination);
+    runPeopleForceGuarded({
+      tool: 'listCandidates', errorPrefix: 'Failed to list candidates', session, log, args,
+      call: (client) => {
+        log.info(`Listing PeopleForce candidates (page=${args.page})`);
+        return client.listCandidates({
+          page: args.page,
+          vacancyIds: args.vacancyIds,
+          pipelineStageId: args.pipelineStageId,
+          skills: args.skills,
+          email: args.email,
+          createdAtGte: args.createdAtGte,
+          createdAtLte: args.createdAtLte,
+          updatedAtGte: args.updatedAtGte,
+          updatedAtLte: args.updatedAtLte,
+        });
+      },
+      format: (res) => {
+        return formatCandidateList(res.data ?? [], res.metadata?.pagination);
+      },
     }),
 });
 
@@ -733,11 +811,16 @@ peopleForceServer.addTool({
     candidateId: z.union([z.string(), z.number()]).describe('The candidate ID.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to fetch candidate', session, log, async (client) => {
-      log.info(`Fetching PeopleForce candidate ${args.candidateId}`);
-      const res = await client.getCandidate(args.candidateId);
-      if (!res?.data) throw new UserError('Candidate not found.');
-      return formatCandidate(res.data);
+    runPeopleForceGuarded({
+      tool: 'getCandidate', errorPrefix: 'Failed to fetch candidate', session, log, args,
+      call: (client) => {
+        log.info(`Fetching PeopleForce candidate ${args.candidateId}`);
+        return client.getCandidate(args.candidateId);
+      },
+      format: (res) => {
+        if (!res?.data) throw new UserError('Candidate not found.');
+        return formatCandidate(res.data);
+      },
     }),
 });
 
@@ -775,10 +858,15 @@ peopleForceServer.addTool({
     page: z.number().int().min(1).optional().default(1).describe('Page number (1-based).'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to list candidate movements', session, log, async (client) => {
-      log.info(`Listing PeopleForce candidate movements (page=${args.page})`);
-      const res = await client.listCandidateMovements({ page: args.page });
-      return formatMovementList(res.data ?? [], res.metadata?.pagination);
+    runPeopleForceGuarded({
+      tool: 'listCandidateMovements', errorPrefix: 'Failed to list candidate movements', session, log, args,
+      call: (client) => {
+        log.info(`Listing PeopleForce candidate movements (page=${args.page})`);
+        return client.listCandidateMovements({ page: args.page });
+      },
+      format: (res) => {
+        return formatMovementList(res.data ?? [], res.metadata?.pagination);
+      },
     }),
 });
 
@@ -794,10 +882,15 @@ peopleForceServer.addTool({
     page: z.number().int().min(1).optional().default(1).describe('Page number (1-based).'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to list vacancy applications', session, log, async (client) => {
-      log.info(`Listing applications for vacancy ${args.vacancyId} (page=${args.page})`);
-      const res = await client.listVacancyApplications({ vacancyId: args.vacancyId, page: args.page });
-      return formatApplicationList(res.data ?? [], res.metadata?.pagination);
+    runPeopleForceGuarded({
+      tool: 'listVacancyApplications', errorPrefix: 'Failed to list vacancy applications', session, log, args,
+      call: (client) => {
+        log.info(`Listing applications for vacancy ${args.vacancyId} (page=${args.page})`);
+        return client.listVacancyApplications({ vacancyId: args.vacancyId, page: args.page });
+      },
+      format: (res) => {
+        return formatApplicationList(res.data ?? [], res.metadata?.pagination);
+      },
     }),
 });
 
@@ -810,11 +903,16 @@ peopleForceServer.addTool({
     applicationId: z.union([z.string(), z.number()]).describe('The application ID (from listVacancyApplications).'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to fetch vacancy application', session, log, async (client) => {
-      log.info(`Fetching application ${args.applicationId} on vacancy ${args.vacancyId}`);
-      const res = await client.getVacancyApplication({ vacancyId: args.vacancyId, applicationId: args.applicationId });
-      if (!res?.data) throw new UserError('Vacancy application not found.');
-      return formatApplicationList([res.data]);
+    runPeopleForceGuarded({
+      tool: 'getVacancyApplication', errorPrefix: 'Failed to fetch vacancy application', session, log, args,
+      call: (client) => {
+        log.info(`Fetching application ${args.applicationId} on vacancy ${args.vacancyId}`);
+        return client.getVacancyApplication({ vacancyId: args.vacancyId, applicationId: args.applicationId });
+      },
+      format: (res) => {
+        if (!res?.data) throw new UserError('Vacancy application not found.');
+        return formatApplicationList([res.data]);
+      },
     }),
 });
 
@@ -849,10 +947,15 @@ peopleForceServer.addTool({
     vacancyId: z.union([z.string(), z.number()]).optional().describe('Optional vacancy ID to also resolve the candidate\'s application + current stage on that vacancy.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to build candidate dossier', session, log, async (client) => {
-      log.info(`Building dossier for candidate ${args.candidateId}${args.vacancyId ? ` on vacancy ${args.vacancyId}` : ''}`);
-      const dossier = await client.getCandidateDossier({ candidateId: args.candidateId, vacancyId: args.vacancyId });
-      return formatCandidateDossier(dossier);
+    runPeopleForceGuarded({
+      tool: 'getCandidateDossier', errorPrefix: 'Failed to build candidate dossier', session, log, args,
+      call: (client) => {
+        log.info(`Building dossier for candidate ${args.candidateId}${args.vacancyId ? ` on vacancy ${args.vacancyId}` : ''}`);
+        return client.getCandidateDossier({ candidateId: args.candidateId, vacancyId: args.vacancyId });
+      },
+      format: (dossier) => {
+        return formatCandidateDossier(dossier);
+      },
     }),
 });
 
@@ -867,10 +970,15 @@ peopleForceServer.addTool({
     vacancyId: z.union([z.string(), z.number()]).describe('The public careers vacancy ID.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to fetch published job description', session, log, async (client) => {
-      log.info(`Fetching published JD for vacancy ${args.vacancyId}`);
-      const res = await client.getPublishedVacancy(args.vacancyId);
-      return formatPublishedVacancy(res);
+    runPeopleForceGuarded({
+      tool: 'getPublishedJobDescription', errorPrefix: 'Failed to fetch published job description', session, log, args,
+      call: (client) => {
+        log.info(`Fetching published JD for vacancy ${args.vacancyId}`);
+        return client.getPublishedVacancy(args.vacancyId);
+      },
+      format: (res) => {
+        return formatPublishedVacancy(res);
+      },
     }),
 });
 
@@ -883,15 +991,20 @@ peopleForceServer.addTool({
     'Moves a candidate\'s vacancy application to a different pipeline stage. Needs the vacancy ID, application ID, and target `pipelineStageId` (from listRecruitmentPipelines or getVacancy).',
   parameters: moveVacancyApplicationSchema,
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to move vacancy application', session, log, async (client) => {
-      log.info(`Moving application ${args.applicationId} on vacancy ${args.vacancyId} to stage ${args.pipelineStageId}`);
-      await client.moveVacancyApplication({
-        vacancyId: args.vacancyId,
-        applicationId: args.applicationId,
-        pipelineStageId: args.pipelineStageId,
-        performAutomations: args.performAutomations,
-      });
-      return `Moved application ${args.applicationId} to pipeline stage ${args.pipelineStageId}.`;
+    runPeopleForceGuarded({
+      tool: 'moveVacancyApplication', errorPrefix: 'Failed to move vacancy application', session, log, args,
+      call: (client) => {
+        log.info(`Moving application ${args.applicationId} on vacancy ${args.vacancyId} to stage ${args.pipelineStageId}`);
+        return client.moveVacancyApplication({
+          vacancyId: args.vacancyId,
+          applicationId: args.applicationId,
+          pipelineStageId: args.pipelineStageId,
+          performAutomations: args.performAutomations,
+        });
+      },
+      format: (_res) => {
+        return `Moved application ${args.applicationId} to pipeline stage ${args.pipelineStageId}.`;
+      },
     }),
 });
 
@@ -902,15 +1015,20 @@ peopleForceServer.addTool({
     'Disqualifies a vacancy application with a reason. Needs the vacancy ID, application ID (from listVacancyApplications), and a `disqualifyReasonId` (from listDisqualifyReasons); an optional comment is recorded.',
   parameters: disqualifyVacancyApplicationSchema,
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to disqualify vacancy application', session, log, async (client) => {
-      log.info(`Disqualifying application ${args.applicationId} on vacancy ${args.vacancyId} (reason ${args.disqualifyReasonId})`);
-      await client.disqualifyVacancyApplication({
-        vacancyId: args.vacancyId,
-        applicationId: args.applicationId,
-        disqualifyReasonId: args.disqualifyReasonId,
-        comment: args.comment,
-      });
-      return `Disqualified application ${args.applicationId}.`;
+    runPeopleForceGuarded({
+      tool: 'disqualifyVacancyApplication', errorPrefix: 'Failed to disqualify vacancy application', session, log, args,
+      call: (client) => {
+        log.info(`Disqualifying application ${args.applicationId} on vacancy ${args.vacancyId} (reason ${args.disqualifyReasonId})`);
+        return client.disqualifyVacancyApplication({
+          vacancyId: args.vacancyId,
+          applicationId: args.applicationId,
+          disqualifyReasonId: args.disqualifyReasonId,
+          comment: args.comment,
+        });
+      },
+      format: (_res) => {
+        return `Disqualified application ${args.applicationId}.`;
+      },
     }),
 });
 
@@ -921,9 +1039,14 @@ peopleForceServer.addTool({
     'Adds a note to a candidate — e.g. to record the AI\'s assessment or interview feedback back into PeopleForce. The note appears on the candidate card.',
   parameters: addCandidateNoteSchema,
   execute: (args, { log, session }) =>
-    withPeopleForceClient('Failed to add candidate note', session, log, async (client) => {
-      log.info(`Adding note to candidate ${args.candidateId}`);
-      await client.addCandidateNote({ candidateId: args.candidateId, body: args.body });
-      return `Note added to candidate ${args.candidateId}.`;
+    runPeopleForceGuarded({
+      tool: 'addCandidateNote', errorPrefix: 'Failed to add candidate note', session, log, args,
+      call: (client) => {
+        log.info(`Adding note to candidate ${args.candidateId}`);
+        return client.addCandidateNote({ candidateId: args.candidateId, body: args.body });
+      },
+      format: (_res) => {
+        return `Note added to candidate ${args.candidateId}.`;
+      },
     }),
 });

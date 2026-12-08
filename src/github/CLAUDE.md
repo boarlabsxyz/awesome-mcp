@@ -25,12 +25,22 @@ Tools come from `modelcontextprotocol/servers-archived` (`src/github`); the Go `
 - **GitHub App user tokens expire (8h) and the refresh token rotates every use** — `maybeRefreshGitHubToken` is single-flight per connection; `performGitHubRefresh` reads the record and swaps only token fields (a whole-record write would wipe `accessRules`). No-op for OAuth App tokens and PATs.
 - **Token endpoint fails with 200 + `{"error": …}`** — `postTokenGrant` handles it.
 
-### Access rules (`providerTokens.accessRules.allowedOwners`) — a guardrail, not a boundary
-- **Lets one account serve several workspaces**; a fine-grained PAT scoped to one owner is the GitHub-enforced limit.
-- **Absent = unrestricted; null from the dialog deletes the key** (never store `{}` — reconnect merge keeps non-empty `accessRules`).
-- **Enforced only in `GitHubClient.request`**: excluded `/repos/<owner>/…` refused before sending (`GitHubAccessDenied`, REST 403); fork target checked from body `organization`; `/search/{repositories,code,issues}` hits post-filtered with `hiddenByAccessRules` (`total_count` stays GitHub's), unreadable owners dropped; `/repositories/<id>` rename redirects not followed.
-- **Re-read every call (`loadGitHubOwnerPolicy`), failing CLOSED** (REST 503); the transport's `UserSession` is long-lived.
-- **`githubRestError` uses `instanceof`, not `error.name === 'UserError'`** (subclasses have their own name).
+### Access rules (`providerTokens.accessRules`: `allowedOwners`, `allowedRepos`, `readOnly`) — a guardrail, not a boundary
+- **Lets one account serve several workspaces**; a fine-grained PAT scoped to the wanted repositories, with read-only permissions, is the GitHub-enforced limit. The token can still reach and write everything it was granted; only this connector refuses.
+- **Each key optional; absent = unrestricted for that key.** No key left → the key is deleted (never `{}` — reconnect merge keeps non-empty `accessRules`).
+- **`allowedRepos` (`owner/name`, lower-cased) sits INSIDE `allowedOwners`**: a repository must pass both. The save route refuses a repository whose owner the owner rule excludes (it could never be reached).
+- **Save merges over the stored rules** (`parseGitHubAccessRulesBody(body, stored)`): a key absent from the body keeps its value, so an owners-only POST (a stale dashboard tab, a script) cannot drop `allowedRepos`/`readOnly`. `accessRules: null` lifts the OWNER rule only. GET keeps `currentRules` owner-only (null without an owner rule — an old tab reads non-null as "Only the ticked ones") and adds `repoRules`.
+- **Enforced in `GitHubClient.request`**, the one place every tool, REST route and future op passes, before anything is sent:
+  - `readOnly`: every non-GET refused (backstop). The tools and REST write routes refuse first, before the token refresh: `withGitHubClient` with `write: true` / `githubRestClient(req, res, route.tool)` → `getRuledGitHubClient({ write })` → `assertWriteAllowed`. `GITHUB_TOOL_ACCESS` classifies every tool; `accessRulesRepos.test.ts` fails on an unclassified one and drives every write tool under read-only with zero requests.
+  - `/repos/<owner>/<repo>/…`: owner, then repository list (`GitHubAccessDenied` / `GitHubRepoAccessDenied`, both `AccessRuleDenied`, REST 403 with `reason`).
+  - Fork destination: body `organization` (owner rule), and under a repository list `<organization or account>/<repo>` must be listed. `POST /user/repos` under a list: `<account>/<name>` must be listed. Both read the login with one `GET /user` per client.
+  - Under a repository list, a path that names no repository is refused unless it is in `REPO_RULE_SAFE_PATHS` (`/user`, org listings, `GET /user/repos`, `POST /user/repos`, `/search/*`), so a future op cannot reach past the list quietly.
+  - **Paths with `.`/`..` segments (incl. `%2e`), an encoded `/` or a backslash are refused under any rule.** Real bypass, fixed: a `getFileContents` path like `../../../other/repo/contents/x` was checked as `acme/app` and sent as `/repos/other/repo/…` after fetch resolved the dot segments.
+  - `/search/{repositories,code,issues}` hits post-filtered by owner AND repository with `hiddenByAccessRules` (`total_count` stays GitHub's); unattributable hits dropped. `/repositories/<id>` refused, rename redirects not followed.
+- **Not filtered, by design:** `searchUsers` (people and organizations, no repository data); `listOrganizations` (organization names and per-owner repository counts across every repository the token reads — it states the rules). Not covered at all: `createPullRequest` with a cross-fork `head` (`user:branch`) brings commits from a repository outside the list into an allowed one; a repository renamed or transferred into a listed name is reached under that name.
+- **Re-read every call (`loadGitHubPolicy`), failing CLOSED with a retryable 503**, not the shared `rules-unavailable` 403 (this plane always answered 503); the transport's `UserSession` is long-lived.
+- **`githubRestError` uses `instanceof`, not `error.name === 'UserError'`** (subclasses have their own name); `sendGitHubError` tries `sendAccessDenied` first.
+- **UNVERIFIED against the live API**: the repository list, read-only and the dot-segment refusal are covered by stubbed-fetch tests only. Code from before these keys ignores them, so during a deploy an old instance still serves a saved repository list or read-only as unrestricted.
 - **Discovery (`ownerDiscovery.ts`) merges `/user/orgs` (403 without `read:org`, empty for fine-grained), `/users/{login}/orgs` (public only) and owners of `/user/repos` counted per owner.** A member org with zero repos usually restricts OAuth Apps — the dialog and `listOrganizations` point at `/settings/connections/applications/<client_id>` (`oauthAppApprovalUrl`). Show all notes, report caps, keep saved rows, allow add-by-name.
 - **Switching to "Only the ticked ones" starts with every reachable owner ticked** (`restrictGithubRules`).
 - **Connected account added at save time** (`includeConnectedAccount`, one `/user` call; 502 and nothing written if unknown), for org-less forks and `POST /user/repos`.
@@ -58,5 +68,5 @@ Tools come from `modelcontextprotocol/servers-archived` (`src/github`); the Go `
 | `src/github/server.ts` | 26 ported tools + `listOrganizations` |
 | `src/github/apiHelpers.ts` | `GitHubClient`, `mapGitHubError`, App token refresh |
 | `src/github/ops.ts` / `schemas.ts` | `op*` per tool and Zod schemas; `ops.ts` header lists departures |
-| `src/github/accessRules.ts` / `ownerDiscovery.ts` | Owner allowlist, `GitHubAccessDenied`, fail-closed loader; owner discovery |
+| `src/github/accessRules.ts` / `ownerDiscovery.ts` | Owner and repository allowlists, read-only, `GITHUB_TOOL_ACCESS`, fail-closed loader; owner discovery |
 | `src/github/connectToken.ts` / `oauthCallback.ts` | PAT validation, instance naming, OAuth exchange + refresh |

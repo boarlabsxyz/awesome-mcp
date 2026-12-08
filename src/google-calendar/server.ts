@@ -15,6 +15,11 @@ import {
   formatMeetPendingHint,
   hasExistingConference,
 } from './conferenceFormatter.js';
+import {
+  assertSearchAllowed, calendarReadGate, filterVisibleCalendars, formatFreeBusyOnlyEvent, freeBusyOnlyEvent,
+  FREE_BUSY_ONLY_NOTE, guardCalendarWrite,
+} from './accessRules.js';
+import { hiddenByRulesNote } from '../accessRules/driveScope.js';
 
 const calendarServer = instrumentServer(new FastMCP<UserSession>({
   name: 'Google Calendar MCP Server',
@@ -36,7 +41,7 @@ function getCalendarClient(session?: UserSession): calendar_v3.Calendar {
 calendarServer.addTool({
   name: 'listCalendars',
   annotations: { readOnlyHint: true },
-  description: 'Lists all calendars accessible to the user.',
+  description: 'Lists all calendars accessible to the user. If this connection allows only some calendars, the others are left out and the response says how many.',
   parameters: z.object({
     showHidden: z.boolean().optional().default(false)
       .describe('Whether to show hidden calendars as well.'),
@@ -44,18 +49,20 @@ calendarServer.addTool({
   execute: async (args, { log, session }) => {
     const calendar = getCalendarClient(session);
     log.info('Listing calendars');
+    // Access rules: only allowed calendars are listed, and the count hidden.
+    const { scope } = await calendarReadGate(calendar, session, []);
 
     try {
       const response = await calendar.calendarList.list({
         showHidden: args.showHidden,
       });
 
-      const calendars = response.data.items || [];
+      const { visible: calendars, hidden } = filterVisibleCalendars(scope, response.data.items || []);
       if (calendars.length === 0) {
-        return 'No calendars found.';
+        return hidden > 0 ? `No visible calendars: ${hiddenByRulesNote(hidden)}` : 'No calendars found.';
       }
 
-      let result = `Found ${calendars.length} calendar(s):\n\n`;
+      let result = `Found ${calendars.length} calendar(s):\n${hidden > 0 ? `${hiddenByRulesNote(hidden)}\n` : ''}\n`;
       calendars.forEach((cal, index) => {
         result += `${index + 1}. **${cal.summary}**\n`;
         result += `   ID: ${cal.id}\n`;
@@ -96,6 +103,8 @@ calendarServer.addTool({
   execute: async (args, { log, session }) => {
     const calendar = getCalendarClient(session);
     log.info(`Listing events from calendar: ${args.calendarId}`);
+    const { rules } = await calendarReadGate(calendar, session, [args.calendarId]);
+    assertSearchAllowed(rules, args.query);
 
     try {
       const now = new Date();
@@ -114,6 +123,10 @@ calendarServer.addTool({
       const events = response.data.items || [];
       if (events.length === 0) {
         return 'No events found in the specified time range.';
+      }
+      if (rules?.freeBusyOnly) {
+        return `Found ${events.length} event(s). ${FREE_BUSY_ONLY_NOTE}\n\n` +
+          events.map((e, i) => `${i + 1}. ${formatFreeBusyOnlyEvent(freeBusyOnlyEvent(e))}`).join('\n');
       }
 
       let result = `Found ${events.length} event(s):\n\n`;
@@ -245,6 +258,8 @@ calendarServer.addTool({
   execute: async (args, { log, session }) => {
     const calendar = getCalendarClient(session);
     log.info(`Querying free/busy for ${args.calendarIds.length} calendar(s): ${args.calendarIds.join(', ')}`);
+    // Access rules: every calendar asked about must be allowed.
+    await calendarReadGate(calendar, session, args.calendarIds);
 
     let r: FreeBusyResult;
     try {
@@ -290,6 +305,7 @@ calendarServer.addTool({
   execute: async (args, { log, session }) => {
     const calendar = getCalendarClient(session);
     log.info(`Getting event: ${args.eventId} from calendar: ${args.calendarId}`);
+    const { rules } = await calendarReadGate(calendar, session, [args.calendarId]);
 
     try {
       const response = await calendar.events.get({
@@ -298,6 +314,9 @@ calendarServer.addTool({
       });
 
       const event = response.data;
+      if (rules?.freeBusyOnly) {
+        return `**Event:** ${formatFreeBusyOnlyEvent(freeBusyOnlyEvent(event))}\n\n${FREE_BUSY_ONLY_NOTE}`;
+      }
       const start = event.start?.dateTime || event.start?.date || 'Unknown';
       const end = event.end?.dateTime || event.end?.date || 'Unknown';
 
@@ -762,6 +781,7 @@ calendarServer.addTool({
   parameters: createEventSchema,
   execute: async (args, { log, session }) => {
     const calendar = getCalendarClient(session);
+    await guardCalendarWrite(calendar, session, 'createEvent', args.calendarId);
     log.info(`Creating event "${args.summary}" in calendar: ${args.calendarId}${args.addGoogleMeet ? ' (with Google Meet)' : ''}`);
 
     try {
@@ -792,6 +812,7 @@ calendarServer.addTool({
   parameters: updateEventSchema,
   execute: async (args, { log, session }) => {
     const calendar = getCalendarClient(session);
+    await guardCalendarWrite(calendar, session, 'updateEvent', args.calendarId);
     log.info(`Updating event: ${args.eventId} in calendar: ${args.calendarId}${args.addGoogleMeet ? ' (adding Google Meet)' : ''}`);
 
     try {
@@ -854,6 +875,7 @@ calendarServer.addTool({
   parameters: deleteEventSchema,
   execute: async (args, { log, session }) => {
     const calendar = getCalendarClient(session);
+    await guardCalendarWrite(calendar, session, 'deleteEvent', args.calendarId);
     log.info(`Deleting event: ${args.eventId} from calendar: ${args.calendarId}`);
 
     try {

@@ -24,6 +24,10 @@ import { isSignupAllowed, SIGNUP_NOT_ALLOWED_MESSAGE } from '../auth/signupPolic
 import { decideGoogleSignIn } from '../auth/googleSignIn.js';
 import { looksLikeJwt } from '../auth/resourceServerMiddleware.js';
 import { buildMeetConferenceData, hasExistingConference } from '../google-calendar/conferenceFormatter.js';
+import {
+  assertSearchAllowed as assertCalendarSearchAllowed, calendarReadGate, filterVisibleCalendars, freeBusyOnlyEvent,
+  guardCalendarWrite, sendAccessDenied as sendCalendarRuleRefusal,
+} from '../google-calendar/accessRules.js';
 
 /** Normalize Auth0 domain to https:// URL. */
 function auth0Issuer(): string {
@@ -419,6 +423,10 @@ import { SUPABASE_REST_ROUTES } from '../supabase/restRoutes.js';
 import { HUBSPOT_WRITE_ROUTES, hubspotPassthroughStatus, writeArgs as hubspotWriteArgs } from '../hubspot/restRoutes.js';
 import { GMAIL_WRITE_ROUTES, gmailPassthroughStatus, writeArgs as gmailWriteArgs } from '../google-gmail/restRoutes.js';
 import { handleSearchEmailsRequest } from '../google-gmail/restSearch.js';
+import {
+  assertMessageVisible as assertGmailMessageVisible, filterVisibleLabels as filterGmailLabels, gmailCacheKey,
+  gmailRulesFor, gmailViewFor, guardGmailWrite, sendAccessDenied as sendGmailRuleRefusal,
+} from '../google-gmail/accessRules.js';
 import { DRIVE_WRITE_ROUTES, writeArgs as driveWriteArgs } from '../google-drive/restRoutes.js';
 import { SLIDES_WRITE_ROUTES, writeArgs as slidesWriteArgs } from '../google-slides/restRoutes.js';
 import { REDMINE_WRITE_ROUTES, writeArgs as redmineWriteArgs } from '../redmine/restRoutes.js';
@@ -432,6 +440,12 @@ import { exchangeSupabaseOauthCode, SUPABASE_TOKEN_URL } from '../supabase/oauth
 // Type-only: erased at compile time, so the REST handlers can still import the
 // clients dynamically and keep them out of the web server's startup graph.
 import type { ClickUpClient } from '../clickup/apiHelpers.js';
+import {
+  clickUpRestRulesGate,
+  clickUpRulesOf,
+  hiddenByRulesField as clickUpHiddenField,
+  sendAccessDenied as sendClickUpAccessDenied,
+} from '../clickup/restRules.js';
 import type { OutlineClient } from '../outline/apiHelpers.js';
 import type { HubSpotClient } from '../hubspot/apiHelpers.js';
 import type { RedmineClient } from '../redmine/apiHelpers.js';
@@ -3652,6 +3666,78 @@ function registerSharedRoutes(app: express.Express): void {
   // save and the user would watch their own checkbox un-tick itself. Both
   // normalisers come from the connector so this route cannot write its own.
 
+  // ---- Shared access rules (src/accessRules) ----
+  // One dialog and one route pair for every connector listed in
+  // src/accessRules/registry.ts. Each connector's spec says which fields exist
+  // and validates them; enforcement lives next to that connector's tools.
+  app.get('/api/connector-rules/specs', requireAuth, async (_req, res) => {
+    const { allPublicRulesSpecs } = await import('../accessRules/registry.js');
+    res.json({ specs: allPublicRulesSpecs() });
+  });
+
+  /** The caller's connection with a shared rules spec, or a 404 that does not say which part failed. */
+  async function ownedRulesConnection(req: AuthenticatedRequest, res: express.Response) {
+    const user = await resolveSessionUser((req as any).session);
+    if (!user?.id) { res.status(401).json({ error: 'Not authenticated' }); return null; }
+    const connection = await getMcpConnectionByInstanceId(req.params.instanceId as string);
+    const { rulesSpecFor } = await import('../accessRules/registry.js');
+    const spec = connection && connection.userId === user.id ? rulesSpecFor(connection.mcpSlug) : undefined;
+    if (!connection || !spec) {
+      res.status(404).json({ error: 'Connection not found' });
+      return null;
+    }
+    return { user, connection, spec };
+  }
+
+  app.get('/api/instances/:instanceId/connector-rules', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const owned = await ownedRulesConnection(req, res);
+      if (!owned) return;
+      const { publicSpec, rulesForDisplay } = await import('../accessRules/spec.js');
+      res.json({
+        spec: publicSpec(owned.spec),
+        currentRules: rulesForDisplay(owned.spec, (owned.connection.providerTokens as any)?.accessRules),
+      });
+    } catch (err) {
+      console.error('[connector-rules] load error:', (err as Error)?.message);
+      res.status(500).json({ error: 'Failed to load access rules' });
+    }
+  });
+
+  app.post('/api/instances/:instanceId/connector-rules', requireAuth, express.json(), async (req: AuthenticatedRequest, res) => {
+    try {
+      // Ownership before validation, as for the other rules routes: a bad
+      // value from someone probing another user's instance id gets the same
+      // 404 as a missing one.
+      const owned = await ownedRulesConnection(req, res);
+      if (!owned) return;
+      const { normalizeRules } = await import('../accessRules/spec.js');
+      const result = normalizeRules(owned.spec, (req.body as { accessRules?: unknown })?.accessRules);
+      if (!result.ok) { res.status(400).json({ error: result.error }); return; }
+
+      const instanceId = req.params.instanceId as string;
+      const { patchMcpInstanceProviderTokens } = await import('../mcpConnectionStore.js');
+      // Nothing set deletes the key: a stored {} is non-empty and would
+      // survive every reconnect merge (PRESERVED_ON_RECONNECT).
+      const written = await patchMcpInstanceProviderTokens(instanceId, { accessRules: result.rules ?? undefined });
+      if (!written) { res.status(404).json({ error: 'Connection not found' }); return; }
+
+      // The tools re-read rules on every call, but the session is memoised
+      // per instance with no TTL; drop it so nothing stale outlives a save.
+      const { clearMcpSessionCache } = await import('../userSession.js');
+      clearMcpSessionCache(owned.user.apiKey, instanceId);
+
+      const summary = result.rules
+        ? Object.entries(result.rules).map(([k, v]) => `${k}=${Array.isArray(v) ? v.length : v}`).join(' ')
+        : 'cleared';
+      console.error(`User ${owned.user.id} updated ${owned.spec.label} access rules for ${instanceId}: ${summary}`);
+      res.json({ success: true });
+    } catch (err) {
+      console.error('[connector-rules] save error:', (err as Error)?.message);
+      res.status(500).json({ error: 'Failed to save access rules' });
+    }
+  });
+
   app.get('/api/instances/:instanceId/pinecone-rules', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const owned = await ownedConnection(req, res, 'pinecone', 'Pinecone');
@@ -3762,11 +3848,17 @@ function registerSharedRoutes(app: express.Express): void {
         res.status(502).json({ error: `Could not list this account's organizations: ${describeGitHubError(err)}` });
         return;
       }
-      // currentRules null means "no restriction" and is reported as such, not
-      // as an empty list — an empty list would read as "reaches nothing".
+      // currentRules null means "no owner restriction" and is reported as
+      // such, not as an empty list — an empty list would read as "reaches
+      // nothing". It stays owner-only (null when only the repository list or
+      // read-only is set): a dashboard tab loaded before those rules existed
+      // reads a non-null currentRules as "Only the ticked ones".
+      const { githubPolicyFromRules } = await import('../github/accessRules.js');
+      const policy = githubPolicyFromRules(rules);
       res.json({
         ...discovery,
-        currentRules: rules ? { allowedOwners: rules.allowedOwners || [] } : null,
+        currentRules: policy.owners ? { allowedOwners: [...policy.owners] } : null,
+        repoRules: { allowedRepos: policy.repos ? [...policy.repos] : [], readOnly: policy.readOnly },
         // Null without an OAuth App configured. A connection made by pasting a
         // token is not governed by the app, which the dialog wording allows for.
         approvalUrl: oauthAppApprovalUrl(),
@@ -3785,9 +3877,10 @@ function registerSharedRoutes(app: express.Express): void {
    */
   async function githubRulesWithConnectedAccount(
     owned: { user: any; connection: any },
-    rules: { allowedOwners: string[] },
+    rules: import('../github/accessRules.js').GitHubAccessRules,
     res: express.Response,
-  ): Promise<{ allowedOwners: string[] } | undefined> {
+  ): Promise<import('../github/accessRules.js').GitHubAccessRules | undefined> {
+    if (!rules.allowedOwners) return rules; // no owner rule: nothing to add, no GitHub call
     const { createGitHubSession } = await import('../userSession.js');
     const { maybeRefreshGitHubToken, getGitHubClient, describeGitHubError } = await import('../github/apiHelpers.js');
     const { includeConnectedAccount } = await import('../github/accessRules.js');
@@ -3803,14 +3896,26 @@ function registerSharedRoutes(app: express.Express): void {
 
   app.post('/api/instances/:instanceId/github-access-rules', requireAuth, express.json(), async (req: AuthenticatedRequest, res) => {
     try {
-      const { parseGitHubAccessRulesBody } = await import('../github/accessRules.js');
-      const parsed = parseGitHubAccessRulesBody((req.body as { accessRules?: unknown }).accessRules);
-      if (!parsed.ok) { res.status(400).json({ error: parsed.error }); return; }
+      const { parseGitHubAccessRulesBody, reposOutsideOwners } = await import('../github/accessRules.js');
+      const accessRules = (req.body as { accessRules?: unknown }).accessRules;
+      // Shape errors before the ownership lookup, as before; the merge over the
+      // stored rules (absent keys keep their value) needs the connection.
+      const shape = parseGitHubAccessRulesBody(accessRules);
+      if (!shape.ok) { res.status(400).json({ error: shape.error }); return; }
 
       const owned = await ownedConnection(req, res, 'github', 'GitHub');
       if (!owned) return;
+      const parsed = parseGitHubAccessRulesBody(accessRules, (owned.connection.providerTokens as any)?.accessRules);
+      if (!parsed.ok) { res.status(400).json({ error: parsed.error }); return; }
       const rules = parsed.rules && await githubRulesWithConnectedAccount(owned, parsed.rules, res);
       if (rules === undefined) return;
+      const unreachable = rules ? reposOutsideOwners(rules) : [];
+      if (unreachable.length) {
+        res.status(400).json({
+          error: `${unreachable.join(', ')} ${unreachable.length === 1 ? 'belongs' : 'belong'} to an owner the organization rules do not allow, so ${unreachable.length === 1 ? 'it' : 'they'} could never be reached. Allow the owner too, or remove the repository.`,
+        });
+        return;
+      }
       const { updateMcpInstanceProviderTokens } = await import('../mcpConnectionStore.js');
       // Spread, because the store replaces provider_tokens whole. Removing the
       // restriction deletes the key rather than storing an empty object: the
@@ -3822,7 +3927,8 @@ function registerSharedRoutes(app: express.Express): void {
       await updateMcpInstanceProviderTokens(instanceId, rules ? { ...rest, accessRules: rules } : rest);
 
       const change = rules
-        ? 'limited GitHub ' + instanceId + ' to ' + rules.allowedOwners.length + ' owner(s)'
+        ? 'limited GitHub ' + instanceId + ' to ' + (rules.allowedOwners ? rules.allowedOwners.length : 'all') + ' owner(s), '
+          + (rules.allowedRepos ? rules.allowedRepos.length : 'all') + ' repo(s), readOnly=' + (rules.readOnly === true)
         : 'removed GitHub access rules for ' + instanceId;
       console.error(`User ${owned.user.id} ${change}`);
       res.json({ success: true, accessRules: rules });
@@ -5058,7 +5164,14 @@ function registerRestApiRoutes(app: express.Express): void {
   const requireDriveApiKey = createServiceAuth('google-drive', 'drive');
   const requireGmailApiKey = createServiceAuth('google-gmail', 'gmail');
   const requireSlidesApiKey = createServiceAuth('google-slides', 'slides');
-  const requireClickUpApiKey = createServiceAuth('clickup', 'clickup');
+  // Auth, then the connection's access rules (src/clickup/restRules.ts): every
+  // ClickUp route is gated by its entry in CLICKUP_REST_RULES.
+  const clickUpServiceAuth = createServiceAuth('clickup', 'clickup');
+  const requireClickUpApiKey = (req: ApiAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> =>
+    clickUpServiceAuth(req, res, (err?: unknown) => {
+      if (err) { next(err); return; }
+      void clickUpRestRulesGate(req, res, next);
+    });
   const requireSlackApiKey = createServiceAuth('slack-bot', 'slack');
   const requirePeopleForceApiKey = createServiceAuth('peopleforce', 'peopleforce');
   const requireHubSpotApiKey = createServiceAuth('hubspot', 'hubspot');
@@ -5082,6 +5195,24 @@ function registerRestApiRoutes(app: express.Express): void {
     });
   }
 
+  // === Google Docs access rules ===
+  // Every /api/v1/docs handler runs the same checks as the MCP tool it mirrors
+  // (src/google-docs/accessRules.ts, keyed by that tool's name), before any
+  // Google call of its own: read-only, allowed folders, hidden titles. A refusal
+  // is a 403 carrying the rule's message (sendAccessDenied), never a 404 or 500.
+  const docsAccessRules = () => import('../google-docs/accessRules.js');
+  async function guardDocs(req: ApiAuthenticatedRequest, toolName: string, args: Record<string, unknown>) {
+    const m = await docsAccessRules();
+    const rules = await m.loadDocsRules(req.userSession);
+    await m.checkDocsTool(req.userSession, rules, toolName, args);
+    return rules;
+  }
+  async function sendDocsAccessDenied(res: Response, err: unknown): Promise<boolean> {
+    if ((err as { name?: unknown })?.name !== 'AccessRuleDenied') return false;
+    const { sendAccessDenied } = await import('../accessRules/core.js');
+    return sendAccessDenied(res, err);
+  }
+
   // POST /api/v1/docs/read - Read a Google Doc
   app.post('/api/v1/docs/read', requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
@@ -5091,6 +5222,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'documentId is required' });
         return;
       }
+      await guardDocs(req, 'readGoogleDoc', { documentId });
 
       const docs = req.userSession!.googleDocs;
       const needsTabsContent = !!tabId;
@@ -5166,6 +5298,7 @@ function registerRestApiRoutes(app: express.Express): void {
         length: textContent.length,
       });
     } catch (err: any) {
+      if (await sendDocsAccessDenied(res, err)) return;
       console.error('Error reading doc:', err);
       if (err.code === 404) {
         res.status(404).json({ error: 'Document not found' });
@@ -5182,6 +5315,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // path first instead of treating "recent" as a documentId.
   app.get('/api/v1/docs/recent', requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      const rules = await guardDocs(req, 'getRecentGoogleDocs', {});
       const drive = req.userSession!.googleDrive;
       const maxResults = qint(req.query.maxResults, 20, { max: 200 });
       const response = await drive.files.list({
@@ -5192,8 +5326,13 @@ function registerRestApiRoutes(app: express.Express): void {
         supportsAllDrives: true,
         includeItemsFromAllDrives: true,
       });
-      res.json({ files: response.data.files || [] });
+      // Filtered by the access rules; hiddenByRules says how many were dropped,
+      // so a short list never reads as the whole of it.
+      const { filterDocsListing } = await docsAccessRules();
+      const { kept, hidden } = await filterDocsListing(req.userSession, rules, response.data.files || []);
+      res.json({ files: kept, hiddenByRules: hidden });
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { fallback: 'Failed to list recent docs' });
     }
   });
@@ -5216,6 +5355,7 @@ function registerRestApiRoutes(app: express.Express): void {
       const maxLength = Math.max(qint(req.query.maxLength, 0), 0);
       const wantText = negotiateFormat(req) === 'text';
 
+      await guardDocs(req, 'readGoogleDoc', { documentId });
       const docs = req.userSession!.googleDocs;
       const docResponse = await docs.documents.get({
         documentId,
@@ -5256,6 +5396,7 @@ function registerRestApiRoutes(app: express.Express): void {
       }
       res.json(result.payload);
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       console.error('Error reading doc:', err);
       sendUpstreamError(res, err, { notFound: 'Document not found', fallback: 'Failed to read document' });
     }
@@ -5276,6 +5417,7 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/docs/:documentId/comments', requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const documentId = req.params.documentId as string;
+      await guardDocs(req, 'listComments', { documentId });
       const { fetchDocumentThreads, projectCommentThread } = await import('../google-docs/commentReads.js');
       const threads = await fetchDocumentThreads(req.userSession!.googleDocs, documentId);
       res.json({
@@ -5284,6 +5426,7 @@ function registerRestApiRoutes(app: express.Express): void {
         comments: threads.comments.map(projectCommentThread),
       });
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       console.error('Error listing comments:', err);
       sendUpstreamError(res, err, { notFound: 'Document not found', fallback: 'Failed to list comments' });
     }
@@ -5293,10 +5436,12 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/docs/:documentId/suggestions', requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const documentId = req.params.documentId as string;
+      await guardDocs(req, 'listSuggestions', { documentId });
       const { fetchDocumentThreads } = await import('../google-docs/commentReads.js');
       const threads = await fetchDocumentThreads(req.userSession!.googleDocs, documentId);
       res.json({ documentId, count: threads.suggestions.length, suggestions: threads.suggestions });
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       console.error('Error listing suggestions:', err);
       sendUpstreamError(res, err, { notFound: 'Document not found', fallback: 'Failed to list suggestions' });
     }
@@ -5312,6 +5457,7 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       const documentId = req.params.documentId as string;
       const commentId = req.params.commentId as string;
+      await guardDocs(req, 'getComment', { documentId, commentId });
       const { fetchDocumentThreads, findCommentThread, projectCommentThread } = await import('../google-docs/commentReads.js');
       const threads = await fetchDocumentThreads(req.userSession!.googleDocs, documentId);
       const thread = findCommentThread(threads, commentId);
@@ -5325,6 +5471,7 @@ function registerRestApiRoutes(app: express.Express): void {
       }
       res.json({ documentId, ...projectCommentThread(thread) });
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       console.error('Error getting comment:', err);
       sendUpstreamError(res, err, { notFound: 'Document not found', fallback: 'Failed to get comment' });
     }
@@ -5340,6 +5487,7 @@ function registerRestApiRoutes(app: express.Express): void {
       const detailed = req.query.detailed === 'true';
       const tabId = qstr(req.query.tabId) || undefined;
 
+      await guardDocs(req, 'inspectDocStructure', { documentId });
       const docs = req.userSession!.googleDocs;
       const docResponse = await docs.documents.get({ documentId, includeTabsContent: true });
       if (!docResponse.data) {
@@ -5350,6 +5498,7 @@ function registerRestApiRoutes(app: express.Express): void {
       const { parseDocStructure } = await import('../google-docs/apiHelpers.js');
       res.json(parseDocStructure(docResponse.data, detailed, tabId));
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       console.error('Error inspecting doc structure:', err);
       sendUpstreamError(res, err, { notFound: 'Document not found', fallback: 'Failed to inspect document structure' });
     }
@@ -5378,6 +5527,8 @@ function registerRestApiRoutes(app: express.Express): void {
   interface DocsWriteRoute {
     /** Express path. Registration order is the array order, so static paths first. */
     path: string;
+    /** The MCP tool this endpoint mirrors: its access-rules classification is this route's (src/google-docs/accessRules.ts). */
+    tool: string;
     /** Success status. 201 where a resource is created, 200 for an in-place change. */
     status?: 200 | 201;
     notFound: string;
@@ -5398,6 +5549,7 @@ function registerRestApiRoutes(app: express.Express): void {
     // Static paths first, so `import` is never read as a documentId.
     {
       path: '/api/v1/docs/import',
+      tool: 'importToGoogleDoc',
       status: 201,
       notFound: 'Parent folder not found',
       fallback: 'Failed to import content',
@@ -5409,6 +5561,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/import/docx',
+      tool: 'importDocx',
       status: 201,
       notFound: 'Source file not found',
       fallback: 'Failed to import DOCX',
@@ -5420,6 +5573,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/append',
+      tool: 'appendToGoogleDoc',
       notFound: 'Document not found',
       fallback: 'Failed to append to document',
       load: async () => ({
@@ -5429,6 +5583,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/text',
+      tool: 'insertText',
       notFound: 'Document not found',
       fallback: 'Failed to insert text',
       load: async () => ({
@@ -5438,6 +5593,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/batchUpdate',
+      tool: 'batchUpdateDoc',
       notFound: 'Document not found',
       fallback: 'Failed to apply batch update',
       load: async () => ({
@@ -5447,6 +5603,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/find-replace',
+      tool: 'findAndReplace',
       notFound: 'Document not found',
       fallback: 'Failed to replace text',
       load: async () => ({
@@ -5459,6 +5616,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // sign-off. A POST to an action path rather than a DELETE on the range, so
       // the call site reads as deliberate.
       path: '/api/v1/docs/:documentId/ranges/delete',
+      tool: 'deleteRange',
       notFound: 'Document not found',
       fallback: 'Failed to delete range',
       project: (result, args) => ({ documentId: args.documentId, deleted: true, ...result }),
@@ -5469,6 +5627,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/text-style',
+      tool: 'applyTextStyle',
       notFound: 'Document not found',
       fallback: 'Failed to apply text style',
       // fields: null means no style key was recognised, so nothing was written —
@@ -5481,6 +5640,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/paragraph-style',
+      tool: 'applyParagraphStyle',
       notFound: 'Document not found',
       fallback: 'Failed to apply paragraph style',
       project: (result, args) => ({ documentId: args.documentId, applied: result.fields !== null, ...result }),
@@ -5491,6 +5651,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/format-matching-text',
+      tool: 'formatMatchingText',
       notFound: 'Document not found',
       fallback: 'Failed to format text',
       project: (result, args) => ({ documentId: args.documentId, applied: result.fields !== null, ...result }),
@@ -5501,6 +5662,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/tables',
+      tool: 'insertTable',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to insert table',
@@ -5513,6 +5675,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // Table structure and cell formatting. Row and column DELETE is MCP-only:
       // it removes content with no REST sign-off.
       path: '/api/v1/docs/:documentId/tables/structure',
+      tool: 'modifyTableStructure',
       notFound: 'Document not found',
       fallback: 'Failed to modify table',
       load: async () => ({
@@ -5522,6 +5685,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/tables/cell-style',
+      tool: 'formatTableCells',
       notFound: 'Document not found',
       fallback: 'Failed to format table cells',
       load: async () => ({
@@ -5532,6 +5696,7 @@ function registerRestApiRoutes(app: express.Express): void {
     {
       // Tab DELETE is MCP-only: it takes the tab's content and every nested tab.
       path: '/api/v1/docs/:documentId/tabs',
+      tool: 'createDocumentTab',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to create tab',
@@ -5542,6 +5707,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/tabs/:tabId/update',
+      tool: 'updateDocumentTab',
       notFound: 'Document not found',
       fallback: 'Failed to update tab',
       load: async () => ({
@@ -5551,6 +5717,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/footnotes',
+      tool: 'createFootnote',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to create footnote',
@@ -5561,6 +5728,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/page-breaks',
+      tool: 'insertPageBreak',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to insert page break',
@@ -5571,6 +5739,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/images/from-url',
+      tool: 'insertImageFromUrl',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to insert image',
@@ -5581,6 +5750,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/images',
+      tool: 'insertLocalImage',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to insert image',
@@ -5596,6 +5766,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // An export that MUTATES: the PDF is written to Drive. The op lives with the
       // Drive handlers, which is where the tool already kept it.
       path: '/api/v1/docs/:documentId/export/pdf',
+      tool: 'exportDocToPdf',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to export document',
@@ -5613,6 +5784,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // the Drive API filed it unanchored whatever anchor it was handed. `id` is
       // therefore a Docs commentId — the same key in a different id space.
       path: '/api/v1/docs/:documentId/comments',
+      tool: 'addComment',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to add comment',
@@ -5640,6 +5812,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/comments/:commentId/replies',
+      tool: 'replyToComment',
       status: 201,
       notFound: 'Comment thread not found',
       fallback: 'Failed to reply to comment',
@@ -5654,6 +5827,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // body key on the route above, because path params are merged OVER the body
       // and a request carrying both ids is refused — one path, one thread kind.
       path: '/api/v1/docs/:documentId/suggestions/:suggestionId/replies',
+      tool: 'replyToComment',
       status: 201,
       notFound: 'Suggestion thread not found',
       fallback: 'Failed to reply to suggestion',
@@ -5668,6 +5842,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // answers ALL_FAILED_UNKNOWN_REASON throws, and anything short of ALL_SAVED
       // comes back confirmed:false rather than as a success.
       path: '/api/v1/docs/:documentId/comments/:commentId/resolve',
+      tool: 'resolveComment',
       notFound: 'Comment thread not found',
       fallback: 'Failed to resolve comment',
       load: async () => ({
@@ -5677,6 +5852,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/docs/:documentId/comments/:commentId/reopen',
+      tool: 'reopenComment',
       notFound: 'Comment thread not found',
       fallback: 'Failed to reopen comment',
       load: async () => ({
@@ -5688,6 +5864,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // Reassignment only. Google refuses to put an assignee on a thread that was
       // created without one, so the 400 is rewritten in the op to say so.
       path: '/api/v1/docs/:documentId/comments/:commentId/assign',
+      tool: 'assignComment',
       notFound: 'Comment thread not found',
       fallback: 'Failed to assign comment',
       load: async () => ({
@@ -5699,6 +5876,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // DESTRUCTIVE in effect, exposed with explicit sign-off: it overwrites a
       // post's text and the previous version cannot be read back through the API.
       path: '/api/v1/docs/:documentId/comments/:commentId/posts/:postId/update',
+      tool: 'updateCommentPost',
       notFound: 'Comment post not found',
       fallback: 'Failed to update comment post',
       load: async () => ({
@@ -5710,6 +5888,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // DESTRUCTIVE, exposed with explicit sign-off. POST to an action path rather
       // than DELETE on the resource.
       path: '/api/v1/docs/:documentId/comments/:commentId/delete',
+      tool: 'deleteComment',
       notFound: 'Comment thread not found',
       fallback: 'Failed to delete comment',
       load: async () => ({
@@ -5721,6 +5900,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // DESTRUCTIVE, exposed with explicit sign-off. Narrower than the thread
       // delete above, which was already live: this removes one reply.
       path: '/api/v1/docs/:documentId/comments/:commentId/posts/:postId/delete',
+      tool: 'deleteCommentReply',
       notFound: 'Comment post not found',
       fallback: 'Failed to delete comment reply',
       load: async () => ({
@@ -5734,6 +5914,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // proposed text irrecoverably and neither has REST sign-off, so they stay
       // MCP-only where the destructiveHint annotation is visible to the client.
       path: '/api/v1/docs/:documentId/suggestions/:suggestionId/accept',
+      tool: 'acceptSuggestion',
       notFound: 'Suggestion not found',
       fallback: 'Failed to accept suggestion',
       load: async () => ({
@@ -5746,6 +5927,11 @@ function registerRestApiRoutes(app: express.Express): void {
   for (const route of DOCS_WRITE_ROUTES) {
     app.post(route.path, requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
+        // Read-only refuses before anything else, the body included; the
+        // document, folder and title checks need the validated arguments.
+        const accessRules = await docsAccessRules();
+        const rules = await accessRules.loadDocsRules(req.userSession);
+        accessRules.assertDocsToolWritable(rules, route.tool);
         const { schema, run } = await route.load();
         // Path params are merged OVER the body, so a URL and a mismatched body key
         // cannot disagree about which document or comment is written.
@@ -5754,12 +5940,14 @@ function registerRestApiRoutes(app: express.Express): void {
           res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
           return;
         }
+        await accessRules.checkDocsTool(req.userSession, rules, route.tool, parsed.data);
         const result = await run(req.userSession!, parsed.data);
         const body = route.project
           ? route.project(result, parsed.data)
           : { documentId: parsed.data.documentId, ...result };
         res.status(route.status ?? 200).json(body);
       } catch (err: any) {
+        if (await sendDocsAccessDenied(res, err)) return;
         console.error(`Error in POST ${route.path}:`, err);
         // The ops raise UserError for input the caller can fix: an unknown tab, a
         // non-docx source, a batch mixing global and index-based operations, a
@@ -5782,12 +5970,14 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       const showHidden = req.query.showHidden === 'true';
       const calendar = req.userSession!.googleCalendar;
+      // Access rules: only allowed calendars, plus how many were hidden.
+      const { scope } = await calendarReadGate(calendar, req.userSession, []);
 
       const response = await calendar.calendarList.list({
         showHidden,
       });
 
-      const calendars = response.data.items || [];
+      const { visible: calendars, hidden } = filterVisibleCalendars(scope, response.data.items || []);
       res.json({
         calendars: calendars.map((cal: any) => ({
           id: cal.id,
@@ -5796,8 +5986,10 @@ function registerRestApiRoutes(app: express.Express): void {
           primary: cal.primary || false,
           accessRole: cal.accessRole,
         })),
+        ...(scope ? { hiddenByRules: hidden } : {}),
       });
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error listing calendars:', err);
       if (err.code === 403) {
         res.status(403).json({ error: 'Permission denied' });
@@ -5850,8 +6042,11 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid query parameters', issues: parsed.error.flatten() });
         return;
       }
+      // Access rules: every calendar asked about must be allowed.
+      await calendarReadGate(req.userSession!.googleCalendar, req.userSession, parsed.data.calendarIds);
       res.json(await performQueryFreeBusy(req.userSession!.googleCalendar, parsed.data));
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       // A window or id-count refusal carries no upstream status; Google's own
       // 400 (a malformed time zone) does. Both are the caller's to fix.
       if ((err?.name === 'UserError' && typeof err?.code !== 'number') || err?.code === 400) {
@@ -5876,6 +6071,10 @@ function registerRestApiRoutes(app: express.Express): void {
       const maxResults = Math.min(parseInt(req.query.maxResults as string) || 50, 2500);
       const query = req.query.query as string | undefined;
       const singleEvents = req.query.singleEvents !== 'false';
+      // Access rules: the calendar must be allowed; free/busy only refuses a
+      // text search and strips every event to its time and busy/free.
+      const { rules } = await calendarReadGate(calendar, req.userSession, [calendarId]);
+      assertCalendarSearchAllowed(rules, query);
 
       const response = await calendar.events.list({
         calendarId,
@@ -5888,6 +6087,10 @@ function registerRestApiRoutes(app: express.Express): void {
       });
 
       const events = response.data.items || [];
+      if (rules?.freeBusyOnly) {
+        res.json({ calendarId, count: events.length, freeBusyOnly: true, events: events.map(freeBusyOnlyEvent) });
+        return;
+      }
       res.json({
         calendarId,
         count: events.length,
@@ -5909,6 +6112,7 @@ function registerRestApiRoutes(app: express.Express): void {
         })),
       });
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error listing events:', err);
       if (err.code === 404) {
         res.status(404).json({ error: 'Calendar not found' });
@@ -5925,6 +6129,7 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       const { calendarId, eventId } = req.params;
       const calendar = req.userSession!.googleCalendar;
+      const { rules } = await calendarReadGate(calendar, req.userSession, [calendarId as string]);
 
       const response: any = await calendar.events.get({
         calendarId: calendarId as string,
@@ -5932,6 +6137,10 @@ function registerRestApiRoutes(app: express.Express): void {
       });
 
       const event = response.data;
+      if (rules?.freeBusyOnly) {
+        res.json({ ...freeBusyOnlyEvent(event), freeBusyOnly: true });
+        return;
+      }
       res.json({
         id: event.id,
         summary: event.summary || null,
@@ -5950,6 +6159,7 @@ function registerRestApiRoutes(app: express.Express): void {
         recurrence: event.recurrence || null,
       });
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error getting event:', err);
       if (err.code === 404) {
         res.status(404).json({ error: 'Event not found' });
@@ -5987,9 +6197,11 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await guardCalendarWrite(req.userSession!.googleCalendar, req.userSession, 'createEvent', parsed.data.calendarId);
       const event = await performCreateEvent(req.userSession!.googleCalendar, parsed.data);
       res.status(201).json(projectEvent(event));
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error creating event:', err);
       // A refusal the caller can fix (a recurring event without timeZone)
       // carries no upstream status; Google's own 400 does.
@@ -6018,10 +6230,12 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await guardCalendarWrite(req.userSession!.googleCalendar, req.userSession, 'updateEvent', parsed.data.calendarId);
       const { event, guestChanges } = await performUpdateEvent(req.userSession!.googleCalendar, parsed.data);
       // guestChanges is an added key, present only when the guest list was edited.
       res.json({ ...projectEvent(event), ...(guestChanges ? { guestChanges } : {}) });
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error updating event:', err);
       // Refusals the caller can fix (removing someone not invited, an RSVP with
       // no invitation) and Google's own 400 (a bad dateTime) used to answer 500.
@@ -6058,6 +6272,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await guardCalendarWrite(req.userSession!.googleCalendar, req.userSession, 'deleteEvent', parsed.data.calendarId);
       await req.userSession!.googleCalendar.events.delete({
         calendarId: parsed.data.calendarId,
         eventId: parsed.data.eventId,
@@ -6068,6 +6283,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // than a bare {success:true}, so a pipeline can log it.
       res.json({ deleted: true, calendarId: parsed.data.calendarId, eventId: parsed.data.eventId });
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error deleting event:', err);
       sendUpstreamError(res, err, { notFound: 'Event not found', fallback: 'Failed to delete event' });
     }
@@ -6078,6 +6294,7 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       const { calendarId, eventId } = req.params;
       const sendUpdates = (qstr(req.query.sendUpdates, 'none') || 'none') as 'all' | 'externalOnly' | 'none';
+      await guardCalendarWrite(req.userSession!.googleCalendar, req.userSession, 'deleteEvent', calendarId as string);
       await req.userSession!.googleCalendar.events.delete({
         calendarId: calendarId as string,
         eventId: eventId as string,
@@ -6085,6 +6302,7 @@ function registerRestApiRoutes(app: express.Express): void {
       });
       res.json({ success: true });
     } catch (err: any) {
+      if (sendCalendarRuleRefusal(res, err)) return;
       console.error('Error deleting event:', err);
       sendUpstreamError(res, err, { notFound: 'Event not found', fallback: 'Failed to delete event' });
     }
@@ -6095,6 +6313,8 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/sheets - List spreadsheets
   app.get('/api/v1/sheets', requireSheetsApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      const { enforceSheetsRest, filterSpreadsheetListing } = await import('../google-sheets/accessRules.js');
+      const rules = await enforceSheetsRest(req.userSession, 'listGoogleSheets', {});
       const drive = req.userSession!.googleDrive;
       // Shared with the listGoogleSheets MCP tool — see
       // src/google-sheets/listHandlers.ts. Do not inline a Drive query here.
@@ -6106,8 +6326,11 @@ function registerRestApiRoutes(app: express.Express): void {
         corpora: (req.query.corpora as any) || undefined,
         driveId: (req.query.driveId as string) || undefined,
       });
-      res.json({ spreadsheets: files });
+      const { kept, hidden } = await filterSpreadsheetListing(rules, files);
+      res.json({ spreadsheets: kept, hiddenByRules: hidden });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       // 502, never Google's own status. On this endpoint 401/403 mean the
       // caller's REST bearer was rejected by requireSheetsApiKey; reusing them
       // for an upstream Google failure would tell a client to re-mint its
@@ -6123,12 +6346,14 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/sheets/:spreadsheetId - Get spreadsheet info
   app.get('/api/v1/sheets/:spreadsheetId', requireSheetsApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'getSpreadsheetInfo', { spreadsheetId: req.params.spreadsheetId });
       const sheets = req.userSession!.googleSheets;
       const result = await sheets.spreadsheets.get({
         spreadsheetId: req.params.spreadsheetId as string, includeGridData: false,
       });
       res.json(result.data);
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to get spreadsheet' });
     }
   });
@@ -6146,6 +6371,8 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: `valueRenderOption must be one of ${SHEETS_VALUE_RENDER_OPTIONS.join(', ')}` });
         return;
       }
+      // Uncatalogued ChatGPT-compat sibling of GET .../ranges: the same tool's rule.
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'readSpreadsheet', { spreadsheetId: req.params.spreadsheetId });
       const sheets = req.userSession!.googleSheets;
       const result = await sheets.spreadsheets.values.get({
         spreadsheetId: req.params.spreadsheetId as string, range,
@@ -6153,6 +6380,8 @@ function registerRestApiRoutes(app: express.Express): void {
       });
       res.json({ range: result.data.range, values: result.data.values || [] });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to read range' });
     }
   });
@@ -6181,6 +6410,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'createSpreadsheet', parsed.data);
       const result = await performCreateSpreadsheet(
         req.userSession!.googleDrive,
         req.userSession!.googleSheets,
@@ -6198,6 +6428,7 @@ function registerRestApiRoutes(app: express.Express): void {
         ...(result.initialDataError ? { initialDataError: result.initialDataError } : {}),
       });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error creating spreadsheet:', err);
       sendUpstreamError(res, err, { notFound: 'Parent folder not found', fallback: 'Failed to create spreadsheet' });
     }
@@ -6212,6 +6443,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'writeSpreadsheet', parsed.data);
       const SheetsHelpers = await import('../google-sheets/apiHelpers.js');
       const result = await SheetsHelpers.writeRange(
         req.userSession!.googleSheets,
@@ -6228,6 +6460,7 @@ function registerRestApiRoutes(app: express.Express): void {
         updatedRange: result.updatedRange,
       });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error writing range:', err);
       // A Google 400 on this path describes the request, not an upstream fault,
       // and the common one is "exceeds grid limits" — whose message (see
@@ -6252,6 +6485,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'appendSpreadsheetRows', parsed.data);
       const SheetsHelpers = await import('../google-sheets/apiHelpers.js');
       const result = await SheetsHelpers.appendValues(
         req.userSession!.googleSheets,
@@ -6262,6 +6496,7 @@ function registerRestApiRoutes(app: express.Express): void {
       );
       res.json({ updates: result.updates });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error appending rows:', err);
       sendUpstreamError(res, err, { notFound: 'Spreadsheet not found', fallback: 'Failed to append rows' });
     }
@@ -6283,6 +6518,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'batchUpdateSpreadsheet', parsed.data);
       const result = await performBatchUpdateSpreadsheet(req.userSession!.googleSheets, parsed.data);
       res.json({
         spreadsheetId: parsed.data.spreadsheetId,
@@ -6295,6 +6531,7 @@ function registerRestApiRoutes(app: express.Express): void {
         chartIds: result.chartIds,
       });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error applying batch update:', err);
       // A per-operation rejection (an unknown sheet name, a malformed range)
       // arrives as a FastMCP UserError naming the operation's index and type. It
@@ -6330,9 +6567,11 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'addSpreadsheetSheet', parsed.data);
       const sheet = await performAddSpreadsheetSheet(req.userSession!.googleSheets, parsed.data);
       res.status(201).json({ spreadsheetId: parsed.data.spreadsheetId, ...sheet });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error adding sheet:', err);
       // Google's 400 here is the request (a tab of that name already exists);
       // 502 is a reply with no sheet in it.
@@ -6356,6 +6595,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'updateCellByFieldName', parsed.data);
       const result = await performUpdateCellByFieldName(req.userSession!.googleSheets, parsed.data);
       if (!result.success) {
         const body: Record<string, unknown> = { ...result };
@@ -6366,6 +6606,7 @@ function registerRestApiRoutes(app: express.Express): void {
       }
       res.json(result);
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error updating cell by field name:', err);
       // A refusal the op made (searchColumn not column letters) carries no
       // upstream status; Google's own 400 does. Both are the caller's to fix.
@@ -6389,6 +6630,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'clearSpreadsheetRange', parsed.data);
       const SheetsHelpers = await import('../google-sheets/apiHelpers.js');
       const result = await SheetsHelpers.clearRange(
         req.userSession!.googleSheets,
@@ -6400,6 +6642,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // extent) — report its answer, not the request.
       res.json({ clearedRange: result.clearedRange || parsed.data.range });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       console.error('Error clearing range:', err);
       sendUpstreamError(res, err, { notFound: 'Spreadsheet not found', fallback: 'Failed to clear range' });
     }
@@ -6426,8 +6669,14 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid query', issues: parsed.error.flatten() });
         return;
       }
-      res.json(await performSearchDriveFiles(req.userSession!.googleDrive, parsed.data));
+      const { enforceDriveRest, filterDriveListing } = await import('../google-drive/accessRules.js');
+      const rules = await enforceDriveRest(req.userSession, 'searchDriveFiles', parsed.data);
+      const found = await performSearchDriveFiles(req.userSession!.googleDrive, parsed.data);
+      // A filtered page says how many results the access rules took out.
+      const { kept, hidden } = await filterDriveListing(rules, found.files);
+      res.json({ ...found, files: kept, hiddenByRules: hidden });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       const mapped = (await import('../google-drive/filesOps.js')).driveRestErrorResponse(err);
       if (mapped) { res.status(mapped.status).json(mapped.body); return; }
       sendUpstreamError(res, err, { notFound: 'Not found', fallback: 'Failed to search Drive' });
@@ -6448,8 +6697,14 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid query', issues: parsed.error.flatten() });
         return;
       }
-      res.json(await performListDriveChanges(req.userSession!.googleDrive, parsed.data));
+      const { enforceDriveRest, filterDriveChanges } = await import('../google-drive/accessRules.js');
+      const rules = await enforceDriveRest(req.userSession, 'listDriveChanges', parsed.data);
+      const feed = await performListDriveChanges(req.userSession!.googleDrive, parsed.data);
+      const { kept, hidden } = await filterDriveChanges(rules, feed.changes);
+      res.json({ ...feed, changes: kept, hiddenByRules: hidden });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       const mapped = (await import('../google-drive/filesOps.js')).driveRestErrorResponse(err);
       if (mapped) { res.status(mapped.status).json(mapped.body); return; }
       sendUpstreamError(res, err, { notFound: 'Not found', fallback: 'Failed to read the change feed' });
@@ -6465,9 +6720,12 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'uploadDriveFile', parsed.data);
       const result = await performUploadDriveFile(req.userSession!.googleDrive, parsed.data);
       res.status(201).json(result);
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       // Refusals the caller can fix (both or neither content field, too big, a
       // conversion Drive cannot do) carry no upstream status; Drive's own 400 is
       // the caller's too.
@@ -6486,8 +6744,11 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'createDriveUploadSession', parsed.data);
       res.status(201).json(await performCreateDriveUploadSession(req.userSession!.googleDrive, parsed.data));
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       const mapped = (await import('../google-drive/filesOps.js')).driveRestErrorResponse(err);
       if (mapped) { res.status(mapped.status).json(mapped.body); return; }
       sendUpstreamError(res, err, { notFound: 'Parent folder not found', fallback: 'Failed to open upload session' });
@@ -6497,6 +6758,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/drive/files/:fileId - Get file info
   app.get('/api/v1/drive/files/:fileId', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'getDocumentInfo', { documentId: req.params.fileId });
       const drive = req.userSession!.googleDrive;
       const result = await drive.files.get({
         fileId: req.params.fileId as string, supportsAllDrives: true,
@@ -6504,6 +6766,8 @@ function registerRestApiRoutes(app: express.Express): void {
       });
       res.json(result.data);
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to get file info' });
     }
   });
@@ -6511,6 +6775,8 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/drive/folders/:folderId/contents - List folder contents
   app.get('/api/v1/drive/folders/:folderId/contents', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      const { enforceDriveRest, filterDriveListing } = await import('../google-drive/accessRules.js');
+      const rules = await enforceDriveRest(req.userSession, 'listFolderContents', { folderId: req.params.folderId });
       const drive = req.userSession!.googleDrive;
       // Same 1-100 bound as the MCP tool; the folder id is escaped like every
       // other value in a Drive query.
@@ -6525,8 +6791,11 @@ function registerRestApiRoutes(app: express.Express): void {
         supportsAllDrives: true, includeItemsFromAllDrives: true,
       });
       // nextPageToken is non-null when the folder has more items than this page.
-      res.json({ items: result.data.files || [], nextPageToken: result.data.nextPageToken ?? null });
+      const { kept, hidden } = await filterDriveListing(rules, result.data.files || []);
+      res.json({ items: kept, nextPageToken: result.data.nextPageToken ?? null, hiddenByRules: hidden });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       res.status(500).json({ error: err.message || 'Failed to list folder contents' });
     }
   });
@@ -6540,9 +6809,11 @@ function registerRestApiRoutes(app: express.Express): void {
           res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
           return;
         }
+        await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, route.tool, parsed.data);
         const result = await route.run(req.userSession!, parsed.data);
         res.status(result.status).json(result.body);
       } catch (err: any) {
+        if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
         // A local refusal (a share missing its emailAddress) and Drive's own 400
         // are the caller's to fix.
         const mapped = (await import('../google-drive/filesOps.js')).driveRestErrorResponse(err);
@@ -6557,8 +6828,9 @@ function registerRestApiRoutes(app: express.Express): void {
   // skips the trash. The catalogued, signed-off way is POST .../:fileId/trash.
   app.delete('/api/v1/drive/files/:fileId', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const drive = req.userSession!.googleDrive;
       const permanent = req.query.permanent === 'true';
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'deleteFile', { fileId: req.params.fileId, skipTrash: permanent });
+      const drive = req.userSession!.googleDrive;
       if (permanent) {
         await drive.files.delete({ fileId: req.params.fileId as string, supportsAllDrives: true });
       } else {
@@ -6566,6 +6838,7 @@ function registerRestApiRoutes(app: express.Express): void {
       }
       res.json({ success: true });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to delete file' });
     }
   });
@@ -6577,9 +6850,13 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       // ?q is documented, ?query is an alias, any other parameter is a 400
       // naming the accepted ones — see src/google-gmail/restSearch.ts.
-      const { status, body } = await handleSearchEmailsRequest(req.query as Record<string, unknown>, req.userSession!.googleGmail);
+      // Access rules: hidden messages are dropped and counted (hiddenByRules).
+      const gmail = req.userSession!.googleGmail;
+      const view = await gmailViewFor(gmail, req.userSession);
+      const { status, body } = await handleSearchEmailsRequest(req.query as Record<string, unknown>, gmail, view);
       res.status(status).json(body);
     } catch (err: any) {
+      if (sendGmailRuleRefusal(res, err)) return;
       // Gmail's 400 (a bad pageToken or q), 409 and 429 are the caller's to act
       // on; 403 and 404 map as on the other routes.
       const upstream = gmailPassthroughStatus(err);
@@ -6604,6 +6881,8 @@ function registerRestApiRoutes(app: express.Express): void {
         v === 'full' || v === 'metadata' || v === 'minimal' || v === 'raw';
       const rawFormat = (req.query.format ?? '').toString();
       const gmailFormat: GmailDetail = wantText || !isGmailDetail(rawFormat) ? 'full' : rawFormat;
+      // Access rules: checked from labels and From before the message is read.
+      await assertGmailMessageVisible(gmail, await gmailViewFor(gmail, req.userSession), req.params.messageId as string);
       const result = await gmail.users.messages.get({
         userId: 'me', id: req.params.messageId as string, format: gmailFormat,
       });
@@ -6614,6 +6893,7 @@ function registerRestApiRoutes(app: express.Express): void {
       }
       res.json(result.data);
     } catch (err: any) {
+      if (sendGmailRuleRefusal(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to read email' });
     }
   });
@@ -6629,9 +6909,13 @@ function registerRestApiRoutes(app: express.Express): void {
           res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
           return;
         }
-        const result = await route.run(req.userSession!.googleGmail, parsed.data);
+        // Access rules: read-only first, then the target's visibility.
+        const gmail = req.userSession!.googleGmail;
+        const view = await guardGmailWrite(gmail, await gmailRulesFor(req.userSession), route.tool, parsed.data, gmailCacheKey(req.userSession));
+        const result = await route.run(gmail, parsed.data, view);
         res.status(result.status).json(result.body);
       } catch (err: any) {
+        if (sendGmailRuleRefusal(res, err)) return;
         console.error(`Error in Gmail ${route.tool}:`, err);
         // A refusal the caller can fix (a draft with neither to nor
         // replyToMessageId, a filter with no criterion) carries no status.
@@ -6651,12 +6935,15 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       const { addLabelIds, removeLabelIds } = req.body;
       const gmail = req.userSession!.googleGmail;
+      await guardGmailWrite(gmail, await gmailRulesFor(req.userSession), 'modifyEmail',
+        { messageId: req.params.messageId as string }, gmailCacheKey(req.userSession));
       const result = await gmail.users.messages.modify({
         userId: 'me', id: req.params.messageId as string,
         requestBody: { addLabelIds, removeLabelIds },
       });
       res.json({ id: result.data.id, labelIds: result.data.labelIds });
     } catch (err: any) {
+      if (sendGmailRuleRefusal(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to modify email' });
     }
   });
@@ -6665,9 +6952,12 @@ function registerRestApiRoutes(app: express.Express): void {
   app.delete('/api/v1/gmail/messages/:messageId', requireGmailApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const gmail = req.userSession!.googleGmail;
+      await guardGmailWrite(gmail, await gmailRulesFor(req.userSession), 'deleteEmail',
+        { messageId: req.params.messageId as string }, gmailCacheKey(req.userSession));
       await gmail.users.messages.trash({ userId: 'me', id: req.params.messageId as string });
       res.json({ success: true });
     } catch (err: any) {
+      if (sendGmailRuleRefusal(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to trash email' });
     }
   });
@@ -6685,9 +6975,11 @@ function registerRestApiRoutes(app: express.Express): void {
           return;
         }
         args = parsed.data;
+        await (await import('../google-slides/accessRules.js')).enforceSlidesRest(req.userSession, route.tool, args);
         const result = await route.run(req.userSession!.googleSlides, args);
         res.status(result.status).json(result.body);
       } catch (err: any) {
+        if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
         const mapped = route.errorResponse?.(err, args);
         if (mapped) { res.status(mapped.status).json(mapped.body); return; }
         sendUpstreamError(res, err, { notFound: route.notFound, fallback: route.fallback });
@@ -6698,10 +6990,12 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/slides/:presentationId - Get presentation
   app.get('/api/v1/slides/:presentationId', requireSlidesApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-slides/accessRules.js')).enforceSlidesRest(req.userSession, 'getPresentation', { presentationId: req.params.presentationId });
       const slides = req.userSession!.googleSlides;
       const result = await slides.presentations.get({ presentationId: req.params.presentationId as string });
       res.json(result.data);
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to get presentation' });
     }
   });
@@ -6709,6 +7003,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/slides/:presentationId/pages/:pageObjectId - Get page details
   app.get('/api/v1/slides/:presentationId/pages/:pageObjectId', requireSlidesApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-slides/accessRules.js')).enforceSlidesRest(req.userSession, 'getPage', { presentationId: req.params.presentationId });
       const slides = req.userSession!.googleSlides;
       const result = await slides.presentations.pages.get({
         presentationId: req.params.presentationId as string,
@@ -6716,6 +7011,7 @@ function registerRestApiRoutes(app: express.Express): void {
       });
       res.json(result.data);
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       res.status(err.code === 404 ? 404 : 500).json({ error: err.message || 'Failed to get page' });
     }
   });
@@ -6740,8 +7036,11 @@ function registerRestApiRoutes(app: express.Express): void {
       const { ClickUpClient } = await import('../clickup/apiHelpers.js');
       const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
       const result = await client.getWorkspaces();
-      res.json({ teams: result.teams || [] });
+      const rules = clickUpRulesOf(res);
+      const { items, hidden } = await rules.filterWorkspaces(result.teams || []);
+      res.json({ teams: items, ...clickUpHiddenField(rules, hidden) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to list workspaces' });
     }
   });
@@ -6752,8 +7051,11 @@ function registerRestApiRoutes(app: express.Express): void {
       const { ClickUpClient } = await import('../clickup/apiHelpers.js');
       const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
       const result = await client.getSpaces(req.params.workspaceId as string);
-      res.json({ spaces: result.spaces || [] });
+      const rules = clickUpRulesOf(res);
+      const { items, hidden } = await rules.filterSpaces(result.spaces || []);
+      res.json({ spaces: items, ...clickUpHiddenField(rules, hidden) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to list spaces' });
     }
   });
@@ -6776,8 +7078,12 @@ function registerRestApiRoutes(app: express.Express): void {
       const { ClickUpClient } = await import('../clickup/apiHelpers.js');
       const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
       const result = await client.getFolders(req.params.spaceId as string);
-      res.json({ folders: result.folders || [] });
+      const rules = clickUpRulesOf(res);
+      // A folder shown only for navigation keeps just its allowed lists and loses task_count.
+      const { items, hidden } = await rules.filterFolders(result.folders || [], req.params.spaceId as string);
+      res.json({ folders: items, ...clickUpHiddenField(rules, hidden) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to list folders' });
     }
   });
@@ -6800,8 +7106,11 @@ function registerRestApiRoutes(app: express.Express): void {
       const { ClickUpClient } = await import('../clickup/apiHelpers.js');
       const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
       const result = await client.getListsInFolder(req.params.folderId as string);
-      res.json({ lists: result.lists || [] });
+      const rules = clickUpRulesOf(res);
+      const { items, hidden } = await rules.filterLists(result.lists || [], { folderId: req.params.folderId as string });
+      res.json({ lists: items, ...clickUpHiddenField(rules, hidden) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to list lists' });
     }
   });
@@ -6812,8 +7121,11 @@ function registerRestApiRoutes(app: express.Express): void {
       const { ClickUpClient } = await import('../clickup/apiHelpers.js');
       const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
       const result = await client.getFolderlessLists(req.params.spaceId as string);
-      res.json({ lists: result.lists || [] });
+      const rules = clickUpRulesOf(res);
+      const { items, hidden } = await rules.filterLists(result.lists || [], { spaceId: req.params.spaceId as string });
+      res.json({ lists: items, ...clickUpHiddenField(rules, hidden) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to list lists' });
     }
   });
@@ -7036,6 +7348,9 @@ function registerRestApiRoutes(app: express.Express): void {
         parseCloseWindow,
       } = await import('../clickup/apiHelpers.js');
       const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
+      const rules = clickUpRulesOf(res);
+      // Server-side narrowing where the allowlist allows it; the post-filter is the guarantee.
+      const narrow = await rules.taskSearchNarrowing();
 
       const win = parseCloseWindow(req.query.closedAfter as string | undefined, req.query.closedBefore as string | undefined);
       if (win.error) { res.status(400).json({ error: win.error }); return; }
@@ -7045,20 +7360,23 @@ function registerRestApiRoutes(app: express.Express): void {
         // Bypass client.searchTasks's client-side name filter during pagination so
         // the loop's "page < 100 → stop" heuristic sees raw ClickUp page sizes.
         const collected = await collectTasksInCloseWindow(
-          async (p) => (await client.searchTasks(workspaceId, '', p, customFields, true)).tasks || [],
+          async (p) => (await client.searchTasks(workspaceId, '', p, customFields, true, narrow)).tasks || [],
           win.from,
           win.to,
         );
         if (collected.hitCap) { res.status(400).json({ error: formatCloseWindowCapMessage(collected.pagesScanned) }); return; }
         const q = query.toLowerCase();
         const filtered = query ? collected.tasks.filter((t: any) => t.name?.toLowerCase().includes(q)) : collected.tasks;
-        res.json({ tasks: filtered });
+        const visible = await rules.filterTasks(filtered);
+        res.json({ tasks: visible.items, ...clickUpHiddenField(rules, visible.hidden) });
         return;
       }
 
-      const result = await client.searchTasks(req.params.workspaceId as string, query, page, customFields);
-      res.json({ tasks: result.tasks || [] });
+      const result = await client.searchTasks(req.params.workspaceId as string, query, page, customFields, undefined, narrow);
+      const visible = await rules.filterTasks(result.tasks || []);
+      res.json({ tasks: visible.items, ...clickUpHiddenField(rules, visible.hidden) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to search tasks' });
     }
   });
@@ -7113,14 +7431,23 @@ function registerRestApiRoutes(app: express.Express): void {
         return;
       }
 
+      const rules = clickUpRulesOf(res);
+      if (!params.space_ids && !params.project_ids && !params.list_ids) {
+        // Narrow server-side to the allowlist; the post-filter is the guarantee.
+        Object.assign(params, await rules.taskSearchNarrowing());
+      }
       const result = await client.filterTeamTasks(req.params.workspaceId as string, params);
-      const tasks = result.tasks || [];
+      const raw = result.tasks || [];
+      const { items: tasks, hidden } = await rules.filterTasks(raw);
       if (negotiateFormat(req) === 'text') {
-        res.type('text/plain; charset=utf-8').send(formatTaskList(tasks));
+        const note = hidden ? `\n\n${hidden} task(s) hidden by this connection's access rules; ClickUp returned ${raw.length} on this page.` : '';
+        res.type('text/plain; charset=utf-8').send(formatTaskList(tasks) + note);
         return;
       }
-      res.json({ tasks });
+      // upstreamCount: page on ClickUp's count (100 = maybe more), not on tasks.length.
+      res.json({ tasks, ...clickUpHiddenField(rules, hidden), ...(rules.restricted ? { upstreamCount: raw.length } : {}) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to filter tasks' });
     }
   });
@@ -7172,8 +7499,20 @@ function registerRestApiRoutes(app: express.Express): void {
           limit: req.query.limit !== undefined ? parseInt(req.query.limit as string) : undefined,
         },
       );
-      res.json(result);
+      // Each event's task is read to place it; a deleted task cannot be placed, so its events are hidden.
+      const rules = clickUpRulesOf(res);
+      const { items: events, hidden, unchecked } = await rules.filterTaskEvents(result.events);
+      // The webhook's shared secret never leaves the process.
+      const subscription = result.subscription ? (({ sharedSecret: _s, ...rest }) => rest)(result.subscription) : undefined;
+      res.json({
+        ...result,
+        subscription,
+        events,
+        ...clickUpHiddenField(rules, hidden),
+        ...(rules.restricted ? { uncheckedByRules: unchecked } : {}),
+      });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to query task events' });
     }
   });
@@ -7188,9 +7527,13 @@ function registerRestApiRoutes(app: express.Express): void {
       const subs = await listSubscriptionsForUser(userId, req.query.workspaceId as string | undefined);
       // Redact shared_secret before returning — it's for HMAC verification
       // server-side only and must never leave the process.
-      const safe = subs.map(({ sharedSecret: _s, ...rest }) => rest);
-      res.json({ subscriptions: safe });
+      const rules = clickUpRulesOf(res);
+      const visible: typeof subs = [];
+      for (const s of subs) if (await rules.workspaceNavigable(s.workspaceId)) visible.push(s);
+      const safe = visible.map(({ sharedSecret: _s, ...rest }) => rest);
+      res.json({ subscriptions: safe, ...clickUpHiddenField(rules, subs.length - visible.length) });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to list subscriptions' });
     }
   });
@@ -7357,8 +7700,11 @@ function registerRestApiRoutes(app: express.Express): void {
         limit: qint(req.query.limit, 100, { min: 10, max: 100 }),
         cursor: qstr(req.query.cursor) || undefined,
       });
-      res.json({ docs: docsFromEnvelope(result), nextCursor: cursorFromEnvelope(result) || null });
+      const rules = clickUpRulesOf(res);
+      const { items: docs, hidden } = await rules.filterDocs(docsFromEnvelope(result));
+      res.json({ docs, nextCursor: cursorFromEnvelope(result) || null, ...clickUpHiddenField(rules, hidden) });
     } catch (err) {
+      if (sendClickUpAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { fallback: 'Failed to list docs' });
     }
   });
@@ -7380,8 +7726,11 @@ function registerRestApiRoutes(app: express.Express): void {
       });
       // totalScanned/hitCap/rateLimited ride along so a caller can tell an
       // empty result apart from an incomplete scan.
-      res.json(scan);
+      const rules = clickUpRulesOf(res);
+      const { items: docs, hidden } = await rules.filterDocs(scan.docs);
+      res.json({ ...scan, docs, ...clickUpHiddenField(rules, hidden) });
     } catch (err) {
+      if (sendClickUpAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { fallback: 'Failed to search docs' });
     }
   });
@@ -7469,9 +7818,15 @@ function registerRestApiRoutes(app: express.Express): void {
       if (req.query.start_date) params.start_date = req.query.start_date;
       if (req.query.end_date) params.end_date = req.query.end_date;
       if (req.query.assignee) params.assignee = req.query.assignee;
+      const rules = clickUpRulesOf(res);
+      // task_location is what the rules filter on; entries without a task are hidden under an allowlist.
+      if (rules.restricted) params.include_location_names = true;
       const result = await client.getTimeEntries(req.params.workspaceId as string, params);
-      res.json(result);
+      if (!rules.restricted) { res.json(result); return; }
+      const { items, hidden, unchecked } = await rules.filterTimeEntries(result?.data || []);
+      res.json({ ...result, data: items, ...clickUpHiddenField(rules, hidden), uncheckedByRules: unchecked });
     } catch (err: any) {
+      if (sendClickUpAccessDenied(res, err)) return;
       res.status(500).json({ error: err.message || 'Failed to get time entries' });
     }
   });
@@ -7553,8 +7908,9 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/docs - List Google Docs (?q= triggers search)
   app.get('/api/v1/docs', requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const drive = req.userSession!.googleDrive;
       const q = qstr(req.query.q);
+      const rules = await guardDocs(req, q ? 'searchGoogleDocs' : 'listGoogleDocs', {});
+      const drive = req.userSession!.googleDrive;
       const maxResults = qint(req.query.maxResults, 50, { max: 1000 });
       const orderBy = qstr(req.query.orderBy, 'modifiedTime');
       let queryString = "mimeType='application/vnd.google-apps.document' and trashed=false";
@@ -7573,8 +7929,12 @@ function registerRestApiRoutes(app: express.Express): void {
         supportsAllDrives: true,
         includeItemsFromAllDrives: true,
       });
-      res.json({ files: response.data.files || [], nextPageToken: response.data.nextPageToken });
+      // Filtered by the access rules; hiddenByRules counts this page's drops.
+      const { filterDocsListing } = await docsAccessRules();
+      const { kept, hidden } = await filterDocsListing(req.userSession, rules, response.data.files || []);
+      res.json({ files: kept, nextPageToken: response.data.nextPageToken, hiddenByRules: hidden });
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { fallback: 'Failed to list docs' });
     }
   });
@@ -7582,6 +7942,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/docs/:documentId/tabs - List tabs in a Google Doc
   app.get('/api/v1/docs/:documentId/tabs', requireApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await guardDocs(req, 'listDocumentTabs', { documentId: req.params.documentId as string });
       const docs = req.userSession!.googleDocs;
       const includeContent = req.query.includeContent === 'true';
       const docResponse = await docs.documents.get({
@@ -7610,6 +7971,7 @@ function registerRestApiRoutes(app: express.Express): void {
         tabs: allTabs,
       });
     } catch (err) {
+      if (await sendDocsAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Document not found', fallback: 'Failed to list tabs' });
     }
   });
@@ -7617,6 +7979,8 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/drive/shared-drives - List shared drives
   app.get('/api/v1/drive/shared-drives', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      const { enforceDriveRest, filterSharedDrives } = await import('../google-drive/accessRules.js');
+      const rules = await enforceDriveRest(req.userSession, 'listSharedDrives', {});
       const drive = req.userSession!.googleDrive;
       const maxResults = qint(req.query.maxResults, 50, { max: 100 });
       const q = qstr(req.query.q);
@@ -7625,8 +7989,11 @@ function registerRestApiRoutes(app: express.Express): void {
         q: q ? `name contains '${q.replace(/'/g, "\\'")}'` : undefined,
         fields: 'nextPageToken,drives(id,name,createdTime,capabilities)',
       });
-      res.json({ drives: response.data.drives || [], nextPageToken: response.data.nextPageToken });
+      const { kept, hidden } = filterSharedDrives(rules, response.data.drives || []);
+      res.json({ drives: kept, nextPageToken: response.data.nextPageToken, hiddenByRules: hidden });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
+
       sendUpstreamError(res, err, { fallback: 'Failed to list shared drives' });
     }
   });
@@ -7634,6 +8001,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/drive/folders/:folderId - Get folder metadata
   app.get('/api/v1/drive/folders/:folderId', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'getFolderInfo', { folderId: req.params.folderId });
       const drive = req.userSession!.googleDrive;
       const response = await drive.files.get({
         fileId: req.params.folderId as string,
@@ -7646,6 +8014,7 @@ function registerRestApiRoutes(app: express.Express): void {
       }
       res.json(response.data);
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Folder not found', fallback: 'Failed to get folder info' });
     }
   });
@@ -7653,6 +8022,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/drive/files/:fileId/permissions - List permissions on a file
   app.get('/api/v1/drive/files/:fileId/permissions', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'getFilePermissions', { fileId: req.params.fileId });
       const drive = req.userSession!.googleDrive;
       const response = await drive.permissions.list({
         fileId: req.params.fileId as string,
@@ -7661,6 +8031,7 @@ function registerRestApiRoutes(app: express.Express): void {
       });
       res.json({ fileId: req.params.fileId, permissions: response.data.permissions || [] });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'File not found', fallback: 'Failed to list permissions' });
     }
   });
@@ -7668,6 +8039,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/drive/files/:fileId/public - Check public accessibility
   app.get('/api/v1/drive/files/:fileId/public', requireDriveApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-drive/accessRules.js')).enforceDriveRest(req.userSession, 'checkPublicAccess', { fileId: req.params.fileId });
       const drive = req.userSession!.googleDrive;
       const [meta, perms] = await Promise.all([
         drive.files.get({
@@ -7694,6 +8066,7 @@ function registerRestApiRoutes(app: express.Express): void {
         domainAccess: domain ? { domain: domain.domain, role: domain.role } : null,
       });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'File not found', fallback: 'Failed to check public access' });
     }
   });
@@ -7702,8 +8075,10 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/gmail/filters', requireGmailApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const { performListFilters } = await import('../google-gmail/toolHandlers.js');
+      await gmailRulesFor(req.userSession); // fail closed on an unreadable rule store
       res.json({ filters: await performListFilters(req.userSession!.googleGmail) });
     } catch (err) {
+      if (sendGmailRuleRefusal(res, err)) return;
       const { isMissingFilterScope, RECONNECT_FOR_FILTERS } = await import('../google-gmail/toolHandlers.js');
       if (isMissingFilterScope(err)) { res.status(403).json({ error: RECONNECT_FOR_FILTERS }); return; }
       sendUpstreamError(res, err, { fallback: 'Failed to list filters' });
@@ -7713,8 +8088,10 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/gmail/filters/:filterId', requireGmailApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const { performGetFilter } = await import('../google-gmail/toolHandlers.js');
+      await gmailRulesFor(req.userSession); // fail closed on an unreadable rule store
       res.json(await performGetFilter(req.userSession!.googleGmail, req.params.filterId as string));
     } catch (err) {
+      if (sendGmailRuleRefusal(res, err)) return;
       const { isMissingFilterScope, RECONNECT_FOR_FILTERS } = await import('../google-gmail/toolHandlers.js');
       if (isMissingFilterScope(err)) { res.status(403).json({ error: RECONNECT_FOR_FILTERS }); return; }
       sendUpstreamError(res, err, { notFound: 'Filter not found', fallback: 'Failed to get filter' });
@@ -7725,9 +8102,13 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/gmail/labels', requireGmailApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const gmail = req.userSession!.googleGmail;
+      const view = await gmailViewFor(gmail, req.userSession);
       const response = await gmail.users.labels.list({ userId: 'me' });
-      res.json({ labels: response.data.labels || [] });
+      // Access rules: with an allowed-labels list, only those labels, plus the count hidden.
+      const { visible, hidden } = filterGmailLabels(view, response.data.labels || []);
+      res.json(view ? { labels: visible, hiddenByRules: hidden } : { labels: visible });
     } catch (err) {
+      if (sendGmailRuleRefusal(res, err)) return;
       sendUpstreamError(res, err, { fallback: 'Failed to list labels' });
     }
   });
@@ -7735,6 +8116,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/slides/:presentationId/pages/:pageObjectId/thumbnail - Slide thumbnail URL
   app.get('/api/v1/slides/:presentationId/pages/:pageObjectId/thumbnail', requireSlidesApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-slides/accessRules.js')).enforceSlidesRest(req.userSession, 'getPageThumbnail', { presentationId: req.params.presentationId });
       const slides = req.userSession!.googleSlides;
       const thumbnailSize = qstr(req.query.size, 'MEDIUM').toUpperCase();
       const response = await slides.presentations.pages.getThumbnail({
@@ -7751,6 +8133,7 @@ function registerRestApiRoutes(app: express.Express): void {
         height: response.data.height,
       });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Page or presentation not found', fallback: 'Failed to get thumbnail' });
     }
   });
@@ -7758,6 +8141,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/slides/:presentationId/comments - List comments on a presentation
   app.get('/api/v1/slides/:presentationId/comments', requireSlidesApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
+      await (await import('../google-slides/accessRules.js')).enforceSlidesRest(req.userSession, 'listPresentationComments', { presentationId: req.params.presentationId });
       const drive = req.userSession!.googleDrive;
       const response = await drive.comments.list({
         fileId: req.params.presentationId as string,
@@ -7769,6 +8153,7 @@ function registerRestApiRoutes(app: express.Express): void {
         comments: response.data.comments || [],
       });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Presentation not found', fallback: 'Failed to list comments' });
     }
   });
@@ -7786,6 +8171,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: `valueRenderOption must be one of ${SHEETS_VALUE_RENDER_OPTIONS.join(', ')}` });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'readSpreadsheet', { spreadsheetId: req.params.spreadsheetId });
       const sheets = req.userSession!.googleSheets;
       const response = await sheets.spreadsheets.values.get({
         spreadsheetId: req.params.spreadsheetId as string,
@@ -7812,6 +8198,7 @@ function registerRestApiRoutes(app: express.Express): void {
         values,
       });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Spreadsheet not found', fallback: 'Failed to read range' });
     }
   });
@@ -7830,9 +8217,11 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid query', issues: parsed.error.flatten() });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'inspectSpreadsheetCells', parsed.data);
       const result = await performInspectSpreadsheetCells(req.userSession!.googleSheets, parsed.data);
       res.json({ spreadsheetId: parsed.data.spreadsheetId, ...result });
     } catch (err: any) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       // A range Google cannot parse ("Nope!A1") is the caller's error, not a 500.
       if (err?.code === 400) { res.status(400).json({ error: err.message || 'Invalid range' }); return; }
       sendUpstreamError(res, err, { notFound: 'Spreadsheet not found', fallback: 'Failed to inspect cells' });
@@ -7847,6 +8236,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'rowNumber must be a positive 1-based integer' });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'readRowByField', { spreadsheetId: req.params.spreadsheetId });
       const sheetName = qstr(req.query.sheet);
       const sheets = req.userSession!.googleSheets;
       const range = sheetName ? `${sheetName}!${rowNumber}:${rowNumber}` : `${rowNumber}:${rowNumber}`;
@@ -7875,6 +8265,7 @@ function registerRestApiRoutes(app: express.Express): void {
         ...(asObject ? { asObject } : {}),
       });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Spreadsheet not found', fallback: 'Failed to read row' });
     }
   });
@@ -7895,6 +8286,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Query param `col` must be A1 column letters (e.g. A, B, AA).' });
         return;
       }
+      await (await import('../google-sheets/accessRules.js')).enforceSheetsRest(req.userSession, 'findRowByValue', { spreadsheetId: req.params.spreadsheetId });
       const sheets = req.userSession!.googleSheets;
       // Cap the search window so an unbounded column read can't be triggered
       // by a sparse value at row ~1M. Callers that need a different window
@@ -7930,6 +8322,7 @@ function registerRestApiRoutes(app: express.Express): void {
         found: rowNumber !== null,
       });
     } catch (err) {
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Spreadsheet not found', fallback: 'Failed to search' });
     }
   });
@@ -8377,6 +8770,22 @@ function registerRestApiRoutes(app: express.Express): void {
     return token;
   }
 
+  // Access rules (src/peopleforce/accessRules.ts): every route below runs its
+  // upstream call through pf.run(<the catalog's mcpToolName>, ...), the same
+  // policy the MCP tool runs under, on a client whose responses are already
+  // stripped of the keys the hide rules remove. A rule refusal answers 403
+  // with the rule's own message (pfFail), never the generic upstream text.
+  async function pfRest(req: ApiAuthenticatedRequest, res: Response) {
+    if (!peopleForceToken(req, res)) return null;
+    const { peopleForceRulesContext } = await import('../peopleforce/rulesOps.js');
+    return peopleForceRulesContext(req.userSession!);
+  }
+  async function pfFail(res: Response, err: unknown, opts: { notFound: string; fallback: string }): Promise<void> {
+    const { sendAccessDenied } = await import('../accessRules/core.js');
+    if (sendAccessDenied(res, err)) return;
+    sendUpstreamError(res, err, opts);
+  }
+
   // Bulk HRIS reads: the employee directory is ~260 records at 50/page, so a
   // full headcount pull through the LLM context is exactly what this plane
   // avoids. All four support ?format=text to get the same markdown the MCP
@@ -8387,7 +8796,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // PeopleForce has no "all". A full headcount is status=active + status=inactive.
   app.get('/api/v1/peopleforce/employees', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatEmployeeList, EMPLOYEE_STATUS_VALUES } = await import('../peopleforce/apiHelpers.js');
+      const { formatEmployeeList, EMPLOYEE_STATUS_VALUES } = await import('../peopleforce/apiHelpers.js');
       const status = qstr(req.query.status) || undefined;
       // Validate against the allowlist rather than passing through: PeopleForce
       // silently ignores an unknown status and returns the byte-identical
@@ -8396,51 +8805,51 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: `status must be one of: ${EMPLOYEE_STATUS_VALUES.join(', ')}` });
         return;
       }
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listEmployees({
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listEmployees', {}, () => client.listEmployees({
         page: qint(req.query.page, 1, { min: 1 }),
         status: status as any,
-      });
-      respondNegotiated(req, res, result, () => formatEmployeeList(result.data ?? [], result.metadata?.pagination));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatEmployeeList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce employees:', err);
-      sendUpstreamError(res, err, { notFound: 'Employees not found', fallback: 'Failed to list employees' });
+      await pfFail(res, err, { notFound: 'Employees not found', fallback: 'Failed to list employees' });
     }
   });
 
   // GET /api/v1/peopleforce/employees/:employeeId - Get a single employee
   app.get('/api/v1/peopleforce/employees/:employeeId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatEmployee } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getEmployee(req.params.employeeId as string);
+      const { formatEmployee } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getEmployee', { employeeId: req.params.employeeId }, () => client.getEmployee(req.params.employeeId as string));
       if (!result?.data) {
         res.status(404).json({ error: 'Employee not found' });
         return;
       }
-      respondNegotiated(req, res, result, () => formatEmployee(result.data));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatEmployee(result.data), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce employee:', err);
-      sendUpstreamError(res, err, { notFound: 'Employee not found', fallback: 'Failed to fetch employee' });
+      await pfFail(res, err, { notFound: 'Employee not found', fallback: 'Failed to fetch employee' });
     }
   });
 
   // GET /api/v1/peopleforce/departments - List departments
   app.get('/api/v1/peopleforce/departments', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatDepartmentList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listDepartments({ page: qint(req.query.page, 1, { min: 1 }) });
-      respondNegotiated(req, res, result, () => formatDepartmentList(result.data ?? [], result.metadata?.pagination));
+      const { formatDepartmentList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listDepartments', {}, () => client.listDepartments({ page: qint(req.query.page, 1, { min: 1 }) }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatDepartmentList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce departments:', err);
-      sendUpstreamError(res, err, { notFound: 'Departments not found', fallback: 'Failed to list departments' });
+      await pfFail(res, err, { notFound: 'Departments not found', fallback: 'Failed to list departments' });
     }
   });
 
@@ -8449,37 +8858,37 @@ function registerRestApiRoutes(app: express.Express): void {
   // employee or date range — page through and filter with jq.
   app.get('/api/v1/peopleforce/leave-requests', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatLeaveRequestList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listLeaveRequests({
+      const { formatLeaveRequestList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listLeaveRequests', {}, () => client.listLeaveRequests({
         page: qint(req.query.page, 1, { min: 1 }),
         state: qstr(req.query.state) || undefined,
-      });
-      respondNegotiated(req, res, result, () => formatLeaveRequestList(result.data ?? [], result.metadata?.pagination));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatLeaveRequestList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce leave requests:', err);
-      sendUpstreamError(res, err, { notFound: 'Leave requests not found', fallback: 'Failed to list leave requests' });
+      await pfFail(res, err, { notFound: 'Leave requests not found', fallback: 'Failed to list leave requests' });
     }
   });
 
   // GET /api/v1/peopleforce/leave-requests/:leaveRequestId - Get one leave request
   app.get('/api/v1/peopleforce/leave-requests/:leaveRequestId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatLeaveRequestList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getLeaveRequest(req.params.leaveRequestId as string);
+      const { formatLeaveRequestList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getLeaveRequest', {}, () => client.getLeaveRequest(req.params.leaveRequestId as string));
       if (!result?.data) {
         res.status(404).json({ error: 'Leave request not found' });
         return;
       }
-      respondNegotiated(req, res, result, () => formatLeaveRequestList([result.data]));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatLeaveRequestList([result.data]), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce leave request:', err);
-      sendUpstreamError(res, err, { notFound: 'Leave request not found', fallback: 'Failed to fetch leave request' });
+      await pfFail(res, err, { notFound: 'Leave request not found', fallback: 'Failed to fetch leave request' });
     }
   });
 
@@ -8490,6 +8899,8 @@ function registerRestApiRoutes(app: express.Express): void {
   // in one place — the same reason the MCP side has addPaginatedListTool.
   const PF_LOOKUP_ROUTES: ReadonlyArray<{
     path: string;
+    /** The catalog's mcpToolName: the access-rule policy this route runs under. */
+    tool: string;
     fetch: (client: any, page: number) => Promise<any>;
     format: (helpers: any, result: any) => string;
     notFound: string;
@@ -8497,6 +8908,7 @@ function registerRestApiRoutes(app: express.Express): void {
   }> = [
     {
       path: '/api/v1/peopleforce/holidays',
+      tool: 'listHolidays',
       fetch: (c, page) => c.listHolidays({ page }),
       format: (h, r) => h.formatHolidayList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Holidays not found',
@@ -8504,6 +8916,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/holiday-policies',
+      tool: 'listHolidayPolicies',
       fetch: (c, page) => c.listHolidayPolicies({ page }),
       format: (h, r) => h.formatHolidayPolicyList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Holiday policies not found',
@@ -8511,6 +8924,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/leave-types',
+      tool: 'listLeaveTypes',
       fetch: (c, page) => c.listLeaveTypes({ page }),
       format: (h, r) => h.formatLeaveTypeList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Leave types not found',
@@ -8518,6 +8932,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/positions',
+      tool: 'listPositions',
       fetch: (c, page) => c.listPositions({ page }),
       format: (h, r) => h.formatNamedList('Positions', r.data ?? [], r.metadata?.pagination),
       notFound: 'Positions not found',
@@ -8525,6 +8940,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/divisions',
+      tool: 'listDivisions',
       fetch: (c, page) => c.listDivisions({ page }),
       format: (h, r) => h.formatNamedList('Divisions', r.data ?? [], r.metadata?.pagination),
       notFound: 'Divisions not found',
@@ -8532,6 +8948,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/locations',
+      tool: 'listLocations',
       fetch: (c, page) => c.listLocations({ page }),
       format: (h, r) => h.formatLocationList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Locations not found',
@@ -8539,6 +8956,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/employment-types',
+      tool: 'listEmploymentTypes',
       fetch: (c, page) => c.listEmploymentTypes({ page }),
       format: (h, r) => h.formatNamedList('Employment Types', r.data ?? [], r.metadata?.pagination),
       notFound: 'Employment types not found',
@@ -8546,6 +8964,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/job-levels',
+      tool: 'listJobLevels',
       fetch: (c, page) => c.listJobLevels({ page }),
       format: (h, r) => h.formatNamedList('Job Levels', r.data ?? [], r.metadata?.pagination),
       notFound: 'Job levels not found',
@@ -8553,6 +8972,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/skills',
+      tool: 'listSkills',
       fetch: (c, page) => c.listSkills({ page }),
       format: (h, r) => h.formatNamedList('Skills', r.data ?? [], r.metadata?.pagination),
       notFound: 'Skills not found',
@@ -8560,6 +8980,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/competencies',
+      tool: 'listCompetencies',
       fetch: (c, page) => c.listCompetencies({ page }),
       format: (h, r) => h.formatNamedList('Competencies', r.data ?? [], r.metadata?.pagination),
       notFound: 'Competencies not found',
@@ -8567,6 +8988,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/tasks',
+      tool: 'listTasks',
       fetch: (c, page) => c.listTasks({ page }),
       format: (h, r) => h.formatTaskList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Tasks not found',
@@ -8574,6 +8996,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/objectives',
+      tool: 'listObjectives',
       fetch: (c, page) => c.listObjectives({ page }),
       format: (h, r) => h.formatObjectiveList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Objectives not found',
@@ -8581,6 +9004,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/kpis',
+      tool: 'listKeyPerformanceIndicators',
       fetch: (c, page) => c.listKeyPerformanceIndicators({ page }),
       format: (h, r) => h.formatKpiList(r.data ?? [], r.metadata?.pagination),
       notFound: 'KPIs not found',
@@ -8588,6 +9012,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/employee-tables',
+      tool: 'listEmployeeTables',
       fetch: (c, page) => c.listEmployeeTables({ page }),
       format: (h, r) => h.formatEmployeeTableList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Employee tables not found',
@@ -8595,6 +9020,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/knowledge-base/categories',
+      tool: 'listKnowledgeBaseCategories',
       fetch: (c, page) => c.listKnowledgeBaseCategories({ page }),
       format: (h, r) => h.formatKnowledgeCategoryList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Knowledge base categories not found',
@@ -8602,6 +9028,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/recruitment/pipelines',
+      tool: 'listRecruitmentPipelines',
       fetch: (c, page) => c.listRecruitmentPipelines({ page }),
       format: (h, r) => h.formatPipelineList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Recruitment pipelines not found',
@@ -8609,6 +9036,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/recruitment/candidate-movements',
+      tool: 'listCandidateMovements',
       fetch: (c, page) => c.listCandidateMovements({ page }),
       format: (h, r) => h.formatMovementList(r.data ?? [], r.metadata?.pagination),
       notFound: 'Candidate movements not found',
@@ -8616,6 +9044,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/recruitment/disqualify-reasons',
+      tool: 'listDisqualifyReasons',
       fetch: (c, page) => c.listDisqualifyReasons({ page }),
       format: (h, r) => h.formatNamedList('Disqualify Reasons', r.data ?? [], r.metadata?.pagination),
       notFound: 'Disqualify reasons not found',
@@ -8623,6 +9052,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/recruitment/sources',
+      tool: 'listRecruitmentSources',
       fetch: (c, page) => c.listRecruitmentSources({ page }),
       format: (h, r) => h.formatNamedList('Recruitment Sources', r.data ?? [], r.metadata?.pagination),
       notFound: 'Recruitment sources not found',
@@ -8634,14 +9064,14 @@ function registerRestApiRoutes(app: express.Express): void {
     app.get(route.path, requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
         const helpers = await import('../peopleforce/apiHelpers.js');
-        const token = peopleForceToken(req, res);
-        if (!token) return;
-        const client = new helpers.PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-        const result = await route.fetch(client, qint(req.query.page, 1, { min: 1 }));
-        respondNegotiated(req, res, result, () => route.format(helpers, result));
+        const pf = await pfRest(req, res);
+        if (!pf) return;
+        const client = pf.client;
+        const { value: result, hidden } = await pf.run(route.tool, {}, () => route.fetch(client, qint(req.query.page, 1, { min: 1 })));
+        respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(route.format(helpers, result), hidden));
       } catch (err: any) {
         console.error(`Error on PeopleForce ${route.path}:`, err);
-        sendUpstreamError(res, err, { notFound: route.notFound, fallback: route.fallback });
+        await pfFail(res, err, { notFound: route.notFound, fallback: route.fallback });
       }
     });
   }
@@ -8650,6 +9080,8 @@ function registerRestApiRoutes(app: express.Express): void {
   // These endpoints don't paginate upstream — they always return the full list.
   const PF_EMPLOYEE_ROUTES: ReadonlyArray<{
     path: string;
+    /** The catalog's mcpToolName: the access-rule policy this route runs under. */
+    tool: string;
     fetch: (client: any, employeeId: string) => Promise<any>;
     format: (helpers: any, result: any) => string;
     notFound: string;
@@ -8657,6 +9089,7 @@ function registerRestApiRoutes(app: express.Express): void {
   }> = [
     {
       path: '/api/v1/peopleforce/employees/:employeeId/leave-balances',
+      tool: 'listEmployeeLeaveBalances',
       fetch: (c, id) => c.listEmployeeLeaveBalances(id),
       format: (h, r) => h.formatLeaveBalances(r.data ?? []),
       notFound: 'Leave balances not found',
@@ -8664,6 +9097,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/employees/:employeeId/skills',
+      tool: 'listEmployeeSkills',
       fetch: (c, id) => c.listEmployeeSkills(id),
       format: (h, r) => h.formatEmployeeSkills(r.data ?? []),
       notFound: 'Employee skills not found',
@@ -8671,6 +9105,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/employees/:employeeId/documents',
+      tool: 'listEmployeeDocuments',
       fetch: (c, id) => c.listEmployeeDocuments(id),
       format: (h, r) => h.formatUnknownItemList('Employee Documents', r.data ?? []),
       notFound: 'Employee documents not found',
@@ -8678,6 +9113,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/employees/:employeeId/notes',
+      tool: 'listEmployeeNotes',
       fetch: (c, id) => c.listEmployeeNotes(id),
       format: (h, r) => h.formatUnknownItemList('Employee Notes', r.data ?? []),
       notFound: 'Employee notes not found',
@@ -8685,6 +9121,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/employees/:employeeId/emergency-contacts',
+      tool: 'listEmployeeEmergencyContacts',
       fetch: (c, id) => c.listEmployeeEmergencyContacts(id),
       format: (h, r) => h.formatUnknownItemList('Emergency Contacts', r.data ?? []),
       notFound: 'Emergency contacts not found',
@@ -8696,14 +9133,14 @@ function registerRestApiRoutes(app: express.Express): void {
     app.get(route.path, requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
         const helpers = await import('../peopleforce/apiHelpers.js');
-        const token = peopleForceToken(req, res);
-        if (!token) return;
-        const client = new helpers.PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-        const result = await route.fetch(client, req.params.employeeId as string);
-        respondNegotiated(req, res, result, () => route.format(helpers, result));
+        const pf = await pfRest(req, res);
+        if (!pf) return;
+        const client = pf.client;
+        const { value: result, hidden } = await pf.run(route.tool, { employeeId: req.params.employeeId }, () => route.fetch(client, req.params.employeeId as string));
+        respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(route.format(helpers, result), hidden));
       } catch (err: any) {
         console.error(`Error on PeopleForce ${route.path}:`, err);
-        sendUpstreamError(res, err, { notFound: route.notFound, fallback: route.fallback });
+        await pfFail(res, err, { notFound: route.notFound, fallback: route.fallback });
       }
     });
   }
@@ -8718,13 +9155,16 @@ function registerRestApiRoutes(app: express.Express): void {
     }
     try {
       const helpers = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new helpers.PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listEmployeeSalaries(req.params.employeeId as string);
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result } = await pf.run('listEmployeeSalaries', { employeeId: req.params.employeeId }, () => client.listEmployeeSalaries(req.params.employeeId as string));
       respondNegotiated(req, res, { ...result, data: helpers.markCurrentSalaries(result.data ?? []) }, () => helpers.formatSalaries(result.data ?? []));
     } catch (err: any) {
       console.error('Error listing PeopleForce employee salaries:', err);
+      // A rule refusal also carries status 403; it must not read as the key's restriction.
+      const { sendAccessDenied } = await import('../accessRules/core.js');
+      if (sendAccessDenied(res, err)) return;
       if (err?.status === 403) {
         res.status(403).json({
           error: 'This PeopleForce API key may not view compensation data (403). An admin can allow it in PeopleForce Settings → API keys → the key restrictions (People → Compensation).',
@@ -8732,7 +9172,7 @@ function registerRestApiRoutes(app: express.Express): void {
         });
         return;
       }
-      sendUpstreamError(res, err, { notFound: 'Employee not found', fallback: 'Failed to list salaries' });
+      await pfFail(res, err, { notFound: 'Employee not found', fallback: 'Failed to list salaries' });
     }
   });
 
@@ -8740,14 +9180,14 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/peopleforce/employees/:employeeId/holidays', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const helpers = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new helpers.PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listEmployeeHolidays(req.params.employeeId as string, { page: qint(req.query.page, 1, { min: 1 }) });
-      respondNegotiated(req, res, result, () => helpers.formatHolidayList(result.data ?? [], result.metadata?.pagination));
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listEmployeeHolidays', { employeeId: req.params.employeeId }, () => client.listEmployeeHolidays(req.params.employeeId as string, { page: qint(req.query.page, 1, { min: 1 }) }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(helpers.formatHolidayList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce employee holidays:', err);
-      sendUpstreamError(res, err, { notFound: 'Employee not found', fallback: 'Failed to list employee holidays' });
+      await pfFail(res, err, { notFound: 'Employee not found', fallback: 'Failed to list employee holidays' });
     }
   });
 
@@ -8763,16 +9203,16 @@ function registerRestApiRoutes(app: express.Express): void {
         return;
       }
       const helpers = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new helpers.PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await helpers.collectEmployeeAbsences(client, {
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getEmployeeAbsences', { employeeId: req.params.employeeId }, () => helpers.collectEmployeeAbsences(client, {
         employeeId: req.params.employeeId as string, from, to, includePending: qflag(req.query.includePending),
-      });
-      respondNegotiated(req, res, result, () => helpers.formatEmployeeAbsences(result));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(helpers.formatEmployeeAbsences(result), hidden));
     } catch (err: any) {
       console.error('Error reading PeopleForce absences:', err);
-      sendUpstreamError(res, err, { notFound: 'Employee not found', fallback: 'Failed to read absences' });
+      await pfFail(res, err, { notFound: 'Employee not found', fallback: 'Failed to read absences' });
     }
   });
 
@@ -8782,11 +9222,17 @@ function registerRestApiRoutes(app: express.Express): void {
   // client — without that every table would read as empty.
   app.get('/api/v1/peopleforce/employees/:employeeId/tables/:tableInternalName', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatEmployeeTable } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getEmployeeTable(req.params.employeeId as string, req.params.tableInternalName as string);
+      const { formatEmployeeTable } = await import('../peopleforce/apiHelpers.js');
+      const { redactEmployeeTable } = await import('../peopleforce/rulesOps.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const tableName = req.params.tableInternalName as string;
+      const { value: result } = await pf.run('getEmployeeTable', { employeeId: req.params.employeeId }, async () => {
+        const table = await client.getEmployeeTable(req.params.employeeId as string, tableName);
+        // Cell keys are slugs; the hide rules act on the column display names.
+        return table && typeof table === 'object' ? redactEmployeeTable(client, pf.guard, tableName, table) : table;
+      });
       if (!result || typeof result !== 'object') {
         res.status(404).json({ error: 'Employee table not found' });
         return;
@@ -8794,7 +9240,7 @@ function registerRestApiRoutes(app: express.Express): void {
       respondNegotiated(req, res, result, () => formatEmployeeTable(result));
     } catch (err: any) {
       console.error('Error fetching PeopleForce employee table:', err);
-      sendUpstreamError(res, err, { notFound: 'Employee table not found', fallback: 'Failed to fetch employee table' });
+      await pfFail(res, err, { notFound: 'Employee table not found', fallback: 'Failed to fetch employee table' });
     }
   });
 
@@ -8804,7 +9250,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // differ in path depth so ordering is not load-bearing here.
   app.get('/api/v1/peopleforce/knowledge-base/articles', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatKnowledgeArticleList } = await import('../peopleforce/apiHelpers.js');
+      const { formatKnowledgeArticleList } = await import('../peopleforce/apiHelpers.js');
       // Upstream only exposes articles nested under a category — there is no
       // workspace-wide article list to fall back to.
       const categoryId = qstr(req.query.categoryId);
@@ -8812,33 +9258,33 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'categoryId query parameter is required' });
         return;
       }
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listKnowledgeBaseArticles({ categoryId, page: qint(req.query.page, 1, { min: 1 }) });
-      respondNegotiated(req, res, result, () => formatKnowledgeArticleList(result.data ?? [], result.metadata?.pagination));
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listKnowledgeBaseArticles', {}, () => client.listKnowledgeBaseArticles({ categoryId, page: qint(req.query.page, 1, { min: 1 }) }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatKnowledgeArticleList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce knowledge base articles:', err);
-      sendUpstreamError(res, err, { notFound: 'Knowledge base category not found', fallback: 'Failed to list knowledge base articles' });
+      await pfFail(res, err, { notFound: 'Knowledge base category not found', fallback: 'Failed to list knowledge base articles' });
     }
   });
 
   // GET /api/v1/peopleforce/knowledge-base/articles/:articleId - Get one article
   app.get('/api/v1/peopleforce/knowledge-base/articles/:articleId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatKnowledgeArticle } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getKnowledgeBaseArticle(req.params.articleId as string);
+      const { formatKnowledgeArticle } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getKnowledgeBaseArticle', {}, () => client.getKnowledgeBaseArticle(req.params.articleId as string));
       if (!result?.data) {
         res.status(404).json({ error: 'Knowledge base article not found' });
         return;
       }
-      respondNegotiated(req, res, result, () => formatKnowledgeArticle(result.data));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatKnowledgeArticle(result.data), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce knowledge base article:', err);
-      sendUpstreamError(res, err, { notFound: 'Knowledge base article not found', fallback: 'Failed to fetch knowledge base article' });
+      await pfFail(res, err, { notFound: 'Knowledge base article not found', fallback: 'Failed to fetch knowledge base article' });
     }
   });
 
@@ -8847,78 +9293,78 @@ function registerRestApiRoutes(app: express.Express): void {
   // ?status and ?tagIds are repeatable (?status=a&status=b) or comma-separated.
   app.get('/api/v1/peopleforce/recruitment/vacancies', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatVacancyList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listVacancies({
+      const { formatVacancyList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listVacancies', {}, () => client.listVacancies({
         page: qint(req.query.page, 1, { min: 1 }),
         status: qarr(req.query.status),
         tagIds: qarr(req.query.tagIds),
-      });
-      respondNegotiated(req, res, result, () => formatVacancyList(result.data ?? [], result.metadata?.pagination));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatVacancyList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce vacancies:', err);
-      sendUpstreamError(res, err, { notFound: 'Vacancies not found', fallback: 'Failed to list vacancies' });
+      await pfFail(res, err, { notFound: 'Vacancies not found', fallback: 'Failed to list vacancies' });
     }
   });
 
   // GET /api/v1/peopleforce/recruitment/vacancies/:vacancyId - Get one vacancy
   app.get('/api/v1/peopleforce/recruitment/vacancies/:vacancyId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatVacancy } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getVacancy(req.params.vacancyId as string);
+      const { formatVacancy } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getVacancy', {}, () => client.getVacancy(req.params.vacancyId as string));
       if (!result?.data) {
         res.status(404).json({ error: 'Vacancy not found' });
         return;
       }
-      respondNegotiated(req, res, result, () => formatVacancy(result.data));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatVacancy(result.data), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce vacancy:', err);
-      sendUpstreamError(res, err, { notFound: 'Vacancy not found', fallback: 'Failed to fetch vacancy' });
+      await pfFail(res, err, { notFound: 'Vacancy not found', fallback: 'Failed to fetch vacancy' });
     }
   });
 
   // GET /api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications - Pipeline excerpt
   app.get('/api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatApplicationList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listVacancyApplications({
+      const { formatApplicationList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listVacancyApplications', {}, () => client.listVacancyApplications({
         vacancyId: req.params.vacancyId as string,
         page: qint(req.query.page, 1, { min: 1 }),
-      });
-      respondNegotiated(req, res, result, () => formatApplicationList(result.data ?? [], result.metadata?.pagination));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatApplicationList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce vacancy applications:', err);
-      sendUpstreamError(res, err, { notFound: 'Vacancy not found', fallback: 'Failed to list vacancy applications' });
+      await pfFail(res, err, { notFound: 'Vacancy not found', fallback: 'Failed to list vacancy applications' });
     }
   });
 
   // GET /api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications/:applicationId
   app.get('/api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications/:applicationId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatApplicationList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getVacancyApplication({
+      const { formatApplicationList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getVacancyApplication', {}, () => client.getVacancyApplication({
         vacancyId: req.params.vacancyId as string,
         applicationId: req.params.applicationId as string,
-      });
+      }));
       if (!result?.data) {
         res.status(404).json({ error: 'Vacancy application not found' });
         return;
       }
-      respondNegotiated(req, res, result, () => formatApplicationList([result.data]));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatApplicationList([result.data]), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce vacancy application:', err);
-      sendUpstreamError(res, err, { notFound: 'Vacancy application not found', fallback: 'Failed to fetch vacancy application' });
+      await pfFail(res, err, { notFound: 'Vacancy application not found', fallback: 'Failed to fetch vacancy application' });
     }
   });
 
@@ -8927,15 +9373,15 @@ function registerRestApiRoutes(app: express.Express): void {
   // not-authorized error, fall back to getVacancy's internal description.
   app.get('/api/v1/peopleforce/recruitment/published-vacancies/:vacancyId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatPublishedVacancy } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getPublishedVacancy(req.params.vacancyId as string);
-      respondNegotiated(req, res, result, () => formatPublishedVacancy(result));
+      const { formatPublishedVacancy } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getPublishedJobDescription', {}, () => client.getPublishedVacancy(req.params.vacancyId as string));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatPublishedVacancy(result), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce published job description:', err);
-      sendUpstreamError(res, err, { notFound: 'Published vacancy not found', fallback: 'Failed to fetch published job description' });
+      await pfFail(res, err, { notFound: 'Published vacancy not found', fallback: 'Failed to fetch published job description' });
     }
   });
 
@@ -8944,11 +9390,11 @@ function registerRestApiRoutes(app: express.Express): void {
   // ?vacancyIds and ?skills are repeatable or comma-separated.
   app.get('/api/v1/peopleforce/recruitment/candidates', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatCandidateList } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.listCandidates({
+      const { formatCandidateList } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('listCandidates', {}, () => client.listCandidates({
         page: qint(req.query.page, 1, { min: 1 }),
         vacancyIds: qarr(req.query.vacancyIds),
         pipelineStageId: qstr(req.query.pipelineStageId) || undefined,
@@ -8958,30 +9404,30 @@ function registerRestApiRoutes(app: express.Express): void {
         createdAtLte: qstr(req.query.createdAtLte) || undefined,
         updatedAtGte: qstr(req.query.updatedAtGte) || undefined,
         updatedAtLte: qstr(req.query.updatedAtLte) || undefined,
-      });
-      respondNegotiated(req, res, result, () => formatCandidateList(result.data ?? [], result.metadata?.pagination));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatCandidateList(result.data ?? [], result.metadata?.pagination), hidden));
     } catch (err: any) {
       console.error('Error listing PeopleForce candidates:', err);
-      sendUpstreamError(res, err, { notFound: 'Candidates not found', fallback: 'Failed to list candidates' });
+      await pfFail(res, err, { notFound: 'Candidates not found', fallback: 'Failed to list candidates' });
     }
   });
 
   // GET /api/v1/peopleforce/recruitment/candidates/:candidateId - Get one candidate
   app.get('/api/v1/peopleforce/recruitment/candidates/:candidateId', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatCandidate } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getCandidate(req.params.candidateId as string);
+      const { formatCandidate } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getCandidate', {}, () => client.getCandidate(req.params.candidateId as string));
       if (!result?.data) {
         res.status(404).json({ error: 'Candidate not found' });
         return;
       }
-      respondNegotiated(req, res, result, () => formatCandidate(result.data));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatCandidate(result.data), hidden));
     } catch (err: any) {
       console.error('Error fetching PeopleForce candidate:', err);
-      sendUpstreamError(res, err, { notFound: 'Candidate not found', fallback: 'Failed to fetch candidate' });
+      await pfFail(res, err, { notFound: 'Candidate not found', fallback: 'Failed to fetch candidate' });
     }
   });
 
@@ -8991,24 +9437,26 @@ function registerRestApiRoutes(app: express.Express): void {
   // the payload rather than failing the request.
   app.get('/api/v1/peopleforce/recruitment/candidates/:candidateId/dossier', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const { PeopleForceClient, formatCandidateDossier } = await import('../peopleforce/apiHelpers.js');
-      const token = peopleForceToken(req, res);
-      if (!token) return;
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.getCandidateDossier({
+      const { formatCandidateDossier } = await import('../peopleforce/apiHelpers.js');
+      const pf = await pfRest(req, res);
+      if (!pf) return;
+      const client = pf.client;
+      const { value: result, hidden } = await pf.run('getCandidateDossier', {}, () => client.getCandidateDossier({
         candidateId: req.params.candidateId as string,
         vacancyId: qstr(req.query.vacancyId) || undefined,
-      });
-      respondNegotiated(req, res, result, () => formatCandidateDossier(result));
+      }));
+      respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(formatCandidateDossier(result), hidden));
     } catch (err: any) {
       console.error('Error building PeopleForce candidate dossier:', err);
-      sendUpstreamError(res, err, { notFound: 'Candidate not found', fallback: 'Failed to build candidate dossier' });
+      await pfFail(res, err, { notFound: 'Candidate not found', fallback: 'Failed to build candidate dossier' });
     }
   });
 
   // --- Candidate-nested reads (no upstream pagination) ---
   const PF_CANDIDATE_ROUTES: ReadonlyArray<{
     path: string;
+    /** The catalog's mcpToolName: the access-rule policy this route runs under. */
+    tool: string;
     fetch: (client: any, candidateId: string) => Promise<any>;
     format: (helpers: any, result: any) => string;
     notFound: string;
@@ -9016,6 +9464,7 @@ function registerRestApiRoutes(app: express.Express): void {
   }> = [
     {
       path: '/api/v1/peopleforce/recruitment/candidates/:candidateId/notes',
+      tool: 'listCandidateNotes',
       fetch: (c, id) => c.listCandidateNotes(id),
       format: (h, r) => h.formatCandidateNotes(r.data ?? []),
       notFound: 'Candidate notes not found',
@@ -9023,6 +9472,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/recruitment/candidates/:candidateId/experiences',
+      tool: 'listCandidateExperiences',
       fetch: (c, id) => c.listCandidateExperiences(id),
       format: (h, r) => h.formatCandidateExperiences(r.data ?? []),
       notFound: 'Candidate experiences not found',
@@ -9030,6 +9480,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/peopleforce/recruitment/candidates/:candidateId/educations',
+      tool: 'listCandidateEducations',
       fetch: (c, id) => c.listCandidateEducations(id),
       format: (h, r) => h.formatCandidateEducations(r.data ?? []),
       notFound: 'Candidate educations not found',
@@ -9041,14 +9492,14 @@ function registerRestApiRoutes(app: express.Express): void {
     app.get(route.path, requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
         const helpers = await import('../peopleforce/apiHelpers.js');
-        const token = peopleForceToken(req, res);
-        if (!token) return;
-        const client = new helpers.PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-        const result = await route.fetch(client, req.params.candidateId as string);
-        respondNegotiated(req, res, result, () => route.format(helpers, result));
+        const pf = await pfRest(req, res);
+        if (!pf) return;
+        const client = pf.client;
+        const { value: result, hidden } = await pf.run(route.tool, {}, () => route.fetch(client, req.params.candidateId as string));
+        respondNegotiated(req, res, pf.json(result, hidden), () => pf.text(route.format(helpers, result), hidden));
       } catch (err: any) {
         console.error(`Error on PeopleForce ${route.path}:`, err);
-        sendUpstreamError(res, err, { notFound: route.notFound, fallback: route.fallback });
+        await pfFail(res, err, { notFound: route.notFound, fallback: route.fallback });
       }
     });
   }
@@ -9067,17 +9518,16 @@ function registerRestApiRoutes(app: express.Express): void {
   // POST /api/v1/peopleforce/leave-requests - Create a leave request
   app.post('/api/v1/peopleforce/leave-requests', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const token = peopleForceToken(req, res);
-      if (!token) return;
+      const pf = await pfRest(req, res);
+      if (!pf) return;
       const { createLeaveRequestSchema } = await import('../peopleforce/server.js');
       const parsed = createLeaveRequestSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
-      const { PeopleForceClient } = await import('../peopleforce/apiHelpers.js');
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      const result = await client.createLeaveRequest(parsed.data);
+      const client = pf.client;
+      const { value: result } = await pf.run('createLeaveRequest', parsed.data, () => client.createLeaveRequest(parsed.data));
       if (!result?.data) {
         res.status(502).json({ error: 'PeopleForce accepted the request but returned no leave request' });
         return;
@@ -9085,40 +9535,42 @@ function registerRestApiRoutes(app: express.Express): void {
       res.status(201).json(result);
     } catch (err: any) {
       console.error('Error creating PeopleForce leave request:', err);
-      sendUpstreamError(res, err, { notFound: 'Employee or leave type not found', fallback: 'Failed to create leave request' });
+      await pfFail(res, err, { notFound: 'Employee or leave type not found', fallback: 'Failed to create leave request' });
     }
   });
 
   // POST /api/v1/peopleforce/recruitment/candidates/:candidateId/notes - Add a note
   app.post('/api/v1/peopleforce/recruitment/candidates/:candidateId/notes', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const token = peopleForceToken(req, res);
-      if (!token) return;
+      const pf = await pfRest(req, res);
+      if (!pf) return;
       const { addCandidateNoteSchema } = await import('../peopleforce/server.js');
       const parsed = addCandidateNoteSchema.safeParse({ ...req.body, candidateId: req.params.candidateId });
       if (!parsed.success) {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
-      const { PeopleForceClient, formatCandidateNotes } = await import('../peopleforce/apiHelpers.js');
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      await client.addCandidateNote(parsed.data);
-      // The add call returns no usable body, so re-read: a caller chaining curls
-      // needs the created note's id, and a bare {ok:true} would force them to
-      // issue the follow-up GET themselves.
-      const notes = await client.listCandidateNotes(parsed.data.candidateId);
+      const { formatCandidateNotes } = await import('../peopleforce/apiHelpers.js');
+      const client = pf.client;
+      const { value: notes } = await pf.run('addCandidateNote', parsed.data, async () => {
+        await client.addCandidateNote(parsed.data);
+        // The add call returns no usable body, so re-read: a caller chaining curls
+        // needs the created note's id, and a bare {ok:true} would force them to
+        // issue the follow-up GET themselves.
+        return client.listCandidateNotes(parsed.data.candidateId);
+      });
       respondNegotiated(req, res.status(201), notes, () => formatCandidateNotes(notes.data ?? []));
     } catch (err: any) {
       console.error('Error adding PeopleForce candidate note:', err);
-      sendUpstreamError(res, err, { notFound: 'Candidate not found', fallback: 'Failed to add candidate note' });
+      await pfFail(res, err, { notFound: 'Candidate not found', fallback: 'Failed to add candidate note' });
     }
   });
 
   // POST /api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications/:applicationId/move
   app.post('/api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications/:applicationId/move', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const token = peopleForceToken(req, res);
-      if (!token) return;
+      const pf = await pfRest(req, res);
+      if (!pf) return;
       const { moveVacancyApplicationSchema } = await import('../peopleforce/server.js');
       const parsed = moveVacancyApplicationSchema.safeParse({
         ...req.body,
@@ -9129,19 +9581,20 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
-      const { PeopleForceClient } = await import('../peopleforce/apiHelpers.js');
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      await client.moveVacancyApplication(parsed.data);
-      // Re-read so the response is the application as it now stands, not the
-      // move payload echoed back.
-      const result = await client.getVacancyApplication({
-        vacancyId: parsed.data.vacancyId,
-        applicationId: parsed.data.applicationId,
+      const client = pf.client;
+      const { value: result } = await pf.run('moveVacancyApplication', parsed.data, async () => {
+        await client.moveVacancyApplication(parsed.data);
+        // Re-read so the response is the application as it now stands, not the
+        // move payload echoed back.
+        return client.getVacancyApplication({
+          vacancyId: parsed.data.vacancyId,
+          applicationId: parsed.data.applicationId,
+        });
       });
       res.json(result);
     } catch (err: any) {
       console.error('Error moving PeopleForce vacancy application:', err);
-      sendUpstreamError(res, err, { notFound: 'Vacancy, application or pipeline stage not found', fallback: 'Failed to move vacancy application' });
+      await pfFail(res, err, { notFound: 'Vacancy, application or pipeline stage not found', fallback: 'Failed to move vacancy application' });
     }
   });
 
@@ -9150,8 +9603,8 @@ function registerRestApiRoutes(app: express.Express): void {
   // confirmation affordance behind a curl, hence the explicit catalog note.
   app.post('/api/v1/peopleforce/recruitment/vacancies/:vacancyId/applications/:applicationId/disqualify', requirePeopleForceApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const token = peopleForceToken(req, res);
-      if (!token) return;
+      const pf = await pfRest(req, res);
+      if (!pf) return;
       const { disqualifyVacancyApplicationSchema } = await import('../peopleforce/server.js');
       const parsed = disqualifyVacancyApplicationSchema.safeParse({
         ...req.body,
@@ -9162,17 +9615,18 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
         return;
       }
-      const { PeopleForceClient } = await import('../peopleforce/apiHelpers.js');
-      const client = new PeopleForceClient(token, req.userSession!.peopleForceBaseUrl);
-      await client.disqualifyVacancyApplication(parsed.data);
-      const result = await client.getVacancyApplication({
-        vacancyId: parsed.data.vacancyId,
-        applicationId: parsed.data.applicationId,
+      const client = pf.client;
+      const { value: result } = await pf.run('disqualifyVacancyApplication', parsed.data, async () => {
+        await client.disqualifyVacancyApplication(parsed.data);
+        return client.getVacancyApplication({
+          vacancyId: parsed.data.vacancyId,
+          applicationId: parsed.data.applicationId,
+        });
       });
       res.json(result);
     } catch (err: any) {
       console.error('Error disqualifying PeopleForce vacancy application:', err);
-      sendUpstreamError(res, err, { notFound: 'Vacancy, application or disqualify reason not found', fallback: 'Failed to disqualify vacancy application' });
+      await pfFail(res, err, { notFound: 'Vacancy, application or disqualify reason not found', fallback: 'Failed to disqualify vacancy application' });
     }
   });
 
@@ -9184,6 +9638,11 @@ function registerRestApiRoutes(app: express.Express): void {
     try {
       const drive = req.userSession!.googleDrive;
       const fileId = req.params.fileId as string;
+      // The file's scope only: unlike the MCP tool, this streams the export
+      // back and saves nothing to Drive, so read-only does not refuse it.
+      const { loadRuleContext } = await import('../google-drive/fileRules.js');
+      const { assertDriveTarget, DRIVE_RULES_LABEL } = await import('../google-drive/accessRules.js');
+      await assertDriveTarget(await loadRuleContext(req.userSession, DRIVE_RULES_LABEL), fileId);
       const meta = await drive.files.get({
         fileId,
         supportsAllDrives: true,
@@ -9242,6 +9701,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.destroy(err);
         return;
       }
+      if ((await import('../accessRules/core.js')).sendAccessDenied(res, err)) return;
       if (err.code === 404) res.status(404).json({ error: 'File not found' });
       else if (err.code === 403) res.status(403).json({ error: 'Permission denied' });
       else res.status(500).json({ error: err.message || 'Failed to download file' });
@@ -9254,6 +9714,8 @@ function registerRestApiRoutes(app: express.Express): void {
   app.get('/api/v1/gmail/messages/:messageId/attachments/:attachmentId', requireGmailApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
       const gmail = req.userSession!.googleGmail;
+      // Access rules: an attachment of a hidden message is hidden too.
+      await assertGmailMessageVisible(gmail, await gmailViewFor(gmail, req.userSession), req.params.messageId as string);
       const resp = await gmail.users.messages.attachments.get({
         userId: 'me',
         messageId: req.params.messageId as string,
@@ -9267,6 +9729,7 @@ function registerRestApiRoutes(app: express.Express): void {
         data: resp.data.data ?? '',
       });
     } catch (err) {
+      if (sendGmailRuleRefusal(res, err)) return;
       sendUpstreamError(res, err, { notFound: 'Attachment or message not found', fallback: 'Failed to fetch attachment' });
     }
   });
@@ -9568,18 +10031,30 @@ function registerRestApiRoutes(app: express.Express): void {
    * concurrent REST calls racing to spend the same one, which kills the connection
    * on the call after next. It mutates the session in place, so getOutlineClient is
    * called after it, never before.
+   *
+   * The client comes back wrapped in the connection's access rules
+   * (src/outline/accessRules.ts), the same wrapper the MCP tools get, so a route
+   * reaches exactly what a tool would. `tool` names the MCP tool the route
+   * mirrors: a write is refused on a read-only connection here, before the
+   * token refresh or anything else reaches Outline. Rules that cannot be read
+   * throw AccessRuleDenied, which sendOutlineError answers 403.
    */
   async function outlineRestClient(
     req: ApiAuthenticatedRequest,
     res: Response,
+    tool?: string,
   ): Promise<OutlineClient | null> {
     if (!req.userSession?.outlineAccessToken) {
       res.status(403).json({ error: 'Outline connection required for REST. Connect via the dashboard.' });
       return null;
     }
+    const rulesMod = await import('../outline/accessRules.js');
+    const { assertWriteAllowed } = await import('../accessRules/core.js');
+    const rules = await rulesMod.outlineRulesFor(req.userSession);
+    if (tool && rulesMod.OUTLINE_TOOL_ACCESS[tool] === 'write') assertWriteAllowed(rules, rulesMod.OUTLINE_RULES_LABEL, tool);
     const { maybeRefreshOutlineToken, getOutlineClient } = await import('../outline/apiHelpers.js');
     await maybeRefreshOutlineToken(req.userSession, REST_PROVIDER_LOG);
-    return getOutlineClient(req.userSession);
+    return rulesMod.ruleOutlineClient(getOutlineClient(req.userSession), rules, req.userSession.instanceId);
   }
 
   /**
@@ -9591,7 +10066,11 @@ function registerRestApiRoutes(app: express.Express): void {
    * document that simply does not exist. The raw client error carries `.status`,
    * which sendUpstreamError reads, so the upstream status survives.
    */
-  function sendOutlineError(res: Response, err: unknown, notFound: string, fallback: string): void {
+  async function sendOutlineError(res: Response, err: unknown, notFound: string, fallback: string): Promise<void> {
+    // The connection's own access rules: 403 with the rule's message, which
+    // names the rule to edit (sendUpstreamError would say only "Permission denied").
+    const { sendAccessDenied } = await import('../accessRules/core.js');
+    if (sendAccessDenied(res, err)) return;
     if ((err as any)?.name === 'UpstreamEmptyError') {
       res.status(502).json({ error: (err as any).message });
       return;
@@ -9668,13 +10147,15 @@ function registerRestApiRoutes(app: express.Express): void {
       run: async (client, req) => {
         const query = qstr(req.query.q);
         if (!query) throw usrError('q query parameter is required');
-        return client.searchDocuments({
+        const result = await client.searchDocuments({
           query,
           collectionId: qstr(req.query.collectionId) || undefined,
           limit: qint(req.query.limit, 25, { min: 1, max: 100 }),
           offset: qint(req.query.offset, 0, { min: 0 }),
           statusFilter: outlineStatusFilter(req),
         });
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { ...result, ...hiddenField(result) };
       },
     },
     {
@@ -9687,7 +10168,7 @@ function registerRestApiRoutes(app: express.Express): void {
         const dateFilter = (windows as ReadonlyArray<string>).includes(raw)
           ? (raw as (typeof windows)[number])
           : 'week';
-        const { data, pagination } = await client.searchDocuments({
+        const found = await client.searchDocuments({
           query: '',
           collectionId: qstr(req.query.collectionId) || undefined,
           limit: qint(req.query.limit, 25, { min: 1, max: 100 }),
@@ -9699,20 +10180,29 @@ function registerRestApiRoutes(app: express.Express): void {
         });
         // Unwrap the search envelope: these are documents, and a caller asking
         // for "recent documents" should not have to reach through .document.
-        return { dateFilter, documents: data.map((r) => r.document ?? null), pagination };
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { dateFilter, documents: found.data.map((r) => r.document ?? null), pagination: found.pagination, ...hiddenField(found) };
       },
     },
     {
       path: '/api/v1/outline/documents/archived',
       notFound: 'Document not found',
       fallback: 'Failed to list archived documents',
-      run: async (client) => ({ documents: await client.listArchivedDocuments() }),
+      run: async (client) => {
+        const documents = await client.listArchivedDocuments();
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { documents, ...hiddenField(documents) };
+      },
     },
     {
       path: '/api/v1/outline/documents/trash',
       notFound: 'Document not found',
       fallback: 'Failed to list trash',
-      run: async (client) => ({ documents: await client.listTrash() }),
+      run: async (client) => {
+        const documents = await client.listTrash();
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { documents, ...hiddenField(documents) };
+      },
     },
     {
       path: '/api/v1/outline/documents/by-title',
@@ -9721,10 +10211,12 @@ function registerRestApiRoutes(app: express.Express): void {
       run: async (client, req) => {
         const query = qstr(req.query.q);
         if (!query) throw usrError('q query parameter is required');
-        const { data: results } = await client.searchDocuments({
+        const found = await client.searchDocuments({
           query,
           collectionId: qstr(req.query.collectionId) || undefined,
         });
+        const results = found.data;
+        const { hiddenField } = await import('../outline/accessRules.js');
         const needle = query.toLowerCase();
         const exact = results.find((r) => (r.document?.title ?? '').toLowerCase() === needle);
         const pick = exact ?? results[0];
@@ -9737,6 +10229,7 @@ function registerRestApiRoutes(app: express.Express): void {
           documentId: pick?.document?.id ?? null,
           title: pick?.document?.title ?? null,
           candidates: results.length,
+          ...hiddenField(found),
         };
       },
     },
@@ -9751,9 +10244,11 @@ function registerRestApiRoutes(app: express.Express): void {
       path: '/api/v1/outline/documents/:documentId/backlinks',
       notFound: 'Document not found',
       fallback: 'Failed to fetch backlinks',
-      run: async (client, req) => ({
-        documents: await client.listDocuments({ backlinkDocumentId: req.params.documentId as string }),
-      }),
+      run: async (client, req) => {
+        const documents = await client.listDocuments({ backlinkDocumentId: req.params.documentId as string });
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { documents, ...hiddenField(documents) };
+      },
     },
     {
       path: '/api/v1/outline/documents/:documentId/comments',
@@ -9808,12 +10303,14 @@ function registerRestApiRoutes(app: express.Express): void {
       path: '/api/v1/outline/collections',
       notFound: 'Collection not found',
       fallback: 'Failed to list collections',
-      run: async (client, req) => ({
-        collections: await client.listCollections({
+      run: async (client, req) => {
+        const collections = await client.listCollections({
           limit: qint(req.query.limit, 100, { min: 1, max: 100 }),
           offset: qint(req.query.offset, 0, { min: 0 }),
-        }),
-      }),
+        });
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { collections, ...hiddenField(collections) };
+      },
     },
     {
       path: '/api/v1/outline/comments/:commentId',
@@ -9897,12 +10394,16 @@ function registerRestApiRoutes(app: express.Express): void {
       path: '/api/v1/outline/templates',
       notFound: 'Template not found',
       fallback: 'Failed to list templates',
-      run: (client, req) => client.listTemplates({
-        query: qstr(req.query.q) || undefined,
-        collectionId: qstr(req.query.collectionId) || undefined,
-        limit: qint(req.query.limit, 25, { min: 1, max: 100 }),
-        offset: qint(req.query.offset, 0, { min: 0 }),
-      }),
+      run: async (client, req) => {
+        const result = await client.listTemplates({
+          query: qstr(req.query.q) || undefined,
+          collectionId: qstr(req.query.collectionId) || undefined,
+          limit: qint(req.query.limit, 25, { min: 1, max: 100 }),
+          offset: qint(req.query.offset, 0, { min: 0 }),
+        });
+        const { hiddenField } = await import('../outline/accessRules.js');
+        return { ...result, ...hiddenField(result) };
+      },
     },
     {
       path: '/api/v1/outline/templates/:templateId',
@@ -9919,7 +10420,11 @@ function registerRestApiRoutes(app: express.Express): void {
       notFound: 'Attachment not found',
       fallback: 'Failed to resolve attachment URL',
       run: async (client, req) => {
-        const url = await client.getAttachmentRedirectUrl(req.params.attachmentId as string);
+        // ?documentId ties the attachment to a document the access rules can check;
+        // required while the connection is limited to certain collections.
+        const url = await client.getAttachmentRedirectUrl(req.params.attachmentId as string, {
+          documentId: qstr(req.query.documentId) || undefined,
+        });
         if (!url) throw notFoundError('Attachment not found, or Outline returned no download URL.');
         // Pre-signed and time-limited: whoever holds it can fetch the file, so it
         // is a credential, not an identifier.
@@ -9944,7 +10449,7 @@ function registerRestApiRoutes(app: express.Express): void {
         }
         res.json(result);
       } catch (err) {
-        sendOutlineError(res, err, route.notFound, route.fallback);
+        await sendOutlineError(res, err, route.notFound, route.fallback);
       }
     });
   }
@@ -9954,6 +10459,8 @@ function registerRestApiRoutes(app: express.Express): void {
 
   interface OutlineWriteRoute {
     path: string;
+    /** The MCP tool this route mirrors: its access-rule class decides whether read-only refuses it. */
+    tool: string;
     status?: 200 | 201;
     notFound: string;
     fallback: string;
@@ -9965,6 +10472,7 @@ function registerRestApiRoutes(app: express.Express): void {
   const OUTLINE_WRITE_ROUTES: ReadonlyArray<OutlineWriteRoute> = [
     {
       path: '/api/v1/outline/documents',
+      tool: 'createDocument',
       status: 201,
       notFound: 'Collection not found',
       fallback: 'Failed to create document',
@@ -9973,6 +10481,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/documents/:documentId/move',
+      tool: 'moveDocument',
       notFound: 'Document not found',
       fallback: 'Failed to move document',
       schema: (m) => m.moveDocumentRestSchema,
@@ -9980,24 +10489,28 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/documents/:documentId/archive',
+      tool: 'archiveDocument',
       notFound: 'Document not found',
       fallback: 'Failed to archive document',
       run: (m, c, _a, p) => m.performDocumentLifecycle(c, 'archive', p.documentId),
     },
     {
       path: '/api/v1/outline/documents/:documentId/unarchive',
+      tool: 'unarchiveDocument',
       notFound: 'Document not found',
       fallback: 'Failed to unarchive document',
       run: (m, c, _a, p) => m.performDocumentLifecycle(c, 'unarchive', p.documentId),
     },
     {
       path: '/api/v1/outline/documents/:documentId/restore',
+      tool: 'restoreDocument',
       notFound: 'Document not found',
       fallback: 'Failed to restore document',
       run: (m, c, _a, p) => m.performDocumentLifecycle(c, 'restore', p.documentId),
     },
     {
       path: '/api/v1/outline/documents/:documentId/unpublish',
+      tool: 'unpublishDocument',
       notFound: 'Document not found',
       fallback: 'Failed to unpublish document',
       schema: (m) => m.unpublishDocumentRestSchema,
@@ -10006,6 +10519,7 @@ function registerRestApiRoutes(app: express.Express): void {
     {
       // Static: must precede /documents/:documentId, which would take "import" as an id.
       path: '/api/v1/outline/documents/import',
+      tool: 'importHtmlDocument',
       status: 201,
       notFound: 'Collection or parent document not found',
       fallback: 'Failed to import document',
@@ -10014,6 +10528,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/attachments',
+      tool: 'uploadAttachment',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to upload attachment',
@@ -10022,6 +10537,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/comments/:commentId/update',
+      tool: 'updateComment',
       notFound: 'Comment not found',
       fallback: 'Failed to update comment',
       schema: (m) => m.updateCommentRestSchema,
@@ -10029,18 +10545,21 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/comments/:commentId/resolve',
+      tool: 'resolveComment',
       notFound: 'Comment not found',
       fallback: 'Failed to resolve comment',
       run: (m, c, _a, p) => m.performCommentResolution(c, 'resolve', p.commentId),
     },
     {
       path: '/api/v1/outline/comments/:commentId/reopen',
+      tool: 'reopenComment',
       notFound: 'Comment not found',
       fallback: 'Failed to reopen comment',
       run: (m, c, _a, p) => m.performCommentResolution(c, 'unresolve', p.commentId),
     },
     {
       path: '/api/v1/outline/documents/:documentId/comments',
+      tool: 'addComment',
       status: 201,
       notFound: 'Document not found',
       fallback: 'Failed to add comment',
@@ -10049,6 +10568,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/documents/:documentId',
+      tool: 'updateDocument',
       notFound: 'Document not found',
       fallback: 'Failed to update document',
       schema: (m) => m.updateDocumentRestSchema,
@@ -10058,6 +10578,7 @@ function registerRestApiRoutes(app: express.Express): void {
       // Static, so it precedes nothing ambiguous — but kept adjacent to the
       // per-collection export so the pair reads as one feature.
       path: '/api/v1/outline/exports',
+      tool: 'exportAllCollections',
       notFound: 'Workspace not found',
       fallback: 'Failed to start workspace export',
       schema: (m) => m.exportRestSchema,
@@ -10065,6 +10586,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/collections/:collectionId/export',
+      tool: 'exportCollection',
       notFound: 'Collection not found',
       fallback: 'Failed to start collection export',
       schema: (m) => m.exportRestSchema,
@@ -10072,6 +10594,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/collections',
+      tool: 'createCollection',
       status: 201,
       notFound: 'Collection not found',
       fallback: 'Failed to create collection',
@@ -10080,6 +10603,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/collections/:collectionId/archive',
+      tool: 'archiveCollection',
       notFound: 'Collection not found',
       fallback: 'Failed to archive collection',
       schema: (m) => m.archiveCollectionRestSchema,
@@ -10087,12 +10611,14 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/outline/collections/:collectionId/restore',
+      tool: 'restoreCollection',
       notFound: 'Collection not found',
       fallback: 'Failed to restore collection',
       run: (m, c, _a, p) => m.performCollectionLifecycle(c, 'restore', p.collectionId),
     },
     {
       path: '/api/v1/outline/collections/:collectionId',
+      tool: 'updateCollection',
       notFound: 'Collection not found',
       fallback: 'Failed to update collection',
       schema: (m) => m.updateCollectionRestSchema,
@@ -10105,7 +10631,7 @@ function registerRestApiRoutes(app: express.Express): void {
       try {
         // See the read loop above: client resolution belongs inside the try so a
         // failed token refresh answers JSON rather than Express's HTML page.
-        const client = await outlineRestClient(req, res);
+        const client = await outlineRestClient(req, res, route.tool);
         if (!client) return;
         const ops = await import('../outline/restOps.js');
         let args: unknown = {};
@@ -10121,7 +10647,7 @@ function registerRestApiRoutes(app: express.Express): void {
         const result = await route.run(ops, client, args, req.params as RouteParams);
         res.status(route.status ?? 200).json(result);
       } catch (err) {
-        sendOutlineError(res, err, route.notFound, route.fallback);
+        await sendOutlineError(res, err, route.notFound, route.fallback);
       }
     });
   }
@@ -10356,17 +10882,24 @@ function registerRestApiRoutes(app: express.Express): void {
    * helper mutates the session in place, which is why getHubSpotClient is
    * called after it rather than before.
    */
+  //
+  // The client is the RULED one (src/hubspot/ruledClient.ts), opened for the
+  // endpoint's MCP tool: the connection's access rules are loaded (an
+  // unreadable store refuses), a write is refused on a read-only connection
+  // before anything else, and every client method enforces the record rules.
+  // A refusal is an AccessRuleDenied, which sendHubSpotError answers 403 with
+  // the rule's own message.
   async function hubspotRestClient(
     req: ApiAuthenticatedRequest,
     res: Response,
+    tool: string,
   ): Promise<HubSpotClient | null> {
     if (!req.userSession?.hubspotAccessToken) {
       res.status(403).json({ error: 'HubSpot connection required for REST. Connect via the dashboard.' });
       return null;
     }
-    const { maybeRefreshHubSpotToken, getHubSpotClient } = await import('../hubspot/apiHelpers.js');
-    await maybeRefreshHubSpotToken(req.userSession, REST_PROVIDER_LOG);
-    return getHubSpotClient(req.userSession);
+    const { openRuledHubSpotClient } = await import('../hubspot/ruledClient.js');
+    return openRuledHubSpotClient(req.userSession, tool, REST_PROVIDER_LOG);
   }
 
   /**
@@ -10388,6 +10921,8 @@ function registerRestApiRoutes(app: express.Express): void {
     err: unknown,
     opts: { notFound: string; fallback: string },
   ): Promise<void> {
+    const { sendAccessDenied } = await import('../accessRules/core.js');
+    if (sendAccessDenied(res, err)) return;
     const { parseHubSpotMissingScopes, formatHubSpotScopeError } = await import('../hubspot/apiHelpers.js');
     const required = parseHubSpotMissingScopes(err);
     const token = req.userSession?.hubspotAccessToken;
@@ -10413,10 +10948,11 @@ function registerRestApiRoutes(app: express.Express): void {
   // arguments, validated with its field object. Registered BEFORE the
   // POST /<label>/:id update routes further down, or Express would read
   // "search" as a record id and run an update.
+  const HUBSPOT_SEARCH_TOOLS = { companies: 'searchCompanies', contacts: 'searchContacts', deals: 'searchDeals' } as const;
   for (const label of ['companies', 'contacts', 'deals'] as const) {
     app.post(`/api/v1/hubspot/${label}/search`, requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
-        const client = await hubspotRestClient(req, res);
+        const client = await hubspotRestClient(req, res, HUBSPOT_SEARCH_TOOLS[label]);
         if (!client) return;
         const hs = await import('../hubspot/server.js');
         const parsed = hs.searchObjectsRestSchema(label).safeParse(req.body ?? {});
@@ -10426,7 +10962,9 @@ function registerRestApiRoutes(app: express.Express): void {
         }
         const { result, properties } = await hs.performSearchObjects(client, label, parsed.data);
         const helpers = await import('../hubspot/apiHelpers.js');
-        respondNegotiated(req, res, result, () => helpers.formatObjectList(result.results ?? [], label, properties));
+        const { withRulesNote } = await import('../hubspot/accessRules.js');
+        respondNegotiated(req, res, result, () =>
+          withRulesNote(helpers.formatObjectList(result.results ?? [], label, properties), result, label, result.results?.length ?? 0));
       } catch (err: any) {
         // No query and no filter: the caller's to fix, and it carries no status.
         if (err?.name === 'UserError' && typeof err?.code !== 'number') { res.status(400).json({ error: err.message }); return; }
@@ -10453,6 +10991,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // scopes instead of a bare permission denial.
   const HUBSPOT_RECENT_LIST_ROUTES: ReadonlyArray<{
     path: string;
+    tool: string;
     label: 'companies' | 'contacts' | 'deals';
     /** Recent-N search: builds the request body and runs it against the right endpoint. */
     fetch: (helpers: any, client: HubSpotClient, limit: number) => Promise<any>;
@@ -10463,6 +11002,7 @@ function registerRestApiRoutes(app: express.Express): void {
   }> = [
     {
       path: '/api/v1/hubspot/companies',
+      tool: 'getActiveCompanies',
       label: 'companies',
       fetch: (h, c, limit) => c.searchCompanies(h.recentCompaniesSearch(limit)),
       notFound: 'Companies not found',
@@ -10470,6 +11010,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/contacts',
+      tool: 'getActiveContacts',
       label: 'contacts',
       fetch: (h, c, limit) => c.searchContacts(h.recentContactsSearch(limit)),
       notFound: 'Contacts not found',
@@ -10477,6 +11018,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/deals',
+      tool: 'getActiveDeals',
       label: 'deals',
       fetch: (h, c, limit) => c.searchDeals(h.recentDealsSearch(limit)),
       listProperties: h => h.DEAL_SEARCH_PROPERTIES,
@@ -10488,13 +11030,14 @@ function registerRestApiRoutes(app: express.Express): void {
   for (const route of HUBSPOT_RECENT_LIST_ROUTES) {
     app.get(route.path, requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
-        const client = await hubspotRestClient(req, res);
+        const client = await hubspotRestClient(req, res, route.tool);
         if (!client) return;
         const helpers = await import('../hubspot/apiHelpers.js');
+        const { withRulesNote } = await import('../hubspot/accessRules.js');
         // 100 is HubSpot's own search page cap; the default matches the MCP tool's.
         const result = await route.fetch(helpers, client, qint(req.query.limit, 10, { min: 1, max: 100 }));
         respondNegotiated(req, res, result, () =>
-          helpers.formatObjectList(result.results ?? [], route.label, route.listProperties?.(helpers)));
+          withRulesNote(helpers.formatObjectList(result.results ?? [], route.label, route.listProperties?.(helpers)), result, route.label, result.results?.length ?? 0));
       } catch (err: any) {
         console.error(`Error on HubSpot ${route.path}:`, err);
         await sendHubSpotError(req, res, err, { notFound: route.notFound, fallback: route.fallback });
@@ -10508,6 +11051,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // does not exist" look identical.
   const HUBSPOT_OBJECT_ROUTES: ReadonlyArray<{
     path: string;
+    tool: string;
     param: 'companyId' | 'contactId' | 'dealId';
     fetch: (client: HubSpotClient, id: string, properties?: string[]) => Promise<any>;
     format: (helpers: any, result: any) => string;
@@ -10516,6 +11060,7 @@ function registerRestApiRoutes(app: express.Express): void {
   }> = [
     {
       path: '/api/v1/hubspot/companies/:companyId',
+      tool: 'getCompany',
       param: 'companyId',
       fetch: (c, id, properties) => c.getCompany(id, properties),
       format: (h, r) => h.formatCompany(r),
@@ -10524,6 +11069,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/contacts/:contactId',
+      tool: 'getContact',
       param: 'contactId',
       fetch: (c, id, properties) => c.getContact(id, properties),
       format: (h, r) => h.formatContact(r),
@@ -10532,6 +11078,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/deals/:dealId',
+      tool: 'getDeal',
       param: 'dealId',
       fetch: (c, id, properties) => c.getDeal(id, properties),
       format: (h, r) => h.formatDeal(r),
@@ -10543,7 +11090,7 @@ function registerRestApiRoutes(app: express.Express): void {
   for (const route of HUBSPOT_OBJECT_ROUTES) {
     app.get(route.path, requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
-        const client = await hubspotRestClient(req, res);
+        const client = await hubspotRestClient(req, res, route.tool);
         if (!client) return;
         const helpers = await import('../hubspot/apiHelpers.js');
         const properties = qarr(req.query.properties);
@@ -10572,12 +11119,11 @@ function registerRestApiRoutes(app: express.Express): void {
   // the details would read a truncated timeline as the whole history.
   app.get('/api/v1/hubspot/companies/:companyId/activity', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'getCompanyActivity');
       if (!client) return;
-      const { formatCompanyActivity } = await import('../hubspot/apiHelpers.js');
-      const { fetchCompanyActivity } = await import('../hubspot/server.js');
+      const { fetchCompanyActivity, renderCompanyActivity } = await import('../hubspot/server.js');
       const result = await fetchCompanyActivity(client, req.params.companyId as string);
-      respondNegotiated(req, res, result, () => formatCompanyActivity(result.details, result.omitted));
+      respondNegotiated(req, res, result, () => renderCompanyActivity(result));
     } catch (err: any) {
       console.error('Error fetching HubSpot company activity:', err);
       await sendHubSpotError(req, res, err, { notFound: 'Company not found', fallback: 'Failed to get company activity' });
@@ -10592,7 +11138,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // bound, so associatedCount is a floor rather than a count.
   app.get('/api/v1/hubspot/companies/:companyId/deals', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'getCompanyDeals');
       if (!client) return;
       const { fetchCompanyDeals, renderCompanyDeals } = await import('../hubspot/server.js');
       const result = await fetchCompanyDeals(client, {
@@ -10611,7 +11157,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // How a dealstage ID on a deal record becomes a stage name.
   app.get('/api/v1/hubspot/pipelines', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'listPipelines');
       if (!client) return;
       const objectType = qstr(req.query.objectType, 'deals');
       if (objectType !== 'deals' && objectType !== 'tickets') {
@@ -10619,8 +11165,11 @@ function registerRestApiRoutes(app: express.Express): void {
         return;
       }
       const { formatPipelines } = await import('../hubspot/apiHelpers.js');
+      const { withRulesNote } = await import('../hubspot/accessRules.js');
       const result = objectType === 'deals' ? await client.listDealPipelines() : await client.listPipelines(objectType);
-      respondNegotiated(req, res, result, () => formatPipelines(result.results ?? [], objectType === 'deals' ? 'deal' : 'ticket'));
+      const kind = objectType === 'deals' ? 'deal' : 'ticket';
+      respondNegotiated(req, res, result, () =>
+        withRulesNote(formatPipelines(result.results ?? [], kind), result, `${kind} pipelines`, result.results?.length ?? 0));
     } catch (err: any) {
       console.error('Error listing HubSpot pipelines:', err);
       await sendHubSpotError(req, res, err, { notFound: 'Pipelines not found', fallback: 'Failed to list pipelines' });
@@ -10630,7 +11179,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/hubspot/tickets/search - Tickets by open/closed state, pipeline, stage, text, last change
   app.get('/api/v1/hubspot/tickets/search', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'searchTickets');
       if (!client) return;
       // A repeated ?pipelineId=0&pipelineId=1 arrives as an array, which qstr
       // drops to '': the filter would vanish and tickets from every pipeline
@@ -10655,9 +11204,9 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'Invalid query', issues: parsed.error.flatten() });
         return;
       }
-      const { formatTickets } = await import('../hubspot/apiHelpers.js');
+      const { renderTickets } = await import('../hubspot/server.js');
       const result = await fetchTicketsSearch(client, parsed.data);
-      respondNegotiated(req, res, result, () => formatTickets(result.results ?? [], result.total, result.paging?.next?.after));
+      respondNegotiated(req, res, result, () => renderTickets(result));
     } catch (err: any) {
       console.error('Error searching HubSpot tickets:', err);
       if (err?.name === 'UserError' && typeof err?.code !== 'number') { res.status(400).json({ error: err.message }); return; }
@@ -10670,7 +11219,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/hubspot/users and /teams - Account users and teams (settings.users.read / .teams.read)
   app.get('/api/v1/hubspot/users', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'listUsers');
       if (!client) return;
       const { formatUsers } = await import('../hubspot/apiHelpers.js');
       const result = await client.listUsers({ limit: qint(req.query.limit, 100, { min: 1, max: 100 }), after: qstr(req.query.after) || undefined });
@@ -10683,7 +11232,7 @@ function registerRestApiRoutes(app: express.Express): void {
 
   app.get('/api/v1/hubspot/teams', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'listTeams');
       if (!client) return;
       const { formatTeams } = await import('../hubspot/apiHelpers.js');
       const result = await client.listTeams();
@@ -10698,7 +11247,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // One upstream call per thread on top of the list, so ?limit is the cost knob.
   app.get('/api/v1/hubspot/conversations', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'getRecentConversations');
       if (!client) return;
       const { formatThreads } = await import('../hubspot/apiHelpers.js');
       const { fetchRecentConversations } = await import('../hubspot/server.js');
@@ -10720,15 +11269,14 @@ function registerRestApiRoutes(app: express.Express): void {
   // this is never built from a date string here.
   app.get('/api/v1/hubspot/tickets', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'getTickets');
       if (!client) return;
       const criteria = qstr(req.query.criteria, 'default');
       if (criteria !== 'default' && criteria !== 'Closed') {
         res.status(400).json({ error: "criteria must be 'default' or 'Closed'" });
         return;
       }
-      const { formatTickets } = await import('../hubspot/apiHelpers.js');
-      const { fetchTickets } = await import('../hubspot/server.js');
+      const { fetchTickets, renderTickets } = await import('../hubspot/server.js');
       const result = await fetchTickets(client, {
         criteria,
         limit: qint(req.query.limit, 50, { min: 1, max: 100 }),
@@ -10748,7 +11296,7 @@ function registerRestApiRoutes(app: express.Express): void {
         maxRetries: qint(req.query.maxRetries, 3, { min: 0, max: 3 }),
         retryDelay: qint(req.query.retryDelay, 1, { min: 0, max: 2 }),
       });
-      respondNegotiated(req, res, result, () => formatTickets(result.results ?? [], result.total, result.paging?.next?.after));
+      respondNegotiated(req, res, result, () => renderTickets(result));
     } catch (err: any) {
       console.error('Error listing HubSpot tickets:', err);
       await sendHubSpotError(req, res, err, { notFound: 'Tickets not found', fallback: 'Failed to get tickets' });
@@ -10758,7 +11306,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // GET /api/v1/hubspot/tickets/:ticketId/conversation-threads
   app.get('/api/v1/hubspot/tickets/:ticketId/conversation-threads', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'getTicketConversationThreads');
       if (!client) return;
       const { formatThreads } = await import('../hubspot/apiHelpers.js');
       const { fetchTicketConversationThreads } = await import('../hubspot/server.js');
@@ -10778,7 +11326,7 @@ function registerRestApiRoutes(app: express.Express): void {
         res.status(400).json({ error: 'objectType must be companies, contacts or deals' });
         return;
       }
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'getProperty');
       if (!client) return;
       const { formatProperty } = await import('../hubspot/apiHelpers.js');
       const result = await client.getProperty(objectType, req.params.propertyName as string);
@@ -10805,7 +11353,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // POST /api/v1/hubspot/companies - Create a company (deduped by name)
   app.post('/api/v1/hubspot/companies', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'createCompany');
       if (!client) return;
       const { createCompanySchema, performCreateCompany } = await import('../hubspot/server.js');
       const parsed = createCompanySchema.safeParse(req.body);
@@ -10827,7 +11375,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // POST /api/v1/hubspot/contacts - Create a contact (deduped by name + company)
   app.post('/api/v1/hubspot/contacts', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'createContact');
       if (!client) return;
       const { createContactSchema, performCreateContact } = await import('../hubspot/server.js');
       const parsed = createContactSchema.safeParse(req.body);
@@ -10848,7 +11396,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // Not idempotent — a retried curl makes a second deal.
   app.post('/api/v1/hubspot/deals', requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await hubspotRestClient(req, res);
+      const client = await hubspotRestClient(req, res, 'createDeal');
       if (!client) return;
       const { createDealSchema } = await import('../hubspot/server.js');
       const parsed = createDealSchema.safeParse(req.body);
@@ -10872,6 +11420,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // contract — and the honesty about a failed association — lives in one place.
   const HUBSPOT_ENGAGEMENT_ROUTES: ReadonlyArray<{
     path: string;
+    tool: string;
     type: 'notes' | 'tasks' | 'calls' | 'meetings' | 'emails';
     label: string;
     schemaName: 'createNoteSchema' | 'createTaskSchema' | 'logCallSchema' | 'logMeetingSchema' | 'logEmailSchema';
@@ -10880,6 +11429,7 @@ function registerRestApiRoutes(app: express.Express): void {
   }> = [
     {
       path: '/api/v1/hubspot/notes',
+      tool: 'createNote',
       type: 'notes',
       label: 'note',
       schemaName: 'createNoteSchema',
@@ -10888,6 +11438,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/tasks',
+      tool: 'createTask',
       type: 'tasks',
       label: 'task',
       schemaName: 'createTaskSchema',
@@ -10896,6 +11447,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/calls',
+      tool: 'logCall',
       type: 'calls',
       label: 'call',
       schemaName: 'logCallSchema',
@@ -10909,6 +11461,7 @@ function registerRestApiRoutes(app: express.Express): void {
     },
     {
       path: '/api/v1/hubspot/meetings',
+      tool: 'logMeeting',
       type: 'meetings',
       label: 'meeting',
       schemaName: 'logMeetingSchema',
@@ -10923,6 +11476,7 @@ function registerRestApiRoutes(app: express.Express): void {
     {
       // Records an email on the timeline; nothing is sent.
       path: '/api/v1/hubspot/emails',
+      tool: 'logEmail',
       type: 'emails',
       label: 'email',
       schemaName: 'logEmailSchema',
@@ -10934,7 +11488,7 @@ function registerRestApiRoutes(app: express.Express): void {
   for (const route of HUBSPOT_ENGAGEMENT_ROUTES) {
     app.post(route.path, requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
-        const client = await hubspotRestClient(req, res);
+        const client = await hubspotRestClient(req, res, route.tool);
         if (!client) return;
         const hubspot = await import('../hubspot/server.js');
         const parsed = hubspot[route.schemaName].safeParse(req.body);
@@ -10968,7 +11522,7 @@ function registerRestApiRoutes(app: express.Express): void {
   for (const route of HUBSPOT_WRITE_ROUTES) {
     app.post(route.path, requireHubSpotApiKey, async (req: ApiAuthenticatedRequest, res) => {
       try {
-        const client = await hubspotRestClient(req, res);
+        const client = await hubspotRestClient(req, res, route.tool);
         if (!client) return;
         const hubspot = await import('../hubspot/server.js');
         const parsed = route.schema(hubspot).safeParse(hubspotWriteArgs(route, req));
@@ -11003,10 +11557,18 @@ function registerRestApiRoutes(app: express.Express): void {
    * built. The base-URL check has no fallback on purpose: there is no
    * api.redmine.com, so guessing a host would send the credential somewhere the
    * user never named.
+   *
+   * The client comes back wrapped in the connection's access rules
+   * (src/redmine/accessRules.ts), the same wrapper the MCP tools get. `tool`
+   * names the MCP tool a route mirrors: a write is refused on a read-only
+   * connection here, before the token refresh or anything else reaches Redmine.
+   * Rules that cannot be read throw AccessRuleDenied, which sendRedmineError
+   * answers 403.
    */
   async function redmineRestClient(
     req: ApiAuthenticatedRequest,
     res: Response,
+    tool?: string,
   ): Promise<RedmineClient | null> {
     const session = req.userSession;
     if (!session?.redmineAccessToken) {
@@ -11017,13 +11579,17 @@ function registerRestApiRoutes(app: express.Express): void {
       res.status(403).json({ error: 'Redmine connection is missing its instance URL. Reconnect from the dashboard and enter your Redmine URL.' });
       return null;
     }
+    const rulesMod = await import('../redmine/accessRules.js');
+    const { assertWriteAllowed } = await import('../accessRules/core.js');
+    const rules = await rulesMod.redmineRulesFor(session);
+    if (tool && rulesMod.REDMINE_TOOL_ACCESS[tool] === 'write') assertWriteAllowed(rules, rulesMod.REDMINE_RULES_LABEL, tool);
     const { maybeRefreshRedmineToken, getRedmineClient } = await import('../redmine/apiHelpers.js');
     // Doorkeeper expires access tokens in ~2h AND rotates the refresh token on
     // use. The helper is single-flight per connection precisely so two
     // concurrent REST calls cannot race to spend the same rotating refresh
     // token, which would kill the connection on the call after next.
     await maybeRefreshRedmineToken(session, REST_PROVIDER_LOG);
-    return getRedmineClient(session);
+    return rulesMod.ruleRedmineClient(getRedmineClient(session), rules, session.instanceId);
   }
 
   /**
@@ -11045,6 +11611,10 @@ function registerRestApiRoutes(app: express.Express): void {
     err: unknown,
     opts: { fallback: string; adminOnly?: boolean; permission?: string; baseUrl?: string },
   ): Promise<void> {
+    // The connection's own access rules: 403 with the rule's message, which
+    // names the rule to edit, never Redmine's "permission or disabled API" text.
+    const { sendAccessDenied } = await import('../accessRules/core.js');
+    if (sendAccessDenied(res, err)) return;
     const { mapRedmineError } = await import('../redmine/apiHelpers.js');
     let message = opts.fallback;
     try {
@@ -11570,7 +12140,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // POST /api/v1/redmine/issues - Create an issue
   app.post('/api/v1/redmine/issues', requireRedmineApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await redmineRestClient(req, res);
+      const client = await redmineRestClient(req, res, 'createIssue');
       if (!client) return;
       const { createIssueSchema } = await import('../redmine/server.js');
       const { issueBody } = await import('../redmine/ops.js');
@@ -11597,7 +12167,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // REPLACES the body.
   app.post('/api/v1/redmine/issues/:issueId', requireRedmineApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await redmineRestClient(req, res);
+      const client = await redmineRestClient(req, res, 'updateIssue');
       if (!client) return;
       const { updateIssueSchema } = await import('../redmine/server.js');
       const { issueBody } = await import('../redmine/ops.js');
@@ -11626,7 +12196,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // Not idempotent: a retried curl logs the hours twice.
   app.post('/api/v1/redmine/time-entries', requireRedmineApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await redmineRestClient(req, res);
+      const client = await redmineRestClient(req, res, 'createTimeEntry');
       if (!client) return;
       const { createTimeEntrySchema } = await import('../redmine/server.js');
       const { timeEntryBody } = await import('../redmine/ops.js');
@@ -11649,7 +12219,7 @@ function registerRestApiRoutes(app: express.Express): void {
   // locking so a concurrent edit is rejected rather than clobbered.
   app.post('/api/v1/redmine/projects/:projectId/wiki/:title', requireRedmineApiKey, async (req: ApiAuthenticatedRequest, res) => {
     try {
-      const client = await redmineRestClient(req, res);
+      const client = await redmineRestClient(req, res, 'updateWikiPage');
       if (!client) return;
       const { updateWikiPageSchema } = await import('../redmine/server.js');
       const { wikiPageBody } = await import('../redmine/ops.js');
@@ -11683,7 +12253,7 @@ function registerRestApiRoutes(app: express.Express): void {
           res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
           return;
         }
-        const client = await redmineRestClient(req, res);
+        const client = await redmineRestClient(req, res, route.tool);
         if (!client) return;
         const result = await route.run(client, parsed.data);
         res.status(result.status).json(result.body);
@@ -11717,21 +12287,25 @@ function registerRestApiRoutes(app: express.Express): void {
    * refresh token rotates, so a client built from the stored token alone is a
    * healthy-looking connection that 401s.
    */
-  async function githubRestClient(req: ApiAuthenticatedRequest, res: Response): Promise<GitHubClient | null> {
+  async function githubRestClient(req: ApiAuthenticatedRequest, res: Response, write?: string): Promise<GitHubClient | null> {
     const session = req.userSession;
     if (!session?.githubAccessToken) {
       res.status(403).json({ error: 'GitHub connection required for REST. Connect via the dashboard.' });
       return null;
     }
-    const { maybeRefreshGitHubToken, getRuledGitHubClient } = await import('../github/apiHelpers.js');
-    await maybeRefreshGitHubToken(session, REST_PROVIDER_LOG);
+    const { getRuledGitHubClient } = await import('../github/apiHelpers.js');
     // With the connector's access rules: the API key reaches exactly what the
-    // MCP tools do, and a denied owner answers 403.
-    return getRuledGitHubClient(session, REST_PROVIDER_LOG);
+    // MCP tools do, and a denied owner or repository answers 403. `write`
+    // (the route's tool) is refused here on a read-only connection, before
+    // the token refresh and before any request. The refresh happens inside.
+    return getRuledGitHubClient(session, REST_PROVIDER_LOG, { write });
   }
 
   /** Map through githubRestError: 429 for a rate limit, 502 for a dead stored credential. */
   async function sendGitHubError(res: Response, err: unknown, fallback: string): Promise<void> {
+    // An access-rule refusal: 403 with the rule's message and its reason.
+    const { sendAccessDenied } = await import('../accessRules/core.js');
+    if (sendAccessDenied(res, err)) return;
     const { githubRestError } = await import('../github/apiHelpers.js');
     const mapped = githubRestError(err);
     if (mapped.retryAfter) res.set('Retry-After', mapped.retryAfter);
@@ -11767,7 +12341,7 @@ function registerRestApiRoutes(app: express.Express): void {
           res.status(400).json({ error: 'Invalid request body', issues: parsed.error.flatten() });
           return;
         }
-        const client = await githubRestClient(req, res);
+        const client = await githubRestClient(req, res, route.tool);
         if (!client) return;
         const result = await route.run(client, parsed.data);
         res.status(result.status).json(result.body);

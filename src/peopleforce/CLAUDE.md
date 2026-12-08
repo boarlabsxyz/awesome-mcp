@@ -32,6 +32,15 @@
 - **`getEmployeeAbsences` = approved (optionally pending) leave + the employee's holidays**, overlap-checked here, 10 pages per source then `truncated`. v2 ignored `employee_id` on /leave_requests; v3 documents it, but rows for anyone else are still dropped (`mine`).
 - **Holidays: the day off can be `observed_on` or `compensated_on`**, not the date itself — both count for overlap. `working: true` is a worked day, listed apart, never as an absence.
 
+### Access rules (`accessRules.ts` shared with v4, `rulesOps.ts`; UNVERIFIED against the live API)
+- **Hide rules strip keys in the HTTP client** (`transformResponse` → `responseRedactor`), on every parsed response before any formatter or REST body sees it, so no tool or route can print a hidden key. Key lists are explicit and tested (`SALARY_KEYS`, `PERSONAL_KEYS`, `BANK_KEYS` in both, plus compound-key patterns); deep, through arrays. `amount`, `allowance`, `children`, `currency_code` are deliberately absent (leave days, department trees). An office `address` (under a `location` key or on `/locations`) stays.
+- **Tenant custom fields are matched by display NAME** (`*_FIELD_NAME_PATTERN`, heuristic); custom-table cells by their column's display name from `/employee_tables` (`redactEmployeeTable`), and a table whose definition is missing is refused under a hide rule. Free text (HR notes, candidate notes, KB bodies) and document files are NOT inspected.
+- **Whole-purpose tools are refused** (`refuseWhen`): salaries under Hide salaries; emergency contacts and employee documents (ID documents can't be told apart) under Hide personal fields. The operator compensation allowlist still runs first; a rule refusal is never reported as `compensation_forbidden_by_key` (both are 403).
+- **Allowed departments: exact department, by ID or case-insensitive name, no sub-departments**; resolved via `/departments` (all pages), cached 5 min per connection with each employee's department. An entry matching nothing refuses every call naming it; an employee with no department is outside. By-ID reads refuse (`hidden`); lists drop rows and say how many (MCP note, REST `hiddenByRules`). Long lists place rows via one directory pull (active + inactive), not one call per row.
+- **What is scoped how:** leave requests/objectives by employee, tasks by `associated_to` (applicant tasks and unassociated tasks stay), KPIs by owner (individual) or department; company/division/location KPIs span departments and are hidden. Reference lists (positions, leave types, holidays, KB, table definitions) are not employee data. **Recruitment (candidates, vacancies, applications) is NOT department-scoped** — candidates are not employees; hide rules and read-only still apply.
+- **Every tool and REST route names its policy** in `PEOPLEFORCE_TOOL_POLICIES` (REST uses the catalog's `mcpToolName`), and `runGuarded` refuses a tool with none; `rulesTools.test.ts` fails on an unclassified tool or catalog entry, and `restRoutes.peopleforceRules.test.ts` drives every catalog route with an unreadable store. Read-only refuses all four writes before any upstream call. Rule refusals pass through `mapPeopleForceError` unchanged.
+- **The snapshot collector is out of scope**: an operator CLI on its own `PEOPLEFORCE_API_KEY` writing to Postgres for Grafana; no connection, no instance id, no MCP or REST reader.
+
 ### REST plane
 - **46 GETs + 4 POSTs** (`createLeaveRequest`, `addCandidateNote`, `moveVacancyApplication`, `disqualifyVacancyApplication`) under `/api/v1/peopleforce/*`. **The permanent dashboard API key can mutate leave and recruitment state.**
 - **Validate with the tools' schemas** (`createLeaveRequestSchema`, `moveVacancyApplicationSchema`, `disqualifyVacancyApplicationSchema`, `addCandidateNoteSchema`) via `safeParse` → 400; never hand-roll checks.
@@ -49,5 +58,7 @@
 | File | Contains |
 |------|----------|
 | `src/peopleforce/server.ts` | Tool definitions and exported write schemas (`PEOPLEFORCE_BASE_URL`, default app.peopleforce.io/api/public/v2) |
-| `src/peopleforce/apiHelpers.ts` | `PeopleForceClient` — API-key/Bearer client |
+| `src/peopleforce/apiHelpers.ts` | `PeopleForceClient` — API-key/Bearer client (`transformResponse` hook for the hide rules) |
+| `src/peopleforce/accessRules.ts` | Rule logic shared with v4: key lists, `redactPayload`, department resolution, `PeopleForceGuard`, `runGuarded`, 5-min cache |
+| `src/peopleforce/rulesOps.ts` | v3 tool/REST policies (`PEOPLEFORCE_TOOL_POLICIES`), `peopleForceRulesContext`, `runPeopleForceGuarded`, `redactEmployeeTable` |
 | `src/peopleforce/snapshot/` | Snapshot collector; also `pf_employee_dim`, `pf_owner_resolution` (`resolve.ts`), `pf_kb_article_snapshot`, LLM objective classifier (`classify.ts`, `npm run classify:peopleforce-objectives`). See its `README.md`. |
