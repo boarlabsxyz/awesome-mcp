@@ -4,7 +4,7 @@ import { describe, it, beforeEach } from 'node:test';
 
 const {
   checkDriveFile, assertDriveFileInScope, assertDriveCreateTarget, filterDriveFilesInScope,
-  hiddenByRulesNote, __clearDriveScopeCache,
+  hiddenByRulesNote, __clearDriveScopeCache, driveNodeFromFile,
 } = await import('../../accessRules/driveScope.js');
 const { AccessRuleDenied } = await import('../../accessRules/core.js');
 
@@ -119,5 +119,95 @@ describe('driveScope', () => {
   it('propagates errors that are not an answer', async () => {
     const flaky = { files: { async get() { throw Object.assign(new Error('boom'), { code: 500 }); } } };
     await assert.rejects(checkDriveFile(flaky, 'x', { allowedFolders: ['clients'] }, ctx), /boom/);
+  });
+
+  it('refuses a file Drive will not show under an allowlist, and leaves it to the tool under a blocklist', async () => {
+    // The Docs/Sheets/Slides APIs can open a file the Drive API refuses, so
+    // "cannot see it" must not read as "allowed" when only some folders are.
+    assert.deepEqual(
+      await checkDriveFile(drive, 'ghost.doc', { allowedFolders: ['clients'] }, ctx),
+      { allowed: false, reason: 'unknown-location' },
+    );
+    assert.deepEqual(await checkDriveFile(drive, 'ghost.doc', { blockedFolders: ['hr'] }, ctx), { allowed: true });
+    assert.deepEqual(await checkDriveFile(drive, 'hidden-folder', { blockedFolders: ['hidden-folder'] }, ctx), { allowed: false, reason: 'hidden' });
+    await assert.rejects(
+      assertDriveFileInScope(drive, 'ghost.doc', { allowedFolders: ['clients'] }, ctx, 'this document'),
+      (err: unknown) => err instanceof AccessRuleDenied && /could not be shown to be inside an allowed folder/.test((err as Error).message),
+    );
+  });
+
+  const rateLimited = () => Object.assign(new Error('User Rate Limit Exceeded'), {
+    code: 403, response: { status: 403, data: { error: { errors: [{ reason: 'userRateLimitExceeded' }] } } },
+  });
+
+  it('treats a rate-limited 403 as no answer: it propagates and is not cached', async () => {
+    // Read as "cannot see it", the limit used to let a file outside the
+    // allowed folders through, and kept doing so for the cache's 60 s.
+    let limited = true;
+    const busy = {
+      files: {
+        async get(p: { fileId: string; fields: string; supportsAllDrives: boolean }) {
+          if (limited) throw rateLimited();
+          return drive.files.get(p);
+        },
+      },
+    };
+    const rules = { allowedFolders: ['clients'] };
+    await assert.rejects(checkDriveFile(busy, 'diary.doc', rules, ctx), /Rate Limit/);
+    await assert.rejects(checkDriveFile(busy, 'diary.doc', { blockedFolders: ['hr'] }, ctx), /Rate Limit/);
+    limited = false;
+    assert.deepEqual(await checkDriveFile(busy, 'diary.doc', rules, ctx), { allowed: false, reason: 'not-allowed' });
+  });
+
+  it('does not treat a rate-limited ancestor as a cut chain', async () => {
+    // Under a blocklist, a "cut" chain is allowed, so a rate limit on the
+    // blocked folder's parent must not stand in for one.
+    const busyAncestor = {
+      files: {
+        async get(p: { fileId: string; fields: string; supportsAllDrives: boolean }) {
+          if (p.fileId === 'clients') throw rateLimited();
+          return drive.files.get(p);
+        },
+      },
+    };
+    await assert.rejects(checkDriveFile(busyAncestor, 'contract.doc', { blockedFolders: ['root-blocked'] }, ctx), /Rate Limit/);
+  });
+
+  it('lets a fresh read of the file replace a cached "not visible"', async () => {
+    let visible = false;
+    const late = {
+      files: {
+        async get(p: { fileId: string; fields: string; supportsAllDrives: boolean }) {
+          if (p.fileId === 'contract.doc' && !visible) throw Object.assign(new Error('not shared yet'), { code: 404 });
+          return drive.files.get(p);
+        },
+      },
+    };
+    const rules = { allowedFolders: ['personal'] };
+    assert.equal((await checkDriveFile(late, 'contract.doc', rules, ctx)).allowed, false);
+    visible = true;
+    const { data } = await late.files.get({ fileId: 'contract.doc', fields: 'id,name,parents,driveId', supportsAllDrives: true });
+    // contract.doc is in clients, not personal: the fresh read must decide, not the cached null.
+    assert.deepEqual(
+      await checkDriveFile(late, 'contract.doc', rules, ctx, { self: driveNodeFromFile(data) }),
+      { allowed: false, reason: 'not-allowed' },
+    );
+    assert.deepEqual(
+      await checkDriveFile(late, 'contract.doc', { allowedFolders: ['clients'] }, ctx, { self: driveNodeFromFile(data) }),
+      { allowed: true },
+    );
+  });
+
+  it('uses the parents a listing already returned, and keeps the listing order', async () => {
+    const files = ['contract.doc', 'diary.doc', 'salaries.sheet', 'sd-doc', 'contract.doc'].map(id => {
+      const node = TREE[id] as { parents: string[]; driveId?: string };
+      return { id, parents: node.parents, driveId: node.driveId ?? null };
+    });
+    const seen: string[] = [];
+    const counting = { files: { async get(p: { fileId: string; fields: string; supportsAllDrives: boolean }) { seen.push(p.fileId); return drive.files.get(p); } } };
+    const { kept, hidden } = await filterDriveFilesInScope(counting, files, { allowedFolders: ['clients'], blockedFolders: ['hr'] }, ctx);
+    assert.deepEqual(kept.map(f => f.id), ['contract.doc', 'contract.doc']);
+    assert.equal(hidden, 3);
+    for (const f of files) assert.ok(!seen.includes(f.id), `${f.id} was looked up although the listing gave its parents`);
   });
 });

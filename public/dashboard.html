@@ -3131,7 +3131,10 @@
       const value = (input.value || '').trim();
       if (!value) return;
       const list = connectorRulesState[key] || (connectorRulesState[key] = []);
-      if (!list.some(v => v.toLowerCase() === value.toLowerCase())) list.push(value);
+      // Drive IDs are case-sensitive: two that differ only in case are two files.
+      const field = (connectorRulesSpec?.fields || []).find(f => f.key === key);
+      const same = field?.caseSensitive ? (v => v === value) : (v => v.toLowerCase() === value.toLowerCase());
+      if (!list.some(same)) list.push(value);
       input.value = '';
       renderConnectorRuleChips(key);
     }

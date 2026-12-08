@@ -61,6 +61,25 @@ describe('normalizeRules', () => {
     assert.equal(result.ok, false);
   });
 
+  it('keeps Drive IDs that differ only in case: they are different files', () => {
+    const sheets = rulesSpecFor('google-sheets')!;
+    const a = '1AbCdEfGhIjKlMnOpQrStUvWxYz';
+    const b = '1aBcDeFgHiJkLmNoPqRsTuVwXyZ';
+    const result = normalizeRules(sheets, { allowedSpreadsheets: [a, b, a] });
+    assert.ok(result.ok);
+    assert.deepEqual(result.rules!.allowedSpreadsheets, [a, b]);
+  });
+
+  it('marks every Drive ID field case-sensitive', () => {
+    for (const slug of ['google-drive', 'google-docs', 'google-sheets', 'google-slides']) {
+      for (const field of rulesSpecFor(slug)!.fields) {
+        if (field.kind === 'list' && field.canonical === canonicalDriveId) {
+          assert.equal(field.caseSensitive, true, `${slug}.${field.key}`);
+        }
+      }
+    }
+  });
+
   it('fills every field for display', () => {
     assert.deepEqual(rulesForDisplay(gmail, undefined), { allowedLabels: [], hiddenSenders: [], readOnly: false });
   });

@@ -24,7 +24,8 @@ import { UserError } from 'fastmcp';
 import type { drive_v3 } from 'googleapis';
 
 import { AccessRuleDenied, assertWriteAllowed, rulesFor } from '../accessRules/core.js';
-import { checkDriveFile, type DriveScopeContext, type DriveScopeRules } from '../accessRules/driveScope.js';
+import { checkDriveFile, driveNodeFromFile, type DriveScopeContext, type DriveScopeRules } from '../accessRules/driveScope.js';
+import { isDriveNotVisible } from './driveErrors.js';
 
 export type ToolGuard<R> = (c: RuleContext<R>, args: any) => Promise<void>;
 
@@ -167,20 +168,14 @@ export function enforceRulesOnServer<S extends { addTool: (tool: any) => unknown
 // Folder checks with the Sheets/Slides posture
 // ---------------------------------------------------------------------------
 
-function errorStatus(err: unknown): unknown {
-  const e = err as { code?: unknown; status?: unknown; response?: { status?: unknown } } | undefined;
-  return e?.code ?? e?.status ?? e?.response?.status;
-}
-
 /**
  * Is `fileId` inside `scopeRules`' folders, as seen through Drive?
  *
- * Unlike checkDriveFile alone, a file Drive cannot see is NOT in scope here.
- * checkDriveFile lets such a file through so the tool's own call can report
- * the 404, which is right for Drive's tools (they would fail the same way).
- * The Sheets and Slides APIs, though, can open a file the Drive API refuses
- * (a connection authorised before it had the Drive scope), so letting it
- * through would let them read a file nobody showed to be in an allowed folder.
+ * A file Drive cannot see is NOT in scope: the Sheets and Slides APIs can
+ * open a file the Drive API refuses (a connection authorised before it had
+ * the Drive scope), so letting it through would let them read a file nobody
+ * showed to be in an allowed folder. The file is read fresh here and that
+ * read decides, so a cached "not visible" from an earlier call cannot.
  */
 export async function strictFolderVerdict<R>(
   c: RuleContext<R>,
@@ -188,21 +183,23 @@ export async function strictFolderVerdict<R>(
   scopeRules: DriveScopeRules,
 ): Promise<'allowed' | 'hidden' | 'outside' | 'unlocatable'> {
   const drive = requireDrive(c);
+  let self;
   try {
-    await drive.files.get({ fileId, fields: 'id', supportsAllDrives: true });
+    const { data } = await drive.files.get({ fileId, fields: 'id,name,parents,driveId', supportsAllDrives: true });
+    self = driveNodeFromFile(data);
   } catch (err) {
-    const status = errorStatus(err);
-    if (status === 403 || status === 404) return 'unlocatable';
+    // A rate limit is not an answer: it propagates rather than refusing as "unlocatable".
+    if (isDriveNotVisible(err)) return 'unlocatable';
     throw err;
   }
-  const verdict = await checkDriveFile(drive, fileId, scopeRules, c.scope);
+  // The fresh read decides, not a cached "not visible" from an earlier call.
+  const verdict = await checkDriveFile(drive, fileId, scopeRules, c.scope, { self });
   if (verdict.allowed) return 'allowed';
   if (verdict.reason === 'hidden') return 'hidden';
   return verdict.reason === 'unknown-location' ? 'unlocatable' : 'outside';
 }
 
-/** True when the error is Drive's "you cannot see that" (403/404). */
+/** True when the error is Drive's "you cannot see that" (404, or a 403 that is not a rate limit). */
 export function isNotVisible(err: unknown): boolean {
-  const status = errorStatus(err);
-  return status === 403 || status === 404;
+  return isDriveNotVisible(err);
 }

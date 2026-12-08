@@ -16,6 +16,7 @@ export const slidesRulesSpec: ConnectorRulesSpec = {
       placeholder: 'https://drive.google.com/drive/folders/…',
       tone: 'allow',
       canonical: canonicalDriveId,
+      caseSensitive: true,
     },
     READ_ONLY_FIELD('presentations'),
   ],

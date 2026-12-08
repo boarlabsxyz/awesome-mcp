@@ -18,6 +18,7 @@
 // REST plane imports it.
 
 import type { docs_v1, drive_v3 } from 'googleapis';
+import { isDriveNotVisible } from '../google-drive/driveErrors.js';
 import {
   AccessRuleDenied,
   assertWriteAllowed,
@@ -196,11 +197,6 @@ export function titleIsHidden(rules: DocsAccessRules | undefined, title: string 
   return needles.some(n => hay.includes(n));
 }
 
-function upstreamStatus(err: unknown): unknown {
-  const e = err as { code?: unknown; status?: unknown; response?: { status?: unknown } };
-  return e?.code ?? e?.status ?? e?.response?.status;
-}
-
 /**
  * The title of a Drive file, from Drive metadata, falling back to the Docs API
  * for a document Drive will not describe. `null` when neither can read it: the
@@ -216,16 +212,15 @@ async function lookupTitle(
     const { data } = await drive.files.get({ fileId, fields: 'id,name', supportsAllDrives: true });
     return data.name ?? '';
   } catch (err) {
-    const status = upstreamStatus(err);
-    if (status !== 403 && status !== 404) throw err;
+    // A rate limit is not "cannot see": it propagates instead of skipping the check.
+    if (!isDriveNotVisible(err)) throw err;
   }
   if (!isDocument || !docs) return null;
   try {
     const { data } = await docs.documents.get({ documentId: fileId, fields: 'title' });
     return data.title ?? '';
   } catch (err) {
-    const status = upstreamStatus(err);
-    if (status !== 403 && status !== 404) throw err;
+    if (!isDriveNotVisible(err)) throw err;
     return null;
   }
 }

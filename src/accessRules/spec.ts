@@ -19,6 +19,12 @@ export interface ListField {
    * value the matcher cannot use is refused instead of saved as a dead rule.
    */
   canonical?: (value: string) => { value: string } | { error: string };
+  /**
+   * Entries that differ only in case are different values (Drive file and
+   * folder IDs), so de-duplication keeps both. Off by default: names, emails
+   * and domains are compared without case.
+   */
+  caseSensitive?: boolean;
 }
 
 /** A switch. Stored as a boolean, false when off. */
@@ -106,7 +112,7 @@ export function normalizeRules(
         if ('error' in result) return { ok: false, error: `${field.label}: ${result.error}` };
         stored = result.value;
       }
-      const key = stored.toLowerCase();
+      const key = field.caseSensitive ? stored : stored.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(stored);

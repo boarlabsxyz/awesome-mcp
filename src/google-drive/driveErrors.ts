@@ -29,6 +29,21 @@ const AUTHZ_REASONS = new Set([
   'cannotModifyInheritedPermission',
 ]);
 
+/**
+ * A rate or quota limit (429, or 403 with one of the reasons above): not an
+ * answer about the file, so a rules check must never read it as one.
+ */
+export function isDriveRateLimit(err: unknown): boolean {
+  const { status, reason } = extractDriveError(err);
+  return status === 429 || (status === 403 && !!reason && RATE_LIMIT_REASONS.has(reason));
+}
+
+/** Drive's "this account cannot see that file": a 404, or a 403 that is not a rate limit. */
+export function isDriveNotVisible(err: unknown): boolean {
+  const { status } = extractDriveError(err);
+  return status === 404 || (status === 403 && !isDriveRateLimit(err));
+}
+
 export interface DriveErrorInfo {
   status?: number;
   reason?: string;

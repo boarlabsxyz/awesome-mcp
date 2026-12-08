@@ -16,6 +16,7 @@ export const sheetsRulesSpec: ConnectorRulesSpec = {
       placeholder: 'https://drive.google.com/drive/folders/…',
       tone: 'allow',
       canonical: canonicalDriveId,
+      caseSensitive: true,
     },
     {
       kind: 'list',
@@ -25,6 +26,7 @@ export const sheetsRulesSpec: ConnectorRulesSpec = {
       placeholder: 'https://docs.google.com/spreadsheets/d/…',
       tone: 'allow',
       canonical: canonicalDriveId,
+      caseSensitive: true,
     },
     READ_ONLY_FIELD('spreadsheets'),
   ],

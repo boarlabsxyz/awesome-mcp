@@ -224,17 +224,29 @@ export function assertGitHubWriteAllowed(policy: GitHubPolicy, action: string): 
 
 type ParseResult = { ok: true; rules: GitHubAccessRules | null } | { ok: false; error: string };
 
-/** The stored rules, re-normalised, so a merge starts from what enforcement reads. */
-function storedRules(stored: unknown): GitHubAccessRules {
-  if (!stored || typeof stored !== 'object') return {};
+/**
+ * The stored rules, re-normalised, so a merge starts from what enforcement
+ * reads. `unreadableRepos` is set when a stored repository list has entries
+ * but none parses: enforcement refuses every repository then, and dropping
+ * the list here would widen that to every repository on the next save.
+ */
+function storedRules(stored: unknown): { rules: GitHubAccessRules; unreadableRepos: boolean } {
+  if (!stored || typeof stored !== 'object') return { rules: {}, unreadableRepos: false };
   const owners = policyFromRules(stored);
   const repos = repoPolicyFromRules(stored);
   return {
-    ...(owners ? { allowedOwners: [...owners] } : {}),
-    ...(repos?.size ? { allowedRepos: [...repos] } : {}),
-    ...((stored as GitHubAccessRules).readOnly === true ? { readOnly: true } : {}),
+    rules: {
+      ...(owners ? { allowedOwners: [...owners] } : {}),
+      ...(repos?.size ? { allowedRepos: [...repos] } : {}),
+      ...((stored as GitHubAccessRules).readOnly === true ? { readOnly: true } : {}),
+    },
+    unreadableRepos: repos !== null && repos.size === 0,
   };
 }
+
+const UNREADABLE_REPOS_ERROR =
+  'The stored repository list cannot be read, so this connector currently reaches no repository. '
+  + 'Send allowedRepos (a list, or null to remove the repository rule) to replace it.';
 
 /**
  * Validate the dashboard's POST body and merge it over the stored rules.
@@ -261,8 +273,9 @@ export function parseGitHubAccessRulesBody(accessRules: unknown, stored?: unknow
   if (accessRules === undefined) {
     return { ok: false, error: 'accessRules is required: an object, or null to remove the organization restriction' };
   }
-  const next = storedRules(stored);
+  const { rules: next, unreadableRepos } = storedRules(stored);
   if (accessRules === null) {
+    if (unreadableRepos) return { ok: false, error: UNREADABLE_REPOS_ERROR };
     delete next.allowedOwners;
     return { ok: true, rules: emptyToNull(next) };
   }
@@ -273,6 +286,8 @@ export function parseGitHubAccessRulesBody(accessRules: unknown, stored?: unknow
   if (!['allowedOwners', 'allowedRepos', 'readOnly'].some(k => body[k] !== undefined)) {
     return { ok: false, error: 'Allow at least one owner, or remove the rules to reach every organization.' };
   }
+
+  if (unreadableRepos && body.allowedRepos === undefined) return { ok: false, error: UNREADABLE_REPOS_ERROR };
 
   if (body.allowedOwners === null) {
     delete next.allowedOwners;

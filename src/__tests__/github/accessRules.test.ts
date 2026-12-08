@@ -69,6 +69,22 @@ describe('owner parsing', () => {
     assert.equal(rules.normalizeOwner(42), null);
   });
 
+  it('never widens an unreadable stored repository list on a save that leaves it out', () => {
+    // Enforcement refuses every repository for such a list; dropping it on a
+    // save of owners or read-only would open every repository of those owners.
+    const stored = { allowedOwners: ['acme'], allowedRepos: ['not a repo', '../..'] };
+    assert.equal(rules.repoPolicyFromRules(stored)!.size, 0);
+    for (const body of [{ readOnly: true }, { allowedOwners: ['acme'] }, null]) {
+      const result = rules.parseGitHubAccessRulesBody(body, stored);
+      assert.equal(result.ok, false, JSON.stringify(body));
+      assert.match((result as { error: string }).error, /cannot be read/);
+    }
+    assert.deepEqual(rules.parseGitHubAccessRulesBody({ allowedRepos: ['acme/site'] }, stored),
+      { ok: true, rules: { allowedOwners: ['acme'], allowedRepos: ['acme/site'] } });
+    assert.deepEqual(rules.parseGitHubAccessRulesBody({ allowedRepos: null, readOnly: true }, stored),
+      { ok: true, rules: { allowedOwners: ['acme'], readOnly: true } });
+  });
+
   it('parses the dashboard body: null clears, names are normalised, junk and empty lists are refused', () => {
     assert.deepEqual(rules.parseGitHubAccessRulesBody(null), { ok: true, rules: null });
     assert.deepEqual(rules.parseGitHubAccessRulesBody({ allowedOwners: ['Me', '@acme', 'https://github.com/ACME'] }),

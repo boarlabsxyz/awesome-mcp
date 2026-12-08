@@ -12,12 +12,19 @@
 // - An allowlist that cannot be proven fails CLOSED: a file whose chain is cut
 //   (a file shared with you whose folder you cannot see) is outside every
 //   allowed folder as far as anyone can tell, so it is refused.
+// - The same goes for the file itself: under an allowlist, a file Drive will
+//   not show is refused, because the Docs, Sheets and Slides APIs can open a
+//   file the Drive API refuses (a connection without the Drive scope).
+// - A rate limit (429, or 403 userRateLimitExceeded and friends) is not an
+//   answer: it propagates and is never cached, so a burst of checks can never
+//   turn into "not visible" and let a file through.
 // - A blocklist alone cannot prove a cut chain is inside a blocked folder, and
 //   refusing every "shared with me" file for one blocked folder would make the
 //   rule unusable, so such a file is allowed. The dialog help says blocked
 //   folders cover what is inside them in your Drive.
 
 import { AccessRuleDenied } from './core.js';
+import { isDriveNotVisible } from '../google-drive/driveErrors.js';
 
 export interface DriveScopeRules {
   allowedFolders?: string[];
@@ -48,8 +55,10 @@ export interface DriveScopeContext {
 const MAX_DEPTH = 40;
 const CACHE_TTL_MS = 60_000;
 const CACHE_MAX = 5000;
+/** How many files of a listing are checked at once. */
+const FILTER_CONCURRENCY = 8;
 
-interface NodeInfo { parents: string[]; driveId: string | null; name: string | null }
+export interface NodeInfo { parents: string[]; driveId: string | null; name: string | null }
 const cache = new Map<string, { info: NodeInfo | null; expires: number }>();
 
 /** Test seam. */
@@ -75,16 +84,24 @@ async function nodeInfo(drive: DriveFilesGetter, id: string, ctx: DriveScopeCont
     const { data } = await drive.files.get({ fileId: id, fields: 'id,name,parents,driveId', supportsAllDrives: true });
     info = { parents: data.parents ?? [], driveId: data.driveId ?? null, name: data.name ?? null };
   } catch (err) {
-    const status = (err as { code?: unknown; status?: unknown })?.code ?? (err as { status?: unknown })?.status;
-    // 403/404 on an ancestor means "you cannot see it": the chain is cut.
-    // Anything else (network, 5xx) is not an answer and must not be cached
-    // as one, so it propagates.
-    if (status !== 403 && status !== 404) throw err;
+    // 404, or a 403 that is not a rate limit, means "you cannot see it".
+    // Anything else (rate limit, network, 5xx) is not an answer and must not
+    // be cached as one, so it propagates.
+    if (!isDriveNotVisible(err)) throw err;
     info = null;
   }
-  if (cache.size >= CACHE_MAX) cache.clear();
-  cache.set(key, { info, expires: Date.now() + CACHE_TTL_MS });
+  remember(ctx, id, info);
   return info;
+}
+
+function remember(ctx: DriveScopeContext, id: string, info: NodeInfo | null): void {
+  if (cache.size >= CACHE_MAX) cache.clear();
+  cache.set(`${ctx.cacheKey}:${id}`, { info, expires: Date.now() + CACHE_TTL_MS });
+}
+
+/** What Drive just said about a file, fresh: replaces any cached answer for it. */
+export function driveNodeFromFile(data: { parents?: string[] | null; driveId?: string | null; name?: string | null }): NodeInfo {
+  return { parents: data.parents ?? [], driveId: data.driveId ?? null, name: data.name ?? null };
 }
 
 /**
@@ -96,17 +113,25 @@ export async function checkDriveFile(
   fileId: string,
   rules: DriveScopeRules | undefined,
   ctx: DriveScopeContext,
+  opts: { self?: NodeInfo } = {},
 ): Promise<DriveScopeVerdict> {
   if (!rules || !driveScopeActive(rules)) return { allowed: true };
   const allowedFolders = new Set((rules.allowedFolders ?? []).map(String));
   const allowedDrives = new Set((rules.allowedSharedDrives ?? []).map(String));
   const blocked = new Set((rules.blockedFolders ?? []).map(String));
 
-  const self = await nodeInfo(drive, fileId, ctx);
+  // A caller that has just read the file passes what it got, so an older
+  // cached "not visible" for it cannot decide the verdict.
+  if (opts.self) remember(ctx, fileId, opts.self);
+  const self = opts.self ?? await nodeInfo(drive, fileId, ctx);
   if (!self) {
-    // The file itself cannot be read: let the tool's own call report that
-    // (a 404 means more to the user than a rule message would).
-    return { allowed: true };
+    // Drive will not show the file. Under an allowlist nothing proves it is
+    // inside an allowed folder, and another Google API may still open it, so
+    // it is refused. A blocklist alone cannot place it in a blocked folder:
+    // the tool's own call reports the 404.
+    return hasAllowlist(rules) || blocked.has(fileId)
+      ? { allowed: false, reason: blocked.has(fileId) ? 'hidden' : 'unknown-location' }
+      : { allowed: true };
   }
 
   const ancestors = new Set<string>([fileId]);
@@ -138,7 +163,7 @@ function denialMessage(verdict: Exclude<DriveScopeVerdict, { allowed: true }>, c
     case 'hidden':
       return `${ctx.label}: ${what} is inside a folder your access rules block, so it was not opened.`;
     case 'unknown-location':
-      return `${ctx.label}: ${what} could not be shown to be inside an allowed folder (its folder is not visible to this account), so your access rules refused it.`;
+      return `${ctx.label}: ${what} could not be shown to be inside an allowed folder (Google Drive does not show it, or its folder, to this account), so your access rules refused it.`;
     default:
       return `${ctx.label}: ${what} is outside the folders and shared drives your access rules allow.`;
   }
@@ -187,22 +212,30 @@ export async function assertDriveCreateTarget(
  * the tool can say "N results hidden by your access rules" instead of
  * presenting a partial list as complete.
  */
-export async function filterDriveFilesInScope<T extends { id?: string | null }>(
+export async function filterDriveFilesInScope<T extends { id?: string | null; parents?: string[] | null; driveId?: string | null; name?: string | null }>(
   drive: DriveFilesGetter,
   files: readonly T[],
   rules: DriveScopeRules | undefined,
   ctx: DriveScopeContext,
 ): Promise<{ kept: T[]; hidden: number }> {
   if (!rules || !driveScopeActive(rules)) return { kept: [...files], hidden: 0 };
-  const kept: T[] = [];
-  let hidden = 0;
-  for (const file of files) {
-    if (!file.id) { hidden++; continue; }
-    const verdict = await checkDriveFile(drive, file.id, rules, ctx);
-    if (verdict.allowed) kept.push(file);
-    else hidden++;
-  }
-  return { kept, hidden };
+  // A listing that asked for parents already says where each file is, so
+  // only the ancestors need a lookup. A few files at a time: one by one made
+  // a 50-file page slow, and all at once is a burst Drive rate-limits.
+  const verdicts: boolean[] = new Array(files.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < files.length) {
+      const i = next++;
+      const file = files[i];
+      if (!file.id) { verdicts[i] = false; continue; }
+      const self = Array.isArray(file.parents) ? driveNodeFromFile(file) : undefined;
+      verdicts[i] = (await checkDriveFile(drive, file.id, rules, ctx, { self })).allowed;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(FILTER_CONCURRENCY, files.length) }, worker));
+  const kept = files.filter((_, i) => verdicts[i]);
+  return { kept, hidden: files.length - kept.length };
 }
 
 /** The line a listing tool appends when rules hid results. Empty when none were. */

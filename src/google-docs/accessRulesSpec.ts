@@ -16,6 +16,7 @@ export const docsRulesSpec: ConnectorRulesSpec = {
       placeholder: 'https://drive.google.com/drive/folders/…',
       tone: 'allow',
       canonical: canonicalDriveId,
+      caseSensitive: true,
     },
     {
       kind: 'list',

@@ -16,6 +16,7 @@ export const driveRulesSpec: ConnectorRulesSpec = {
       placeholder: 'https://drive.google.com/drive/folders/…',
       tone: 'allow',
       canonical: canonicalDriveId,
+      caseSensitive: true,
     },
     {
       kind: 'list',
@@ -25,6 +26,7 @@ export const driveRulesSpec: ConnectorRulesSpec = {
       placeholder: 'https://drive.google.com/drive/folders/0A…',
       tone: 'allow',
       canonical: canonicalDriveId,
+      caseSensitive: true,
     },
     {
       kind: 'list',
@@ -34,6 +36,7 @@ export const driveRulesSpec: ConnectorRulesSpec = {
       placeholder: 'https://drive.google.com/drive/folders/…',
       tone: 'block',
       canonical: canonicalDriveId,
+      caseSensitive: true,
     },
     READ_ONLY_FIELD('files, folders or sharing'),
   ],
