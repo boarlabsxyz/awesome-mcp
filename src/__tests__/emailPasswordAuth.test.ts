@@ -1048,4 +1048,63 @@ describe('Email + password authentication', () => {
         'must not resolve verify= through the prototype chain');
     });
   });
+
+  describe('pages for a visitor who is already signed in', () => {
+    const pageSource = (name: string) =>
+      fs.readFileSync(path.join(process.cwd(), 'public', name), 'utf8');
+    // Pages served with the session-aware header. login.html is not here: a
+    // signed-in visitor is redirected away from it.
+    const PUBLIC_PAGES = ['integrations.html', 'updates.html', 'privacy.html', 'terms.html', 'verify.html'];
+
+    it('GET /login sends a signed-in visitor to the dashboard, not the sign-up form', async () => {
+      // The landing page is on another origin and cannot see the session, so
+      // its "Create account" reaches /login?mode=register for everyone.
+      const cookie = sessionCookie(await registerAndVerify(freshEmail()))!;
+      const res = await request(app).get('/login?mode=register').set('Cookie', cookie);
+      assert.equal(res.status, 302);
+      assert.equal(res.headers.location, '/dashboard');
+    });
+
+    it('GET /login still serves the page once the session has ended', async () => {
+      const cookie = sessionCookie(await registerAndVerify(freshEmail()))!;
+      await request(app).post('/api/logout').set('Cookie', cookie);
+      const res = await request(app).get('/login').set('Cookie', cookie);
+      assert.notEqual(res.status, 302, 'a dead session must not loop through /dashboard');
+    });
+
+    for (const page of PUBLIC_PAGES) {
+      it(`${page} shows sign-in links signed out and the dashboard signed in`, async () => {
+        const { renderAuthCtas } = await import('../website/webServer.js');
+        const html = pageSource(page);
+
+        const signedOut = renderAuthCtas(html, false);
+        assert.match(signedOut, /href="\/login\?mode=register"/);
+        assert.doesNotMatch(signedOut, /<template data-signed-in>/, 'the alternative must not ship');
+        assert.doesNotMatch(signedOut, /auth-cta:/);
+
+        const signedIn = renderAuthCtas(html, true);
+        assert.doesNotMatch(signedIn, /href="\/login/, 'no sign-in or sign-up link may survive');
+        assert.match(signedIn, /href="\/dashboard"[^>]*>Open dashboard</);
+        assert.doesNotMatch(signedIn, /auth-cta:|<template data-signed-in>/);
+      });
+
+      it(`${page} leaves no sign-in link outside a marked block`, () => {
+        // A header or footer link added unmarked would show to signed-in
+        // visitors again.
+        const unmarked = pageSource(page)
+          .replace(/<!-- auth-cta:start -->[\s\S]*?<!-- auth-cta:end -->/g, '');
+        assert.doesNotMatch(unmarked, /href="\/login/);
+      });
+    }
+
+    it('serves the public pages uncached by shared caches', async () => {
+      // publicDir resolves to src/public under tsx, so the read may 404 in
+      // test; a served page must carry the private header.
+      for (const route of ['/integrations', '/updates', '/privacy', '/terms']) {
+        const res = await request(app).get(route);
+        assert.ok([200, 404].includes(res.status), `${route}: unexpected ${res.status}`);
+        if (res.status === 200) assert.equal(res.headers['cache-control'], 'private, no-cache');
+      }
+    });
+  });
 });

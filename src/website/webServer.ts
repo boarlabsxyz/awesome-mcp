@@ -590,6 +590,46 @@ async function sendSigninPage(res: Response, fileName: string): Promise<void> {
   }
   res.type('html').send(hideGoogleSignin() ? html.replace(GOOGLE_SIGNIN_BLOCK, '') : html);
 }
+
+/**
+ * A public page's sign-in / sign-up links, between `<!-- auth-cta:start -->`
+ * and `<!-- auth-cta:end -->`. The signed-in alternative sits inside the block
+ * in a `<template data-signed-in>`, which a browser never renders.
+ */
+const AUTH_CTA_BLOCK = /<!-- auth-cta:start -->([\s\S]*?)<!-- auth-cta:end -->/g;
+const SIGNED_IN_TEMPLATE = /<template data-signed-in>([\s\S]*?)<\/template>/;
+
+/**
+ * Pick each marked block's signed-in or signed-out links.
+ *
+ * Done on the server so a signed-in visitor never sees "Sign in" / "Create
+ * account" — those pages showed them to everyone, and "Create account" opened
+ * the sign-up form for someone already signed in.
+ */
+export function renderAuthCtas(html: string, signedIn: boolean): string {
+  return html.replace(AUTH_CTA_BLOCK, (_block, inner: string) => {
+    if (!signedIn) return inner.replace(SIGNED_IN_TEMPLATE, '');
+    return inner.match(SIGNED_IN_TEMPLATE)?.[1] ?? '';
+  });
+}
+
+/**
+ * Serve a public page with its header links chosen for this visitor.
+ * Falls back to a plain 404 when the file is missing, like sendFile.
+ */
+async function sendPublicPage(req: Request, res: Response, fileName: string): Promise<void> {
+  let html: string;
+  try {
+    html = await fs.readFile(path.join(publicDir, fileName), 'utf8');
+  } catch {
+    res.sendStatus(404);
+    return;
+  }
+  const signedIn = Boolean(await signedInUser(req));
+  // The header differs by session, so no shared cache may keep one copy.
+  res.set('Cache-Control', 'private, no-cache');
+  res.type('html').send(renderAuthCtas(html, signedIn));
+}
 const SESSION_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 /** How long a pending "finish this after you log in" intent stays valid. */
@@ -1022,6 +1062,24 @@ async function resolveSessionUser(session: Session | undefined): Promise<UserRec
     return getUserByGoogleId(session.googleId);
   }
   return undefined;
+}
+
+/**
+ * The account behind the request's session cookie, if it is still live.
+ *
+ * For deciding what a page shows, never for access: any failure reads as
+ * signed out, which only means the visitor sees the sign-in links.
+ */
+async function signedInUser(req: Request): Promise<UserRecord | undefined> {
+  const sessionId = req.signedCookies?.session;
+  if (!sessionId) return undefined;
+  try {
+    const session = await getSession(sessionId);
+    if (!session || session.expiresAt < Date.now()) return undefined;
+    return await resolveSessionUser(session);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -1642,7 +1700,18 @@ function registerSharedRoutes(app: express.Express): void {
   // Login page — offers Google OAuth and email+password side by side.
   // This used to redirect straight to /auth/google, which is no longer a
   // correct default now that an account can exist without a Google identity.
-  app.get('/login', (_req, res) => {
+  //
+  // A visitor who is already signed in goes on to the dashboard, or to the flow
+  // they were parked from. The landing page is on another origin and cannot see
+  // this session, so its "Sign in" / "Create account" links reach here
+  // regardless, and used to open the sign-up form for someone signed in.
+  app.get('/login', async (req, res) => {
+    if (await signedInUser(req)) {
+      const raw = req.signedCookies?.[POST_LOGIN_REDIRECT_COOKIE];
+      if (raw) res.clearCookie(POST_LOGIN_REDIRECT_COOKIE);
+      res.redirect(sanitizePostLoginRedirect(raw) || '/dashboard');
+      return;
+    }
     void sendSigninPage(res, 'login.html');
   });
 
@@ -1669,21 +1738,21 @@ function registerSharedRoutes(app: express.Express): void {
   });
 
   // Public changelog / release notes
-  app.get('/updates', (_req, res) => {
-    res.sendFile(path.join(publicDir, 'updates.html'));
+  app.get('/updates', (req, res) => {
+    void sendPublicPage(req, res, 'updates.html');
   });
 
   // Public integrations directory
-  app.get('/integrations', (_req, res) => {
-    res.sendFile(path.join(publicDir, 'integrations.html'));
+  app.get('/integrations', (req, res) => {
+    void sendPublicPage(req, res, 'integrations.html');
   });
 
   // Legal pages for the public beta
-  app.get('/privacy', (_req, res) => {
-    res.sendFile(path.join(publicDir, 'privacy.html'));
+  app.get('/privacy', (req, res) => {
+    void sendPublicPage(req, res, 'privacy.html');
   });
-  app.get('/terms', (_req, res) => {
-    res.sendFile(path.join(publicDir, 'terms.html'));
+  app.get('/terms', (req, res) => {
+    void sendPublicPage(req, res, 'terms.html');
   });
 
   // Serve static files
@@ -2016,7 +2085,7 @@ function registerSharedRoutes(app: express.Express): void {
       res.redirect('/login?verify=invalid');
       return;
     }
-    res.sendFile(path.join(publicDir, 'verify.html'));
+    void sendPublicPage(req, res, 'verify.html');
   });
 
   /**
