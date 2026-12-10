@@ -190,11 +190,10 @@ describe('createWebOnlyApp routes', () => {
     assert.equal(res.body.error, 'Catalog not found');
   });
 
-  it('GET /integrations is registered and invokes sendFile handler', async () => {
-    // The handler is `res.sendFile(integrations.html)`; in test env the public
-    // dir may not be co-located (publicDir resolves to src/public via tsx),
-    // so we accept either a successful serve or a 404 from sendFile. Either
-    // way the route handler statement executed.
+  it('GET /integrations is registered and serves the page', async () => {
+    // The handler reads integrations.html; in test env the public dir may not
+    // be co-located (publicDir resolves to src/public via tsx), so we accept
+    // either a successful serve or a 404. Either way the route handler ran.
     const res = await request(app).get('/integrations');
     assert.ok([200, 404].includes(res.status), `unexpected status ${res.status}`);
   });

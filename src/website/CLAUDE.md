@@ -17,6 +17,7 @@
 - **Linking Google to a same-email password account keeps the password and `auth_method='password'`** — DB `ON CONFLICT (email)` path and file store; the dashboard renders `authMethod` verbatim.
 - **`password_hash` stays out of `DB_USER_COLUMNS` and `UserProfile`** — so it can't leak.
 - **`HIDE_GOOGLE_SIGNIN=true` hides the button, never `GET /auth/google`** — `sendSigninPage` strips the `<!-- google-signin:start/end -->` block from `public/login.html`/`dashboard.html` server-side (read-and-sent, not `sendFile`d). The route stays: Google-created accounts have no password. Presentation only (default: shown), reported as `googleSigninHidden` at `/api/config`; overlay focus falls back to `'.btn-google-login, .login-alt a'`. `public/index.html` copy ignores it.
+- **Signed-in visitors never see sign-in / sign-up links** — `GET /login` redirects a live session to the parked destination or `/dashboard` (the landing page is another origin and links there blind). Public pages served by this app (`sendPublicPage`) wrap such links in `<!-- auth-cta:start/end -->` with the signed-in alternative in a `<template data-signed-in>`; `renderAuthCtas` picks one on the server, so a new page with the shared header needs the markers and a `sendPublicPage` route.
 - **Gap: no password reset** — mail exists; needs a token store + two routes.
 
 ### "Ask a question" form (`POST /api/contact`, `contactForm.ts`)
