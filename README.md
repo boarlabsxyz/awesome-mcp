@@ -145,7 +145,7 @@ service, under `src/<service>/server.ts`.
 | `ADMIN_EMAILS` | Comma-separated emails that see the admin pages and usage analytics. |
 | `TOKEN_ENCRYPTION_KEYS` + `TOKEN_ENCRYPTION_SEAL` | Encrypts stored credentials at rest (AES-256-GCM). Turn them on in stages, as [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) explains, and keep a backup of the keys. |
 
-Each connector has its own client id/secret or token settings; the deploy guide lists them. Every variable is in [`.env.example`](.env.example), with a line on what it does.
+Each connector has its own client id/secret or token settings; the deploy guide lists them. The common variables are in [`.env.example`](.env.example), each with a line on what it does; connector-specific ones are in each connector's `CLAUDE.md` under `src/`.
 
 Running it for your company: [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) walks through admins, encryption, who may sign up, which connectors to offer, and usage analytics, in order.
 

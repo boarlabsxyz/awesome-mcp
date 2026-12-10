@@ -61,9 +61,13 @@ turn it on in three stages. Finish each stage on every service before the next:
    `[secrets-backfill] total: N updated, 0 changed meanwhile, 0 failed`.
 
 **Without Postgres and Redis (file storage),** no boot pass runs and nothing is
-logged. Each file under `DATA_DIR` (`users.json`, `mcp-connections.json`) is
-encrypted as a whole the next time anything in it is written, such as a sign-in,
-a new connection or a token refresh. Until then it stays plain text.
+logged. The files under `DATA_DIR` stay JSON, and only their credential fields
+are encrypted: `apiKey` and `tokens` in `users.json`, `googleTokens` and
+`providerTokens` in `mcp-connections.json`, and each connector's client secret in
+`mcp-catalog.json`. Those fields are encrypted the next time their file is
+written, such as on a sign-in, a new connection or a token refresh, and stay
+plain text until then. Other fields, such as email addresses and names, are
+never encrypted in these files.
 
 The stages matter because old and new versions run side by side during a deploy,
 and an old one that met an encrypted value would damage it.
@@ -77,8 +81,10 @@ and an old one that met an encrypted value would damage it.
    `[secrets-backfill] total: 0 updated, 0 changed meanwhile, 0 failed`.
 
 With file storage there is no such log line. A file is re-encrypted to `k2` the
-next time it is written. Drop `k1` only once neither `users.json` nor
-`mcp-connections.json` contains `enc1:k1:` any more.
+next time it is written. Drop `k1` only once no `users.json`,
+`mcp-connections.json` or `mcp-catalog.json`, in any service's data directory,
+contains `enc1:k1:`. A connector-only service (`MCP_MODE=mcp`) never rewrites its
+`mcp-catalog.json`, so check that file there too.
 
 The full rules, and what exactly is encrypted, are in [`CLAUDE.md`](../CLAUDE.md)
 under "Secrets at rest".
@@ -132,6 +138,13 @@ On top of that, an admin can turn any listed connector off in
 - refuses every request with 403 `mcp_disabled`, on the MCP URL and on the REST
   API, from the next request on (within 30 seconds on other services).
 
+  The off switch is not a security boundary. If a service cannot read its
+  settings (its cached copy has expired and the database read fails), it treats
+  every connector as on rather than take them all down, and logs
+  `[mcp-availability] cannot read the mcps setting`. Requests are still
+  authenticated as usual. To be sure a connector is gone, also leave its
+  credentials unset, or set its `<NAME>_ENABLED` off where it has one.
+
 People's connections are kept. Turning the connector back on makes them work
 again without reconnecting.
 
@@ -168,8 +181,10 @@ How the file and the Settings tab interact:
   quietly leave sign-up open.
 - **In Docker,** the image does not contain the file. Mount it and set the path:
   `-v $PWD/instance.config.json:/app/config/instance.config.json:ro -e INSTANCE_CONFIG=/app/config/instance.config.json`.
-- **When you run several services, they need a shared Postgres database** for the
-  Settings tab to reach all of them. Without one, each service keeps its own
+- **When you run several services, they need a shared Postgres database and
+  Redis** for the Settings tab to reach all of them. A service with only one of
+  `DATABASE_URL` and `REDIS_URL` set uses file storage. Without both, each
+  service keeps its own
   settings file under its `DATA_DIR`: a change saved on one service never reaches
   the others, and from then on the services disagree. The same starting file on
   every service does not fix this, because the first saved change overrides it
@@ -178,11 +193,15 @@ How the file and the Settings tab interact:
 ## 6. Usage analytics
 
 The platform records which tools were called, by whom, how long each took and
-whether it failed, for **Admin → Usage** and the Admin connector. It never
-records the prompt itself. For each call it keeps every argument's name and the
-call's size, and the value only of allowlisted arguments such as `query` or
-`title`, cut to 200 characters with secrets redacted. Those values are written by
-the assistant and can repeat words from the user's request. Details are in
+whether it failed, for **Admin → Usage** and the Admin connector. MCP has no
+field for the user's prompt, so none is recorded as such. For each call it keeps
+every argument's name and the call's size, and the value only of allowlisted
+arguments such as `query` or `title`, cut to 200 characters. The assistant writes
+those values, and it can copy a short request into `query` in full, so treat them
+as possibly containing what users typed. Only recognised credential formats are
+redacted from them (bearer tokens, JWTs, and GitHub, Slack, Supabase, Pinecone and
+`sk-`/`pk_` keys); any other secret, such as a password in `query`, is stored as
+written. Details are in
 [`src/usage/CLAUDE.md`](../src/usage/CLAUDE.md). Analytics need Postgres; without
 it the Usage tab answers 503. Events are kept for 30 days (`USAGE_RETENTION_DAYS`,
 `0` keeps them forever). Set `USAGE_TRACKING=off` to record nothing.
