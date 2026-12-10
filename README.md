@@ -141,6 +141,7 @@ service, under `src/<service>/server.ts`.
 | `COOKIE_SECRET` | Signs session cookies. Set a long random value anywhere real. |
 | `RESEND_API_KEY` + `MAIL_FROM` | Sends sign-up confirmation mail. Required in production. |
 | `CONTACT_EMAIL` | Where the site's "Ask a question" form sends questions (the asker is the Reply-To). Questions aren't stored. Without it, production answers 503 and development prints the question to the log. |
+| `CONTACT_FORM_ORIGINS` | Sites allowed to post that form from another domain (CORS), comma-separated. Unset, it allows `https://awesome-mcp.xyz`, this project's own landing; empty allows none. |
 | `ADMIN_EMAILS` | Comma-separated emails that see the admin pages and usage analytics. |
 | `TOKEN_ENCRYPTION_KEYS` + `TOKEN_ENCRYPTION_SEAL` | Encrypts stored credentials at rest (AES-256-GCM). Turn them on in stages, as [`CLAUDE.md`](CLAUDE.md) explains, and keep a backup of the keys. |
 

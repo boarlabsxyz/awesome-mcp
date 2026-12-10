@@ -56,8 +56,14 @@ turn it on in three stages. Finish each stage on every service before the next:
 1. Deploy this version with neither variable set.
 2. Set `TOKEN_ENCRYPTION_KEYS` only. The services can now read encrypted values,
    but write nothing encrypted yet.
-3. Set `TOKEN_ENCRYPTION_SEAL=true`. Each boot then encrypts what is still
-   plain and logs `[secrets-backfill] total: N updated, 0 changed meanwhile, 0 failed`.
+3. Set `TOKEN_ENCRYPTION_SEAL=true`. With Postgres and Redis, each boot then
+   encrypts what is still plain and logs
+   `[secrets-backfill] total: N updated, 0 changed meanwhile, 0 failed`.
+
+**Without Postgres and Redis (file storage),** no boot pass runs and nothing is
+logged. Each file under `DATA_DIR` (`users.json`, `mcp-connections.json`) is
+encrypted as a whole the next time anything in it is written, such as a sign-in,
+a new connection or a token refresh. Until then it stays plain text.
 
 The stages matter because old and new versions run side by side during a deploy,
 and an old one that met an encrypted value would damage it.
@@ -69,6 +75,10 @@ and an old one that met an encrypted value would damage it.
 3. Restart every service once more.
 4. Drop `k1` only after a boot logs
    `[secrets-backfill] total: 0 updated, 0 changed meanwhile, 0 failed`.
+
+With file storage there is no such log line. A file is re-encrypted to `k2` the
+next time it is written. Drop `k1` only once neither `users.json` nor
+`mcp-connections.json` contains `enc1:k1:` any more.
 
 The full rules, and what exactly is encrypted, are in [`CLAUDE.md`](../CLAUDE.md)
 under "Secrets at rest".
@@ -82,8 +92,9 @@ There are two sign-up modes:
 | `open` (default) | Anyone with a verified email address |
 | `domains` | Only addresses at the domains you list, such as `yourcompany.com` |
 
-An admin sets the mode in **Admin → Settings → Sign-up**. Changes reach every
-service within 30 seconds.
+An admin sets the mode in **Admin → Settings → Sign-up**. With Postgres, changes
+reach every service within 30 seconds. Without it, see "several services" in
+step 5.
 
 What the `domains` mode does and does not do:
 
@@ -92,9 +103,12 @@ What the `domains` mode does and does not do:
 - **The domain is checked again when the confirmation link is clicked.** A link
   sent before the switch stops working for an address outside the list.
 - **Admins from `ADMIN_EMAILS` are let through only where their address is
-  proven,** which means Google or Auth0 sign-in. An admin whose address is outside
-  the list cannot use the email-and-password form, so the list can never lock all
-  the admins out.
+  proven,** which means Google or Auth0 sign-in. The email-and-password form
+  checks the domain before anything else, admins included.
+- **So set up Google or Auth0 sign-in before restricting sign-up,** if any admin
+  address is outside the listed domains. Without either, such an admin can't
+  create an account. An admin who already has one keeps signing in, so you can
+  also create the admin accounts first and switch to `domains` afterwards.
 
 ## 4. Choose which connectors to offer
 
@@ -154,14 +168,21 @@ How the file and the Settings tab interact:
   quietly leave sign-up open.
 - **In Docker,** the image does not contain the file. Mount it and set the path:
   `-v $PWD/instance.config.json:/app/config/instance.config.json:ro -e INSTANCE_CONFIG=/app/config/instance.config.json`.
-- **When you run several services,** give each the same file, or use the Settings
-  tab, which every service reads.
+- **When you run several services, they need a shared Postgres database** for the
+  Settings tab to reach all of them. Without one, each service keeps its own
+  settings file under its `DATA_DIR`: a change saved on one service never reaches
+  the others, and from then on the services disagree. The same starting file on
+  every service does not fix this, because the first saved change overrides it
+  on that service only.
 
 ## 6. Usage analytics
 
 The platform records which tools were called, by whom, how long each took and
 whether it failed, for **Admin → Usage** and the Admin connector. It never
-records prompts, and records arguments only from an allowlist. Details are in
+records the prompt itself. For each call it keeps every argument's name and the
+call's size, and the value only of allowlisted arguments such as `query` or
+`title`, cut to 200 characters with secrets redacted. Those values are written by
+the assistant and can repeat words from the user's request. Details are in
 [`src/usage/CLAUDE.md`](../src/usage/CLAUDE.md). Analytics need Postgres; without
 it the Usage tab answers 503. Events are kept for 30 days (`USAGE_RETENTION_DAYS`,
 `0` keeps them forever). Set `USAGE_TRACKING=off` to record nothing.
