@@ -13,10 +13,24 @@
 - **Revision diffs are computed here** (`diffLines`, LCS over lines, summarised past 4M cells, 400 lines printed). Outline has no diff endpoint, and listed revisions carry no body.
 - **Verification:** the new endpoints follow `outline/openapi` spec3.yml; none was exercised live. Check `editMode: 'patch'` and the attachment upload modes first.
 
+## Access rules
+
+Fields in `accessRulesSpec.ts` (`allowedCollections`, `readOnly`), stored under `providerTokens.accessRules`, enforced in `accessRules.ts`.
+
+- **Enforced in the client, not per tool** — `ruleOutlineClient` wraps `OutlineClient` in a Proxy; tools get it from `withRuledOutlineClient(tool, …)`, REST routes from `outlineRestClient(req, res, tool?)`, so both surfaces bind the same way. A client method the wrapper does not list fails closed while rules are set, and `src/__tests__/outline/accessRules.test.ts` fails on an OutlineClient method, registered tool or REST catalog entry with no decision (`OUTLINE_TOOL_ACCESS`). A new tool must call `withRuledOutlineClient`, never `withOutlineClient` (a test greps for it).
+- **Fails closed** — unreadable rules (403 `rules-unavailable`), an allowlist entry that matches no collection (refused, naming it), a record whose collection cannot be determined, or an unknown client method all refuse.
+- **Matching** — an entry matches a collection's name, URL id or id, case-insensitively, resolved through `collections.list` (all pages, then archived ones on a miss), cached 5 min per connection and re-read once when a cached list misses. A document is in scope when its `collectionId` is; a comment, revision or template follows its document/collection; attachments follow the document that links them.
+- **What is refused while an allowlist is set** — drafts with no collection, workspace-wide templates (also hidden from `listTemplates`), `createCollection`, `exportAllCollections`, an attachment upload without `documentId`, and `getAttachmentUrl` without `documentId` (Outline has no attachments.info, so an attachment id alone cannot be placed; the id must appear in that document's markdown). A move checks the document and its destination.
+- **Listings are filtered after the fact** and say so: MCP output appends the hidden count (never "No documents found" when everything was hidden), REST JSON carries `hiddenByRules` (absent when no allowlist). Search narrows to the collection when exactly one is allowed. Pagination offsets stay Outline's.
+- **`readOnly`** refuses every `write` tool and REST write before the token refresh; exports are reads (they change no content). `listUsers`/`getUser` are not collection-scoped.
+- **Cannot cover**: content a visible document quotes or links from another collection; archived collections resolve only on an Outline whose `collections.list` takes `statusFilter`.
+- **Verification**: UNVERIFIED against a live Outline (fake client, stubbed fetch and REST tests only). Check first that `comments.info` returns `documentId`, `revisions.info` returns `documentId`, and `documents.info` answers for a trashed document (restore checks it first).
+
 ## Source Files
 
 | File | Contains |
 |------|----------|
 | `src/outline/server.ts` | Tool definitions (`OUTLINE_BASE_URL`, defaults to dev wiki) |
 | `src/outline/apiHelpers.ts` | `OutlineClient` — Bearer-token API client |
+| `src/outline/accessRules.ts` | `ruleOutlineClient`, `withRuledOutlineClient`, `OUTLINE_TOOL_ACCESS`, collection resolution cache, hidden-count helpers |
 | `src/outline/restOps.ts` | Each write's camelCase fields (`createDocumentFields`, …) + op, shared by `server.ts` and `webServer.ts`; passage-edit guard, attachment upload, HTML import, revision compare |

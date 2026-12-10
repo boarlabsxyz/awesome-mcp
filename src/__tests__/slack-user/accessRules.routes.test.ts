@@ -51,6 +51,9 @@ function pageStreamReader(): (response: unknown, onProgress: (event: any) => voi
 function pageSave() {
   const match = dashboardHtml.match(/async function saveAccessRules\(\) \{[\s\S]*?\n {4}\}/);
   assert.ok(match, 'saveAccessRules not found in dashboard.html — was it renamed?');
+  // The page's own pending-save tracker, which a reopened dialog waits on.
+  const tracker = dashboardHtml.match(/ {4}const pendingSettingsSaves = new Map\(\);[\s\S]*?function settingsSaveSettled\(key\) \{[\s\S]*?\n {4}\}/);
+  assert.ok(tracker, 'pendingSettingsSaves / settingsSaveSettled not found in dashboard.html — were they renamed?');
   const btn = { disabled: false, textContent: 'Save Rules' };
   const calls = { closed: 0, refreshed: 0, alerts: [] as string[] };
   let finishPost!: (response: Response) => void;
@@ -71,8 +74,9 @@ function pageSave() {
     let currentUser;
     let instances;
     const renderInstances = () => {};
+    ${tracker[0]}
     ${match[0]}
-    return { save: saveAccessRules, reopen: () => { rulesLoadAbort = {}; } };
+    return { save: saveAccessRules, reopen: () => { rulesLoadAbort = {}; }, settled: settingsSaveSettled };
   `)(env);
   return { ...page, btn, calls, finishPost: (response: Response) => finishPost(response) };
 }
@@ -234,6 +238,25 @@ describe('Slack Access Rules page save', () => {
     assert.equal(page.btn.disabled, true);
     assert.equal(page.calls.closed, 0, 'closing would abort the newer load');
     assert.equal(page.calls.refreshed, 1, 'the save still landed, so the list still refreshes');
+  });
+
+  it('makes a reopened dialog wait for the save still in flight, and only for that connection', async () => {
+    const page = pageSave();
+    const saving = page.save();
+    let waited = false;
+    const reopened = page.settled('access-rules:i1').then(() => { waited = true; });
+    let other = false;
+    await page.settled('access-rules:i2').then(() => { other = true; });
+    await new Promise(resolve => setImmediate(resolve));
+
+    // Loading now could show the rules from before this save, with Save enabled.
+    assert.equal(waited, false, 'the reopened dialog must not load before the save answers');
+    assert.equal(other, true, 'another connection is not held up');
+
+    page.finishPost(new Response('{"error":"Nope"}', { status: 500 }));
+    await saving;
+    await reopened;
+    assert.equal(waited, true, 'a failed save releases the dialog too');
   });
 
   it('still reports a failed save left over from an earlier open', async () => {

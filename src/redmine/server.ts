@@ -29,7 +29,7 @@ import { UserSession } from '../userSession.js';
 import { createMcpAuthenticateHandler } from '../mcpAuthenticate.js';
 import { registerMintRestBearerForCurl } from '../sharedTools/mintRestBearerForCurl.js';
 import { registerListRestEndpoints } from '../sharedTools/listRestEndpoints.js';
-import { withRedmineClient } from './apiHelpers.js';
+import { withRuledRedmineClient } from './accessRules.js';
 import {
   listIssuesSchema,
   getIssueSchema,
@@ -154,7 +154,7 @@ redmineServer.addTool({
   description: 'Search and filter Redmine issues. Returns one page and always reports the total, so check whether more pages remain before summarizing.',
   parameters: listIssuesSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to list issues', session, log, client => opListIssues(client, args, log), { permission: 'view_issues' }),
+    withRuledRedmineClient('listIssues', 'Failed to list issues', session, log, client => opListIssues(client, args, log), { permission: 'view_issues' }),
 });
 
 redmineServer.addTool({
@@ -163,7 +163,7 @@ redmineServer.addTool({
   description: 'Retrieve one Redmine issue in full. Use `include` to pull in the comment history, subtasks, watchers, or the statuses it may move to.',
   parameters: getIssueSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to fetch issue', session, log, client => opGetIssue(client, args, log), { permission: 'view_issues' }),
+    withRuledRedmineClient('getIssue', 'Failed to fetch issue', session, log, client => opGetIssue(client, args, log), { permission: 'view_issues' }),
 });
 
 redmineServer.addTool({
@@ -172,7 +172,7 @@ redmineServer.addTool({
   description: 'Create a Redmine issue in a project. Only projectId and subject are required; every other field falls back to the project/tracker default.',
   parameters: createIssueSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to create issue', session, log, client => opCreateIssue(client, args, log)),
+    withRuledRedmineClient('createIssue', 'Failed to create issue', session, log, client => opCreateIssue(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -181,7 +181,7 @@ redmineServer.addTool({
   description: 'Update a Redmine issue and/or add a comment. Pass `notes` to append a comment; `description` REPLACES the body instead. Fields you omit are left untouched.',
   parameters: updateIssueSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to update issue', session, log, client => opUpdateIssue(client, args, log)),
+    withRuledRedmineClient('updateIssue', 'Failed to update issue', session, log, client => opUpdateIssue(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -190,7 +190,7 @@ redmineServer.addTool({
   description: 'Permanently delete a Redmine issue, along with its comments, time entries and subtasks. Redmine has no recycle bin — this cannot be undone.',
   parameters: deleteIssueSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to delete issue', session, log, client => opDeleteIssue(client, args, log)),
+    withRuledRedmineClient('deleteIssue', 'Failed to delete issue', session, log, client => opDeleteIssue(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -199,7 +199,7 @@ redmineServer.addTool({
   description: 'Add a user as a watcher on a Redmine issue so they receive its notifications.',
   parameters: addIssueWatcherSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to add watcher', session, log, client => opAddIssueWatcher(client, args, log)),
+    withRuledRedmineClient('addIssueWatcher', 'Failed to add watcher', session, log, client => opAddIssueWatcher(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -208,7 +208,7 @@ redmineServer.addTool({
   description: 'Remove a watcher from a Redmine issue.',
   parameters: removeIssueWatcherSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to remove watcher', session, log, client => opRemoveIssueWatcher(client, args, log)),
+    withRuledRedmineClient('removeIssueWatcher', 'Failed to remove watcher', session, log, client => opRemoveIssueWatcher(client, args, log)),
 });
 
 // ==================== Issue relations ====================
@@ -219,7 +219,7 @@ redmineServer.addTool({
   description: 'List the relations (blocks, precedes, duplicates, …) attached to a Redmine issue.',
   parameters: listIssueRelationsSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to list issue relations', session, log, client => opListIssueRelations(client, args, log), { permission: 'view_issues' }),
+    withRuledRedmineClient('listIssueRelations', 'Failed to list issue relations', session, log, client => opListIssueRelations(client, args, log), { permission: 'view_issues' }),
 });
 
 redmineServer.addTool({
@@ -228,7 +228,7 @@ redmineServer.addTool({
   description: 'Link two Redmine issues with a relation such as blocks, precedes or duplicates.',
   parameters: createIssueRelationSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to create issue relation', session, log, client => opCreateIssueRelation(client, args, log)),
+    withRuledRedmineClient('createIssueRelation', 'Failed to create issue relation', session, log, client => opCreateIssueRelation(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -237,7 +237,7 @@ redmineServer.addTool({
   description: 'Delete a Redmine issue relation by its relation ID (from listIssueRelations — NOT an issue ID).',
   parameters: deleteIssueRelationSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to delete issue relation', session, log, client => opDeleteIssueRelation(client, args, log)),
+    withRuledRedmineClient('deleteIssueRelation', 'Failed to delete issue relation', session, log, client => opDeleteIssueRelation(client, args, log)),
 });
 
 // ==================== Projects ====================
@@ -248,7 +248,7 @@ redmineServer.addTool({
   description: 'List the Redmine projects visible to the connected account, newest page first. Returns one page and reports the total.',
   parameters: listProjectsSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to list projects', session, log, client => opListProjects(client, args, log)),
+    withRuledRedmineClient('listProjects', 'Failed to list projects', session, log, client => opListProjects(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -257,7 +257,7 @@ redmineServer.addTool({
   description: 'Retrieve one Redmine project, optionally with its trackers, categories and enabled modules.',
   parameters: getProjectSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to fetch project', session, log, client => opGetProject(client, args, log)),
+    withRuledRedmineClient('getProject', 'Failed to fetch project', session, log, client => opGetProject(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -266,7 +266,7 @@ redmineServer.addTool({
   description: 'Create a Redmine project. Requires administrator rights on most instances.',
   parameters: createProjectSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to create project', session, log, client => opCreateProject(client, args, log)),
+    withRuledRedmineClient('createProject', 'Failed to create project', session, log, client => opCreateProject(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -275,7 +275,7 @@ redmineServer.addTool({
   description: 'Update a Redmine project. Fields you omit are left untouched.',
   parameters: updateProjectSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to update project', session, log, client => opUpdateProject(client, args, log)),
+    withRuledRedmineClient('updateProject', 'Failed to update project', session, log, client => opUpdateProject(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -284,7 +284,7 @@ redmineServer.addTool({
   description: 'Archive a Redmine project. It becomes read-only and hidden from project lists, but nothing is deleted — unarchiveProject reverses it.',
   parameters: archiveProjectSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to archive project', session, log, client => opArchiveProject(client, args, log)),
+    withRuledRedmineClient('archiveProject', 'Failed to archive project', session, log, client => opArchiveProject(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -293,7 +293,7 @@ redmineServer.addTool({
   description: 'Restore a previously archived Redmine project to active status.',
   parameters: unarchiveProjectSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to unarchive project', session, log, client => opUnarchiveProject(client, args, log)),
+    withRuledRedmineClient('unarchiveProject', 'Failed to unarchive project', session, log, client => opUnarchiveProject(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -302,7 +302,7 @@ redmineServer.addTool({
   description: 'Permanently delete a Redmine project AND every issue, wiki page, version and time entry inside it, including subprojects. There is no recycle bin. Prefer archiveProject unless the data is genuinely meant to be destroyed.',
   parameters: deleteProjectSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to delete project', session, log, client => opDeleteProject(client, args, log)),
+    withRuledRedmineClient('deleteProject', 'Failed to delete project', session, log, client => opDeleteProject(client, args, log)),
 });
 
 // ==================== Users ====================
@@ -313,7 +313,7 @@ redmineServer.addTool({
   description: 'List Redmine users. Requires administrator rights — a non-admin account gets a permission error, which is a Redmine restriction, not a connection problem.',
   parameters: listUsersSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to list users', session, log, client => opListUsers(client, args, log), { adminOnly: true }),
+    withRuledRedmineClient('listUsers', 'Failed to list users', session, log, client => opListUsers(client, args, log), { adminOnly: true }),
 });
 
 redmineServer.addTool({
@@ -322,7 +322,7 @@ redmineServer.addTool({
   description: 'Retrieve one Redmine user by ID, optionally with their group and project memberships.',
   parameters: getUserSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to fetch user', session, log, client => opGetUser(client, args, log)),
+    withRuledRedmineClient('getUser', 'Failed to fetch user', session, log, client => opGetUser(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -331,7 +331,7 @@ redmineServer.addTool({
   description: 'Retrieve the Redmine account this connection authenticates as. Use it to resolve "me" to a user ID, or to verify the connection works.',
   parameters: getCurrentUserSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to fetch current user', session, log, client => opGetCurrentUser(client, args, log)),
+    withRuledRedmineClient('getCurrentUser', 'Failed to fetch current user', session, log, client => opGetCurrentUser(client, args, log)),
 });
 
 // ==================== Time entries ====================
@@ -342,7 +342,7 @@ redmineServer.addTool({
   description: 'List Redmine time entries (spent time), filterable by project, issue, user, activity and date range. Set allPages=true whenever you are SUMMING hours — Redmine caps a page at 100 entries, so a per-person or per-project total from one page is silently short, and only that mode reports a total for the whole set. Billable vs non-billable is modelled as the time-tracking activity on most instances (names prefixed "B:" / "NB:"), so listTimeEntryActivities then activityId is how you split them. If this fails with a redirect, read the reported target: a different host means an SSO or access proxy this server cannot authenticate to, while the sign-in page on the same host means this one route is blocked even though the credential is fine. Some instances block /time_entries.json alone; when a projectId is given the call retries that project on its own route and says so, so prefer naming a project over filtering a workspace-wide read. A 403 here does NOT establish that the account lacks view_time_entries — Redmine answers 403 for a disabled project module and for a proxy or plugin rule on this route too; if the same account can see the data in the Redmine web UI, the permission is not the problem.',
   parameters: listTimeEntriesSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to list time entries', session, log, client => opListTimeEntries(client, args, log), { permission: 'view_time_entries' }),
+    withRuledRedmineClient('listTimeEntries', 'Failed to list time entries', session, log, client => opListTimeEntries(client, args, log), { permission: 'view_time_entries' }),
 });
 
 redmineServer.addTool({
@@ -351,7 +351,7 @@ redmineServer.addTool({
   description: 'Retrieve one Redmine time entry by ID.',
   parameters: getTimeEntrySchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to fetch time entry', session, log, client => opGetTimeEntry(client, args, log), { permission: 'view_time_entries' }),
+    withRuledRedmineClient('getTimeEntry', 'Failed to fetch time entry', session, log, client => opGetTimeEntry(client, args, log), { permission: 'view_time_entries' }),
 });
 
 redmineServer.addTool({
@@ -360,7 +360,7 @@ redmineServer.addTool({
   description: 'Log time against a Redmine issue or project. Pass exactly one of issueId or projectId. Most instances require activityId — call listTimeEntryActivities if you do not have it.',
   parameters: createTimeEntrySchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to create time entry', session, log, client => opCreateTimeEntry(client, args, log), { permission: 'log_time' }),
+    withRuledRedmineClient('createTimeEntry', 'Failed to create time entry', session, log, client => opCreateTimeEntry(client, args, log), { permission: 'log_time' }),
 });
 
 redmineServer.addTool({
@@ -369,7 +369,7 @@ redmineServer.addTool({
   description: 'Update an existing Redmine time entry. Fields you omit are left untouched.',
   parameters: updateTimeEntrySchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to update time entry', session, log, client => opUpdateTimeEntry(client, args, log)),
+    withRuledRedmineClient('updateTimeEntry', 'Failed to update time entry', session, log, client => opUpdateTimeEntry(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -378,7 +378,7 @@ redmineServer.addTool({
   description: 'Permanently delete a Redmine time entry. This cannot be undone.',
   parameters: deleteTimeEntrySchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to delete time entry', session, log, client => opDeleteTimeEntry(client, args, log)),
+    withRuledRedmineClient('deleteTimeEntry', 'Failed to delete time entry', session, log, client => opDeleteTimeEntry(client, args, log)),
 });
 
 // ==================== Wiki ====================
@@ -389,7 +389,7 @@ redmineServer.addTool({
   description: "List the titles in a Redmine project's wiki. Page bodies are not included — call getWikiPage for one.",
   parameters: listWikiPagesSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to list wiki pages', session, log, client => opListWikiPages(client, args, log), { permission: 'view_wiki_pages' }),
+    withRuledRedmineClient('listWikiPages', 'Failed to list wiki pages', session, log, client => opListWikiPages(client, args, log), { permission: 'view_wiki_pages' }),
 });
 
 redmineServer.addTool({
@@ -398,7 +398,7 @@ redmineServer.addTool({
   description: 'Retrieve one Redmine wiki page with its full text. Pass `version` to read a historical revision.',
   parameters: getWikiPageSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to fetch wiki page', session, log, client => opGetWikiPage(client, args, log), { permission: 'view_wiki_pages' }),
+    withRuledRedmineClient('getWikiPage', 'Failed to fetch wiki page', session, log, client => opGetWikiPage(client, args, log), { permission: 'view_wiki_pages' }),
 });
 
 redmineServer.addTool({
@@ -407,7 +407,7 @@ redmineServer.addTool({
   description: 'Create or replace a Redmine wiki page. Redmine uses one endpoint for both — a title that does not exist yet is created. `text` REPLACES the whole page body, so read it first if you mean to edit rather than overwrite.',
   parameters: updateWikiPageSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to update wiki page', session, log, client => opUpdateWikiPage(client, args, log)),
+    withRuledRedmineClient('updateWikiPage', 'Failed to update wiki page', session, log, client => opUpdateWikiPage(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -416,7 +416,7 @@ redmineServer.addTool({
   description: 'Permanently delete a Redmine wiki page and every revision of it. Child pages are attached to its parent rather than deleted.',
   parameters: deleteWikiPageSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to delete wiki page', session, log, client => opDeleteWikiPage(client, args, log)),
+    withRuledRedmineClient('deleteWikiPage', 'Failed to delete wiki page', session, log, client => opDeleteWikiPage(client, args, log)),
 });
 
 // ==================== Versions ====================
@@ -427,7 +427,7 @@ redmineServer.addTool({
   description: 'List the versions (milestones / target releases) of a Redmine project, including versions shared from other projects.',
   parameters: listVersionsSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to list versions', session, log, client => opListVersions(client, args, log)),
+    withRuledRedmineClient('listVersions', 'Failed to list versions', session, log, client => opListVersions(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -436,7 +436,7 @@ redmineServer.addTool({
   description: 'Retrieve one Redmine version by ID.',
   parameters: getVersionSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to fetch version', session, log, client => opGetVersion(client, args, log)),
+    withRuledRedmineClient('getVersion', 'Failed to fetch version', session, log, client => opGetVersion(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -445,7 +445,7 @@ redmineServer.addTool({
   description: 'Create a version (milestone / target release) in a Redmine project.',
   parameters: createVersionSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to create version', session, log, client => opCreateVersion(client, args, log)),
+    withRuledRedmineClient('createVersion', 'Failed to create version', session, log, client => opCreateVersion(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -454,7 +454,7 @@ redmineServer.addTool({
   description: 'Update a Redmine version. Fields you omit are left untouched.',
   parameters: updateVersionSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to update version', session, log, client => opUpdateVersion(client, args, log)),
+    withRuledRedmineClient('updateVersion', 'Failed to update version', session, log, client => opUpdateVersion(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -463,7 +463,7 @@ redmineServer.addTool({
   description: 'Permanently delete a Redmine version. Redmine refuses (422) while any blocker remains: issues that target it (reassign or clear their target version), a custom field value referencing it (clear it), or files attached to it (delete them).',
   parameters: deleteVersionSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to delete version', session, log, client => opDeleteVersion(client, args, log)),
+    withRuledRedmineClient('deleteVersion', 'Failed to delete version', session, log, client => opDeleteVersion(client, args, log)),
 });
 
 // ==================== Issue categories ====================
@@ -474,7 +474,7 @@ redmineServer.addTool({
   description: 'List the issue categories defined on a Redmine project. Their IDs are what createIssue/updateIssue take as categoryId.',
   parameters: listIssueCategoriesSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to list issue categories', session, log, client => opListIssueCategories(client, args, log)),
+    withRuledRedmineClient('listIssueCategories', 'Failed to list issue categories', session, log, client => opListIssueCategories(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -483,7 +483,7 @@ redmineServer.addTool({
   description: 'Create an issue category in a Redmine project.',
   parameters: createIssueCategorySchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to create issue category', session, log, client => opCreateIssueCategory(client, args, log)),
+    withRuledRedmineClient('createIssueCategory', 'Failed to create issue category', session, log, client => opCreateIssueCategory(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -492,7 +492,7 @@ redmineServer.addTool({
   description: 'Delete a Redmine issue category. Issues in it are not deleted — pass reassignToId to move them to another category, otherwise their category is cleared.',
   parameters: deleteIssueCategorySchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to delete issue category', session, log, client => opDeleteIssueCategory(client, args, log)),
+    withRuledRedmineClient('deleteIssueCategory', 'Failed to delete issue category', session, log, client => opDeleteIssueCategory(client, args, log)),
 });
 
 // ==================== Memberships ====================
@@ -503,7 +503,7 @@ redmineServer.addTool({
   description: 'List the members of a Redmine project with their roles. This is the reliable way to find user IDs for assignment without administrator rights, since listUsers is admin-only.',
   parameters: listMembershipsSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to list project members', session, log, client => opListMemberships(client, args, log)),
+    withRuledRedmineClient('listMemberships', 'Failed to list project members', session, log, client => opListMemberships(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -512,7 +512,7 @@ redmineServer.addTool({
   description: 'Add a user or group to a Redmine project with one or more roles.',
   parameters: createMembershipSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to add project member', session, log, client => opCreateMembership(client, args, log)),
+    withRuledRedmineClient('createMembership', 'Failed to add project member', session, log, client => opCreateMembership(client, args, log)),
 });
 
 redmineServer.addTool({
@@ -521,7 +521,7 @@ redmineServer.addTool({
   description: 'Remove a member from a Redmine project by membership ID (from listMemberships — NOT a user ID).',
   parameters: deleteMembershipSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to remove project member', session, log, client => opDeleteMembership(client, args, log)),
+    withRuledRedmineClient('deleteMembership', 'Failed to remove project member', session, log, client => opDeleteMembership(client, args, log)),
 });
 
 // ==================== Lookups ====================
@@ -532,7 +532,7 @@ redmineServer.addTool({
   description: 'List the Redmine trackers (Bug, Feature, Support, …). Their IDs are what createIssue takes as trackerId.',
   parameters: listTrackersSchema,
   execute: (_args, { log, session }) =>
-    withRedmineClient('Failed to list trackers', session, log, client => opListTrackers(client, log)),
+    withRuledRedmineClient('listTrackers', 'Failed to list trackers', session, log, client => opListTrackers(client, log)),
 });
 
 redmineServer.addTool({
@@ -541,7 +541,7 @@ redmineServer.addTool({
   description: 'List every Redmine issue status, flagging which ones count as closed. Their IDs are what updateIssue takes as statusId.',
   parameters: listIssueStatusesSchema,
   execute: (_args, { log, session }) =>
-    withRedmineClient('Failed to list issue statuses', session, log, client => opListIssueStatuses(client, log)),
+    withRuledRedmineClient('listIssueStatuses', 'Failed to list issue statuses', session, log, client => opListIssueStatuses(client, log)),
 });
 
 redmineServer.addTool({
@@ -550,7 +550,7 @@ redmineServer.addTool({
   description: 'List the Redmine issue priorities (Low, Normal, High, …), flagging the default. Their IDs are what createIssue takes as priorityId.',
   parameters: listIssuePrioritiesSchema,
   execute: (_args, { log, session }) =>
-    withRedmineClient('Failed to list issue priorities', session, log, client => opListIssuePriorities(client, log)),
+    withRuledRedmineClient('listIssuePriorities', 'Failed to list issue priorities', session, log, client => opListIssuePriorities(client, log)),
 });
 
 redmineServer.addTool({
@@ -559,7 +559,7 @@ redmineServer.addTool({
   description: 'List the Redmine time-tracking activities (Development, Design, …), flagging the default. Their IDs are what createTimeEntry takes as activityId.',
   parameters: listTimeEntryActivitiesSchema,
   execute: (_args, { log, session }) =>
-    withRedmineClient('Failed to list time entry activities', session, log, client => opListTimeEntryActivities(client, log)),
+    withRuledRedmineClient('listTimeEntryActivities', 'Failed to list time entry activities', session, log, client => opListTimeEntryActivities(client, log)),
 });
 
 redmineServer.addTool({
@@ -568,7 +568,7 @@ redmineServer.addTool({
   description: 'List the custom fields defined on this Redmine, with the `cf_<id>` filter key for each one that is filterable. Requires administrator rights. Call this before using the customFields filter on listIssues.',
   parameters: listCustomFieldsSchema,
   execute: (_args, { log, session }) =>
-    withRedmineClient('Failed to list custom fields', session, log, client => opListCustomFields(client, log), { adminOnly: true }),
+    withRuledRedmineClient('listCustomFields', 'Failed to list custom fields', session, log, client => opListCustomFields(client, log), { adminOnly: true }),
 });
 
 // ==================== Search ====================
@@ -579,5 +579,5 @@ redmineServer.addTool({
   description: 'Full-text search across Redmine issues, wiki pages, news, documents and messages. Scope it with projectId, or narrow the object types with the boolean flags.',
   parameters: searchRedmineSchema,
   execute: (args, { log, session }) =>
-    withRedmineClient('Failed to search Redmine', session, log, client => opSearchRedmine(client, args, log)),
+    withRuledRedmineClient('searchRedmine', 'Failed to search Redmine', session, log, client => opSearchRedmine(client, args, log)),
 });

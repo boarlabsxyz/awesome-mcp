@@ -1,0 +1,51 @@
+/* Common Line public notices and value-validation form. */
+.beta-bar { background:var(--sage); color:var(--ink); border-bottom:1px solid var(--rule); text-align:center; padding:.55rem 1rem; font:400 .8125rem/1.5 var(--sans); }
+.beta-bar strong { font-weight:600; }
+.beta-bar a,.cookie-note a { color:var(--green); text-decoration:underline; }
+.cookie-note { position:fixed; z-index:200; bottom:1rem; left:1rem; right:1rem; max-width:42rem; margin-inline:auto; display:flex; align-items:center; gap:1rem; padding:1rem 1.25rem; background:var(--chalk); border:1px solid var(--green); color:var(--ink); font:400 .875rem/1.65 var(--sans); }
+.cookie-note[hidden] { display:none!important; }
+.cookie-note button { flex:none; min-width:44px; min-height:44px; padding:.5rem 1rem; font:600 .875rem/1.5 var(--sans); background:var(--green); color:var(--chalk); border:1px solid var(--green); cursor:pointer; }
+.cookie-note button:hover { background:var(--ink); }
+.cookie-note :focus-visible { outline:3px solid var(--green); outline-offset:4px; }
+.hero h1 { max-width:18ch; }
+.hero-note { display:block; margin-top:1.5rem; font-size:.875rem; line-height:1.65; color:var(--muted); }
+.data-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:2rem; }
+.ask-layout { grid-template-columns:1fr 1.5fr; }
+.ask-layout>div>p:last-child { max-width:38ch; }
+.ask-form { min-width:0; }
+.ask-form .field-row { display:grid; grid-template-columns:1fr 1fr; gap:1.25rem; }
+.ask-form .field { margin-bottom:1.5rem; }
+.ask-form .field>label,.ask-form legend { display:block; margin-bottom:.5rem; font-size:.9375rem; font-weight:600; }
+.ask-form .optional { font-weight:400; color:var(--muted); }
+.ask-form .field input,.ask-form textarea { width:100%; font:1rem/1.5 var(--sans); color:var(--ink); background:var(--paper); border:1px solid var(--muted); padding:.75rem; border-radius:0; }
+.ask-form textarea { resize:vertical; }
+.ask-form .picks { min-width:0; padding:0; margin:0 0 1.5rem; border:0; }
+.pick-list { display:flex; flex-wrap:wrap; gap:.625rem; }
+.pick { position:relative; display:inline-flex; max-width:100%; cursor:pointer; }
+.pick input { position:absolute; width:1px; height:1px; min-width:0; min-height:0; padding:0; margin:0; opacity:0; }
+.pick span { display:flex; align-items:center; min-height:44px; padding:.5rem .875rem; border:1px solid var(--green); border-radius:1.5rem; font-size:.875rem; color:var(--green); background:var(--chalk); }
+.pick input:checked+span { background:var(--green); color:var(--chalk); }
+.pick input:checked+span::before { content:'✓'; margin-right:.375rem; }
+.pick input:focus-visible+span { outline:3px solid var(--green); outline-offset:4px; }
+.ask-actions { display:flex; align-items:center; flex-wrap:wrap; gap:1rem; }
+.ask-status { color:var(--green); }
+.ask-status.is-error { color:var(--ink); font-weight:600; }
+.ask-form .fine-print { margin-top:1rem; color:var(--muted); font-size:.875rem; }
+@media(max-width:900px) { .ask-layout { grid-template-columns:1fr; } }
+@media(max-width:620px) { .data-grid,.ask-form .field-row { grid-template-columns:1fr; } .cookie-note { align-items:flex-start; padding:1rem; } .hero h1 { font-size:2.75rem; } }
+@media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto!important; } *,*::before,*::after { animation:none!important; transition:none!important; } }
+
+/* Mobile-menu sign-up link; desktop already has the header button */
+.cl-nav .nav-cta{display:none}
+@media(max-width:1250px){.cl-nav .nav-cta{display:inline-flex;font-weight:700}}
+/* Compact cookie notice in the corner, so it never sits on a primary button */
+.cookie-note{left:auto;right:16px;bottom:16px;max-width:360px;padding:.6rem .8rem;font-size:.8rem;gap:.6rem}
+@media(max-width:640px){.cookie-note{left:8px;right:8px;bottom:8px;max-width:none;padding:.5rem .7rem;font-size:.75rem}}
+/* Sticky header: the menu stays on screen while you scroll, on phones too.
+   public.js keeps --header-h equal to the header's real height, so anchor
+   jumps and sticky table headers land below it. */
+.cl-header { position:sticky !important; top:0; z-index:100; background:var(--paper); }
+html { scroll-padding-top:calc(var(--header-h, 96px) + 12px) !important; }
+.ct thead th { top:var(--header-h, 96px); }
+/* Phones: the cookie note sits at the end of the page instead of over buttons. */
+@media(max-width:640px){ .cookie-note{ position:static; margin:0 12px 16px; max-width:none; } }

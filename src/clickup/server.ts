@@ -57,6 +57,7 @@ import {
 import { registerMintRestBearerForCurl } from '../sharedTools/mintRestBearerForCurl.js';
 import { registerListRestEndpoints } from '../sharedTools/listRestEndpoints.js';
 import { stripTrailingSlashes } from '../util/url.js';
+import { hiddenByRulesLine, loadClickUpRules, type ClickUpRules } from './accessRules.js';
 import {
   attachmentFileName,
   attachmentTotalSize,
@@ -83,6 +84,26 @@ function getClickUpClient(session?: UserSession): ClickUpClient {
     throw new UserError('ClickUp not connected. Visit the dashboard to connect your ClickUp account.');
   }
   return new ClickUpClient(session.clickUpAccessToken);
+}
+
+/**
+ * This connection's access rules (./accessRules.ts), re-read on every call.
+ * Throws when the rule store cannot be read. The client is built only when a
+ * check needs ClickUp, so an unrestricted call makes no extra request. Every
+ * tool calls this first; write tools then call `assertWrite` before anything
+ * else, and CLICKUP_TOOL_ACCESS classifies every tool (a test enforces it).
+ */
+function clickUpRules(session?: UserSession): Promise<ClickUpRules> {
+  return loadClickUpRules(session, () => getClickUpClient(session));
+}
+
+/** Append the hidden-by-rules line to a listing, if anything was hidden. */
+function withHidden(output: string, hidden: number, noun?: string): string {
+  return withHiddenLine(output, hiddenByRulesLine(hidden, noun));
+}
+
+function withHiddenLine(output: string, line: string): string {
+  return line ? `${output}\n\n${line}` : output;
 }
 
 // The image ingest path (base64 decode, URL fetch with its per-hop SSRF guard,
@@ -114,13 +135,14 @@ clickUpServer.addTool({
   description: 'List all accessible ClickUp workspaces (teams). Returns workspace IDs needed for other operations.',
   parameters: z.object({}),
   execute: async (_args, { session }) => {
+    const rules = await clickUpRules(session);
     const client = getClickUpClient(session);
     const result = await client.getWorkspaces();
-    const teams = result.teams || [];
-    if (teams.length === 0) return 'No workspaces found.';
-    return teams.map((t: any) =>
+    const { items: teams, hidden } = await rules.filterWorkspaces(result.teams || []);
+    if (teams.length === 0) return withHidden('No workspaces found.', hidden, 'workspace');
+    return withHidden(teams.map((t: any) =>
       `Workspace: ${t.name}\n  ID: ${t.id}\n  Members: ${t.members?.length || 0}`
-    ).join('\n\n');
+    ).join('\n\n'), hidden, 'workspace');
   },
 });
 
@@ -133,13 +155,14 @@ clickUpServer.addTool({
     archived: z.boolean().optional().default(false).describe('Include archived spaces.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
     const client = getClickUpClient(session);
     const result = await client.getSpaces(args.workspaceId, args.archived);
-    const spaces = result.spaces || [];
-    if (spaces.length === 0) return 'No spaces found.';
-    return spaces.map((s: any) =>
+    const { items: spaces, hidden } = await rules.filterSpaces(result.spaces || []);
+    if (spaces.length === 0) return withHidden('No spaces found.', hidden, 'space');
+    return withHidden(spaces.map((s: any) =>
       `Space: ${s.name}\n  ID: ${s.id}\n  Private: ${s.private}\n  Statuses: ${s.statuses?.map((st: any) => st.status).join(', ') || 'none'}`
-    ).join('\n\n');
+    ).join('\n\n'), hidden, 'space');
   },
 });
 
@@ -152,13 +175,18 @@ clickUpServer.addTool({
     archived: z.boolean().optional().default(false).describe('Include archived folders.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    await rules.assertSpace(args.spaceId, 'listFolders', { navigable: true });
     const client = getClickUpClient(session);
     const result = await client.getFolders(args.spaceId, args.archived);
-    const folders = result.folders || [];
-    if (folders.length === 0) return 'No folders found in this space.';
-    return folders.map((f: any) =>
-      `Folder: ${f.name}\n  ID: ${f.id}\n  Lists: ${f.lists?.length || 0}\n  Task Count: ${f.task_count || 0}`
-    ).join('\n\n');
+    // A folder shown only for navigation comes back with its hidden lists cut
+    // and no task_count (it would count them).
+    const { items: folders, hidden } = await rules.filterFolders(result.folders || [], args.spaceId);
+    if (folders.length === 0) return withHidden('No folders found in this space.', hidden, 'folder');
+    return withHidden(folders.map((f: any) =>
+      `Folder: ${f.name}\n  ID: ${f.id}\n  Lists: ${f.lists?.length || 0}`
+      + (f.task_count === undefined && rules.restricted ? '\n  Task Count: (not shown: some lists are hidden by access rules)' : `\n  Task Count: ${f.task_count || 0}`)
+    ).join('\n\n'), hidden, 'folder');
   },
 });
 
@@ -172,18 +200,24 @@ clickUpServer.addTool({
     archived: z.boolean().optional().default(false).describe('Include archived lists.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
     const client = getClickUpClient(session);
     if (!args.folderId && !args.spaceId) {
       throw new UserError('Provide either folderId or spaceId.');
     }
+    if (args.folderId) await rules.assertFolder(args.folderId, 'listLists', { navigable: true });
+    else await rules.assertSpace(args.spaceId!, 'listLists', { navigable: true });
     const result = args.folderId
       ? await client.getListsInFolder(args.folderId, args.archived)
       : await client.getFolderlessLists(args.spaceId!, args.archived);
-    const lists = result.lists || [];
-    if (lists.length === 0) return 'No lists found.';
-    return lists.map((l: any) =>
+    const { items: lists, hidden } = await rules.filterLists(result.lists || [], {
+      folderId: args.folderId,
+      spaceId: args.folderId ? undefined : args.spaceId,
+    });
+    if (lists.length === 0) return withHidden('No lists found.', hidden, 'list');
+    return withHidden(lists.map((l: any) =>
       `List: ${l.name}\n  ID: ${l.id}\n  Task Count: ${l.task_count || 0}\n  Status: ${l.status?.status || 'none'}`
-    ).join('\n\n');
+    ).join('\n\n'), hidden, 'list');
   },
 });
 
@@ -204,15 +238,22 @@ clickUpServer.addTool({
     includeSubtasks: z.boolean().optional().default(false).describe('Include subtasks in response.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
     const client = getClickUpClient(session);
     const task = await client.getTask(args.taskId, args.includeSubtasks);
+    await rules.assertTask(task, 'getTask', { label: args.taskId });
     // Single-record tool: return the description untruncated so template/
     // summarization workflows read the whole ticket, not a 200-char fragment.
     let output = formatTask(task, { fullDescription: true });
     if (args.includeSubtasks && task.subtasks?.length) {
-      output += '\n\n  Subtasks:\n' + task.subtasks.map((st: any) =>
-        `    - ${st.name} (${st.id}) [${st.status?.status || 'unknown'}]`
-      ).join('\n');
+      // A subtask can live in another list (Subtasks in Multiple Lists).
+      const { items: subtasks, hidden } = await rules.filterTasks(task.subtasks);
+      if (subtasks.length) {
+        output += '\n\n  Subtasks:\n' + subtasks.map((st: any) =>
+          `    - ${st.name} (${st.id}) [${st.status?.status || 'unknown'}]`
+        ).join('\n');
+      }
+      output = withHidden(output, hidden, 'subtask');
     }
     return output;
   },
@@ -271,6 +312,10 @@ clickUpServer.addTool({
     closedBefore: z.string().optional().describe('Only return tasks closed at/before this time. ISO string or Unix ms. Enables auto-pagination + local date_closed filtering.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    // Every task this endpoint returns is homed in or shared into the list, so
+    // checking the list is the whole check.
+    await rules.assertList(args.listId, 'listTasks');
     const client = getClickUpClient(session);
     const win = parseCloseWindow(args.closedAfter, args.closedBefore);
     if (win.error) throw new UserError(win.error);
@@ -337,6 +382,10 @@ clickUpServer.addTool({
     ),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('createTask');
+    await rules.assertList(args.listId, 'createTask');
+    if (args.parentTaskId) await rules.assertTaskId(args.parentTaskId, 'createTask');
     const client = getClickUpClient(session);
     // `*_date_time` rides with every date: without it ClickUp drops the time of
     // day and pins the date to 04:00 workspace-local, which can also shift it to
@@ -383,6 +432,9 @@ clickUpServer.addTool({
     ...taskUpdateFields,
   }),
   execute: async (args, { session, log }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('updateTask');
+    await rules.assertTaskId(args.taskId, 'updateTask', { write: true });
     const client = getClickUpClient(session);
 
     // Re-parent input is validated before anything is sent. `parentTaskId` is
@@ -451,6 +503,7 @@ clickUpServer.addTool({
       if (!resolvedParent?.id) {
         throw new UserError(`Cannot re-parent: ClickUp returned no task for parent ID ${requestedParentId}. Nothing was changed.`);
       }
+      await rules.assertTask(resolvedParent, 'updateTask', { label: requestedParentId });
       // Cheap cycle check. One getTask only sees the candidate's immediate
       // parent and its root, so a cycle deeper than that still relies on
       // ClickUp's own rejection (wrapped below); an exhaustive guard would be an
@@ -620,6 +673,9 @@ clickUpServer.addTool({
     taskId: z.string().describe('The task ID to delete.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('deleteTask');
+    await rules.assertTaskId(args.taskId, 'deleteTask', { write: true });
     const client = getClickUpClient(session);
     await client.deleteTask(args.taskId);
     return `Task ${args.taskId} deleted successfully.`;
@@ -642,6 +698,11 @@ clickUpServer.addTool({
     ...moveTaskFields,
   }),
   execute: async (args, { session, log }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('moveTask');
+    // Both ends: the task's home list (the source) and the destination.
+    await rules.assertTaskId(args.taskId, 'moveTask', { write: true });
+    await rules.assertList(String(args.listId ?? '').trim(), 'moveTask');
     const client = getClickUpClient(session);
     const { taskId, ...moveArgs } = args;
     const out = await performMoveTask(client, taskId, moveArgs);
@@ -969,7 +1030,11 @@ clickUpServer.addTool({
     + 'Multiple Lists ClickApp). Use moveTask instead to relocate a task rather than share it into a second place.',
   parameters: MULTI_LIST_PARAMS,
   execute: async (args, { session, log }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('addTaskToList');
     const { client, taskId, listId, task, taskLabel, listLabel } = await beginMultiListWrite(session, log, args, 'add');
+    await rules.assertTask(task, 'addTaskToList', { write: true, label: taskId });
+    await rules.assertList(listId, 'addTaskToList');
 
     // Both no-op cases are reported rather than sent. ClickUp accepts them and
     // answers 200 with an empty body, so calling through would report a share
@@ -999,7 +1064,11 @@ clickUpServer.addTool({
     + 'not deleted and stays in its home list, which ClickUp will not let you remove it from.',
   parameters: MULTI_LIST_PARAMS,
   execute: async (args, { session, log }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('removeTaskFromList');
     const { client, taskId, listId, task, taskLabel, listLabel } = await beginMultiListWrite(session, log, args, 'remove');
+    await rules.assertTask(task, 'removeTaskFromList', { write: true, label: taskId });
+    await rules.assertList(listId, 'removeTaskFromList');
 
     // ClickUp documents that a task cannot be removed from its home list, so
     // this is refused with the reason instead of spending a call on a rejection
@@ -1040,6 +1109,9 @@ clickUpServer.addTool({
     notifyAll: z.boolean().optional().default(true).describe('Notify all assignees and watchers.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('addTaskComment');
+    await rules.assertTaskId(args.taskId, 'addTaskComment', { write: true });
     const client = getClickUpClient(session);
     const comment = markdownToCommentBlocks(args.commentText);
     const result = await client.addTaskComment(args.taskId, {
@@ -1078,6 +1150,8 @@ clickUpServer.addTool({
       );
     }
 
+    const rules = await clickUpRules(session);
+    await rules.assertTaskId(args.taskId, 'getTaskComments');
     const client = getClickUpClient(session);
     const scan = await client.getAllTaskComments(args.taskId, {
       limit: args.limit,
@@ -1127,6 +1201,7 @@ clickUpServer.addTool({
     })).optional().describe('Filter by custom fields.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
     const client = getClickUpClient(session);
     const parseTs = (input: string | undefined, field: string): number | undefined => {
       if (!input) return undefined;
@@ -1134,6 +1209,10 @@ clickUpServer.addTool({
       if (Number.isNaN(ts)) throw new UserError(`Invalid ${field}: ${input}`);
       return ts;
     };
+    // Narrow server-side to the allowlist when the caller did not narrow
+    // themselves; the post-filter below is the guarantee either way.
+    const callerNarrowed = !!(args.spaceIds?.length || args.projectIds?.length || args.listIds?.length);
+    const narrow = callerNarrowed ? undefined : await rules.taskSearchNarrowing();
     const result = await client.filterTeamTasks(args.workspaceId, {
       page: args.page,
       order_by: args.orderBy,
@@ -1143,9 +1222,9 @@ clickUpServer.addTool({
       assignees: args.assignees,
       statuses: args.statuses,
       tags: args.tags,
-      space_ids: args.spaceIds,
-      project_ids: args.projectIds,
-      list_ids: args.listIds,
+      space_ids: narrow?.space_ids ?? args.spaceIds,
+      project_ids: narrow?.project_ids ?? args.projectIds,
+      list_ids: narrow?.list_ids ?? args.listIds,
       date_created_gt: parseTs(args.dateCreatedGt, 'dateCreatedGt'),
       date_created_lt: parseTs(args.dateCreatedLt, 'dateCreatedLt'),
       date_updated_gt: parseTs(args.dateUpdatedGt, 'dateUpdatedGt'),
@@ -1154,9 +1233,17 @@ clickUpServer.addTool({
       due_date_lt: parseTs(args.dueDateLt, 'dueDateLt'),
       custom_fields: args.custom_fields,
     });
-    const tasks = result.tasks || [];
-    if (tasks.length === 0) return 'No tasks found matching filters.';
-    return `Found ${tasks.length} task(s):\n\n` + tasks.map((t: any) => formatTask(t)).join('\n\n');
+    const raw = result.tasks || [];
+    const { items: tasks, hidden } = await rules.filterTasks(raw);
+    // Paging runs on ClickUp's count, not ours: a page that lost tasks to the
+    // rules can be short while more pages exist.
+    const pageNote = hidden && raw.length >= 100
+      ? ` ClickUp returned a full page (${raw.length}), so request page ${(args.page ?? 0) + 1} for more.`
+      : '';
+    if (tasks.length === 0) {
+      return hidden ? `No visible tasks on this page. ${hiddenByRulesLine(hidden, 'task')}${pageNote}` : 'No tasks found matching filters.';
+    }
+    return withHidden(`Found ${tasks.length} task(s):\n\n` + tasks.map((t: any) => formatTask(t)).join('\n\n'), hidden, 'task') + pageNote;
   },
 });
 
@@ -1180,9 +1267,12 @@ clickUpServer.addTool({
     closedBefore: z.string().optional().describe('Only return tasks closed at/before this time. ISO string or Unix ms. Enables auto-pagination + local date_closed filtering.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
     const client = getClickUpClient(session);
     const win = parseCloseWindow(args.closedAfter, args.closedBefore);
     if (win.error) throw new UserError(win.error);
+    // Server-side narrowing where the allowlist allows it; the post-filter is the guarantee.
+    const narrow = await rules.taskSearchNarrowing();
 
     if (win.from !== undefined || win.to !== undefined) {
       // Pass empty query to bypass client.searchTasks's client-side name filter so
@@ -1190,7 +1280,7 @@ clickUpServer.addTool({
       // not the name-filtered subset. We re-apply the name filter after collecting.
       const { tasks, pagesScanned, hitCap } = await collectTasksInCloseWindow(
         async (page) => {
-          const res = await client.searchTasks(args.workspaceId, '', page, args.custom_fields, true);
+          const res = await client.searchTasks(args.workspaceId, '', page, args.custom_fields, true, narrow);
           return res.tasks || [];
         },
         win.from,
@@ -1198,15 +1288,18 @@ clickUpServer.addTool({
       );
       if (hitCap) throw new UserError(formatCloseWindowCapMessage(pagesScanned));
       const q = args.query.toLowerCase();
-      const filtered = args.query ? tasks.filter((t: any) => t.name?.toLowerCase().includes(q)) : tasks;
-      if (filtered.length === 0) return `No tasks found${args.query ? ` matching "${args.query}"` : ''} closed in window.`;
-      return `Found ${filtered.length} task(s) closed in window:\n\n` + filtered.map((t) => formatTask(t)).join('\n\n');
+      const matched = args.query ? tasks.filter((t: any) => t.name?.toLowerCase().includes(q)) : tasks;
+      const { items: filtered, hidden } = await rules.filterTasks(matched);
+      if (filtered.length === 0) {
+        return withHidden(`No tasks found${args.query ? ` matching "${args.query}"` : ''} closed in window.`, hidden, 'task');
+      }
+      return withHidden(`Found ${filtered.length} task(s) closed in window:\n\n` + filtered.map((t) => formatTask(t)).join('\n\n'), hidden, 'task');
     }
 
-    const result = await client.searchTasks(args.workspaceId, args.query, args.page, args.custom_fields, args.includeClosed);
-    const tasks = result.tasks || [];
-    if (tasks.length === 0) return `No tasks found${args.query ? ` matching "${args.query}"` : ''}.`;
-    return `Found ${tasks.length} task(s):\n\n` + tasks.map((t: any) => formatTask(t)).join('\n\n');
+    const result = await client.searchTasks(args.workspaceId, args.query, args.page, args.custom_fields, args.includeClosed, narrow);
+    const { items: tasks, hidden } = await rules.filterTasks(result.tasks || []);
+    if (tasks.length === 0) return withHidden(`No tasks found${args.query ? ` matching "${args.query}"` : ''}.`, hidden, 'task');
+    return withHidden(`Found ${tasks.length} task(s):\n\n` + tasks.map((t: any) => formatTask(t)).join('\n\n'), hidden, 'task');
   },
 });
 
@@ -1218,6 +1311,8 @@ clickUpServer.addTool({
     workspaceId: z.string().describe('The workspace (team) ID.'),
   }),
   execute: async (args, { session, log }) => {
+    const rules = await clickUpRules(session);
+    await rules.assertWorkspace(args.workspaceId, 'listTaskTypes');
     const client = getClickUpClient(session);
     log.info(`listTaskTypes workspace=${args.workspaceId}`);
     const result = await client.getCustomItems(args.workspaceId);
@@ -1266,6 +1361,8 @@ clickUpServer.addTool({
     listId: z.string().describe('The list ID to get custom fields for.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    await rules.assertList(args.listId, 'getAccessibleCustomFields');
     const client = getClickUpClient(session);
     const result = await client.getAccessibleCustomFields(args.listId);
     const fields = result.fields || [];
@@ -1383,6 +1480,9 @@ clickUpServer.addTool({
       + 'never as the text of one.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('setCustomFieldValue');
+    await rules.assertTaskId(args.taskId, 'setCustomFieldValue', { write: true });
     const client = getClickUpClient(session);
 
     let definition: CustomFieldDefinition | undefined;
@@ -1440,6 +1540,9 @@ clickUpServer.addTool({
     fieldId: z.string().describe('The custom field ID.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('removeCustomFieldValue');
+    await rules.assertTaskId(args.taskId, 'removeCustomFieldValue', { write: true });
     const client = getClickUpClient(session);
     await client.removeCustomFieldValue(args.taskId, args.fieldId);
     return `Custom field ${args.fieldId} removed from task ${args.taskId}.`;
@@ -1456,6 +1559,8 @@ clickUpServer.addTool({
     spaceId: z.string().describe('The space ID.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    await rules.assertSpace(args.spaceId, 'listSpaceTags', { navigable: true });
     const client = getClickUpClient(session);
     const result = await client.getSpaceTags(args.spaceId);
     const tags = result.tags || [];
@@ -1478,6 +1583,9 @@ clickUpServer.addTool({
     tagName: z.string().min(1).describe('The tag name. ClickUp will auto-create it in the task\'s space if it does not already exist.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('addTagToTask');
+    await rules.assertTaskId(args.taskId, 'addTagToTask', { write: true });
     const client = getClickUpClient(session);
     await client.addTagToTask(args.taskId, args.tagName);
     return `Tag "${args.tagName}" added to task ${args.taskId}.`;
@@ -1493,6 +1601,9 @@ clickUpServer.addTool({
     tagName: z.string().min(1).describe('The tag name to remove from the task.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('removeTagFromTask');
+    await rules.assertTaskId(args.taskId, 'removeTagFromTask', { write: true });
     const client = getClickUpClient(session);
     await client.removeTagFromTask(args.taskId, args.tagName);
     return `Tag "${args.tagName}" removed from task ${args.taskId}.`;
@@ -1507,6 +1618,8 @@ clickUpServer.addTool({
     taskId: z.string().describe('The task ID.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    await rules.assertTaskId(args.taskId, 'getTaskMembers');
     const client = getClickUpClient(session);
     const result = await client.getTaskMembers(args.taskId);
     const members = result.members || [];
@@ -1528,6 +1641,11 @@ clickUpServer.addTool({
     ...subscribeToTaskEventsFields,
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('subscribeToTaskEvents');
+    // The webhook is workspace-wide; what it captures is filtered on read
+    // (getTaskEventHistory), so the workspace only has to hold allowed items.
+    await rules.assertWorkspace(args.workspaceId, 'subscribeToTaskEvents');
     if (!session?.userId) {
       throw new UserError('subscribeToTaskEvents requires a logged-in user context.');
     }
@@ -1585,6 +1703,9 @@ clickUpServer.addTool({
     limit: z.number().int().min(1).max(2000).optional().describe('Row cap (default 500, max 2000). Narrow via `since` if you hit the cap.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    await rules.assertWorkspace(args.workspaceId, 'getTaskEventHistory');
+    if (args.taskId) await rules.assertTaskId(args.taskId, 'getTaskEventHistory');
     if (!session?.userId) {
       throw new UserError('getTaskEventHistory requires a logged-in user context.');
     }
@@ -1621,15 +1742,23 @@ clickUpServer.addTool({
       ].join('\n');
     }
 
+    // The webhook captures the whole workspace; each event's task is read to
+    // place it, and a deleted task cannot be placed, so its events are hidden.
+    const { items: events, hidden, unchecked } = await rules.filterTaskEvents(result.events);
     const header = [
-      `Found ${result.events.length} event(s) in workspace ${args.workspaceId}.`,
+      `Found ${events.length} event(s) in workspace ${args.workspaceId}.`,
       `  Event store started: ${result.eventStoreStartedAt}`,
       `  Subscription: ${result.subscription!.id} (fail_count: ${result.subscription!.failCount})`,
     ];
     if (result.warning) header.push(`  Warning: ${result.warning}`);
-    if (result.events.length === 0) return header.join('\n');
+    if (hidden) {
+      header.push(`  ${hiddenByRulesLine(hidden, 'event')}`
+        + (unchecked ? ` ${unchecked} of them were not checked (lookup limit) — narrow with since/taskId.` : '')
+        + ' Events of deleted tasks are hidden because their location cannot be checked.');
+    }
+    if (events.length === 0) return header.join('\n');
 
-    const rows = result.events.map(e => {
+    const rows = events.map(e => {
       const when = new Date(e.occurredAt).toISOString();
       const actor = e.actorUsername || e.actorId || 'unknown';
       const transition = e.field
@@ -1652,17 +1781,21 @@ clickUpServer.addTool({
     if (!session?.userId) {
       throw new UserError('listTaskEventSubscriptions requires a logged-in user context.');
     }
+    const rules = await clickUpRules(session);
     const store = await import('./taskEventStore.js');
-    const subs = await store.listSubscriptionsForUser(session.userId, _args.workspaceId);
-    if (subs.length === 0) return 'No task-event subscriptions.';
-    return subs.map(s => [
+    const all = await store.listSubscriptionsForUser(session.userId, _args.workspaceId);
+    const subs: typeof all = [];
+    for (const sub of all) if (await rules.workspaceNavigable(sub.workspaceId)) subs.push(sub);
+    const hidden = all.length - subs.length;
+    if (subs.length === 0) return withHidden('No task-event subscriptions.', hidden, 'subscription');
+    return withHidden(subs.map(s => [
       `Subscription ${s.id}`,
       `  Workspace: ${s.workspaceId}`,
       `  ClickUp webhook: ${s.clickupWebhookId}`,
       `  Events: ${s.events.join(', ')}`,
       `  Status: ${s.status} (fail_count: ${s.failCount})`,
       `  Created: ${s.createdAt}`,
-    ].join('\n')).join('\n\n');
+    ].join('\n')).join('\n\n'), hidden, 'subscription');
   },
 });
 
@@ -1677,6 +1810,8 @@ clickUpServer.addTool({
     if (!session?.userId) {
       throw new UserError('debugTaskEventSubscription requires a logged-in user context.');
     }
+    const rules = await clickUpRules(session);
+    await rules.assertWorkspace(args.workspaceId, 'debugTaskEventSubscription');
     const client = getClickUpClient(session);
     const store = await import('./taskEventStore.js');
     const baseUrl = (process.env.BASE_URL || '').replace(/\/+$/, '');
@@ -1747,6 +1882,9 @@ clickUpServer.addTool({
     workspaceId: z.string().describe('The workspace (team) ID to unsubscribe from.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('unsubscribeFromTaskEvents');
+    await rules.assertWorkspace(args.workspaceId, 'unsubscribeFromTaskEvents');
     if (!session?.userId) {
       throw new UserError('unsubscribeFromTaskEvents requires a logged-in user context.');
     }
@@ -1793,10 +1931,14 @@ clickUpServer.addTool({
     markdownContent: z.string().optional().describe('Description/content in markdown format. Takes precedence over content.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('createList');
     const client = getClickUpClient(session);
     if (!args.folderId && !args.spaceId) {
       throw new UserError('Provide either folderId or spaceId.');
     }
+    if (args.folderId) await rules.assertFolder(args.folderId, 'createList');
+    else await rules.assertSpace(args.spaceId!, 'createList');
     const data: any = {
       name: args.name,
       ...(args.markdownContent ? { markdown_content: args.markdownContent } : { content: args.content }),
@@ -1817,6 +1959,9 @@ clickUpServer.addTool({
     name: z.string().min(1).describe('Name for the new folder.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('createFolder');
+    await rules.assertSpace(args.spaceId, 'createFolder');
     const client = getClickUpClient(session);
     const folder = await client.createFolder(args.spaceId, { name: args.name });
     return `Folder created:\n  Name: ${folder.name}\n  ID: ${folder.id}`;
@@ -1833,6 +1978,9 @@ clickUpServer.addTool({
     multipleAssignees: z.boolean().optional().default(true).describe('Allow multiple assignees on tasks.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('createSpace');
+    rules.assertUnrestricted('createSpace', 'a new space would sit outside the allowed spaces, folders and lists');
     const client = getClickUpClient(session);
     const space = await client.createSpace(args.workspaceId, {
       name: args.name,
@@ -1851,6 +1999,9 @@ clickUpServer.addTool({
     ...listUpdateFields,
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('updateList');
+    await rules.assertList(args.listId, 'updateList');
     const client = getClickUpClient(session);
     const data: any = {};
     if (args.name !== undefined) data.name = args.name;
@@ -1874,6 +2025,9 @@ clickUpServer.addTool({
     listId: z.string().describe('The list ID to delete.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('deleteList');
+    await rules.assertList(args.listId, 'deleteList');
     const client = getClickUpClient(session);
     await client.deleteList(args.listId);
     return `List ${args.listId} deleted successfully.`;
@@ -1892,13 +2046,20 @@ clickUpServer.addTool({
     cursor: z.string().optional().describe('Pagination cursor from a previous response.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
     const client = getClickUpClient(session);
     const result = await client.listDocs(args.workspaceId, { limit: args.limit, cursor: args.cursor });
-    const docs = docsFromEnvelope(result);
-    if (docs.length === 0) return 'No docs found in this workspace.';
+    const { items: docs, hidden } = await rules.filterDocs(docsFromEnvelope(result));
+    if (docs.length === 0) {
+      const nextCursor = cursorFromEnvelope(result);
+      if (!hidden) return 'No docs found in this workspace.';
+      return `No visible docs on this page. ${hiddenByRulesLine(hidden, 'doc')}`
+        + (nextCursor ? `\n\n---\nMore docs available. Use cursor: "${nextCursor}"` : '');
+    }
     let output = docs.map((d: any) =>
       `Doc: ${d.name || d.title || 'Untitled'}\n  ID: ${d.id}\n  Created: ${d.date_created ? new Date(parseInt(d.date_created)).toISOString() : 'unknown'}`
     ).join('\n\n');
+    output = withHidden(output, hidden, 'doc');
     const nextCursor = cursorFromEnvelope(result);
     if (nextCursor) output += `\n\n---\nMore docs available. Use cursor: "${nextCursor}"`;
     return output;
@@ -1914,10 +2075,12 @@ clickUpServer.addTool({
     docId: z.string().describe('The doc ID.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
     const client = getClickUpClient(session);
 
     // Get doc metadata
     const doc = await client.getDoc(args.workspaceId, args.docId);
+    await rules.assertDocObject(doc, args.docId, 'getDoc');
     const parts = [
       `Doc: ${doc.name || doc.title || 'Untitled'}`,
       `  ID: ${doc.id}`,
@@ -1967,6 +2130,7 @@ clickUpServer.addTool({
     { message: 'parentType SPACE, FOLDER, or LIST requires parentId.', path: ['parentId'] },
   ),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
     const client = getClickUpClient(session);
     const scan = await client.searchAllDocs(args.workspaceId, {
       query: args.query,
@@ -1982,6 +2146,9 @@ clickUpServer.addTool({
     const warnings: string[] = [];
     if (scan.hitCap) warnings.push(`⚠ Stopped at the ${DOCS_MAX_PAGES}-page scan cap — results may be incomplete. Narrow with parentId/creator, or page manually with listDocs.`);
     if (scan.rateLimited) warnings.push('⚠ ClickUp rate-limited the scan partway through — results may be incomplete. Retry in a moment.');
+    const { items: visibleDocs, hidden } = await rules.filterDocs(scan.docs);
+    scan.docs = visibleDocs;
+    if (hidden) warnings.push(hiddenByRulesLine(hidden, 'matching doc'));
 
     if (scan.docs.length === 0) {
       const head = args.query
@@ -2006,6 +2173,9 @@ clickUpServer.addTool({
     ...createDocFields,
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('createDoc');
+    await rules.assertDocParent(args.parentId, args.parentType, 'createDoc');
     const client = getClickUpClient(session);
     const data: any = { name: args.name };
     // Note: ClickUp's createDoc API ignores the content field — content must
@@ -2055,6 +2225,8 @@ clickUpServer.addTool({
     pageId: z.string().describe('The page ID.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    await rules.assertDoc(args.workspaceId, args.docId, 'getPage');
     const client = getClickUpClient(session);
     const page = await client.getPage(args.workspaceId, args.docId, args.pageId);
     const parts = [
@@ -2083,6 +2255,8 @@ clickUpServer.addTool({
     url: z.string().describe('The attachment URL exactly as it appears in the doc or task.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertUnrestricted('getAttachmentInfo', 'an attachment URL does not say which task or doc it belongs to, so it cannot be checked against the allowed spaces, folders and lists');
     const client = getClickUpClient(session);
     const url = parseAttachmentUrl(args.url, args.workspaceId);
     if (!workspaceIsVisible(await client.getWorkspaces(), args.workspaceId)) {
@@ -2119,6 +2293,9 @@ clickUpServer.addTool({
     ...createPageFields,
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('createPage');
+    await rules.assertDoc(args.workspaceId, args.docId, 'createPage');
     const client = getClickUpClient(session);
     const data: any = {};
     if (args.name) data.name = args.name;
@@ -2140,6 +2317,9 @@ clickUpServer.addTool({
     ...editPageFields,
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('editPage');
+    await rules.assertDoc(args.workspaceId, args.docId, 'editPage');
     const client = getClickUpClient(session);
     const data: any = {};
     if (args.name) data.name = args.name;
@@ -2164,6 +2344,9 @@ clickUpServer.addTool({
     ...insertImageFields,
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('insertImageIntoPage');
+    await rules.assertDoc(args.workspaceId, args.docId, 'insertImageIntoPage');
     const client = getClickUpClient(session);
     // Fail fast if the image host isn't configured (also the base for the
     // already-hosted check below). Only the storage module reads the env.
@@ -2200,7 +2383,10 @@ clickUpServer.addTool({
     imageBase64: z.string().optional().describe('Base64-encoded image bytes (a data:...;base64, prefix is accepted and stripped). For SMALL images only — ~100KB ideal, hard limit ~1.5 MB decoded — because the payload consumes the calling model context. Provide exactly one of imageUrl or imageBase64.'),
     fileName: z.string().optional().describe('Optional filename, used only for error messages/logging. NOT used to determine the image format (magic bytes decide).'),
   }),
-  execute: async (args) => {
+  execute: async (args, { session }) => {
+    // Writes nothing to ClickUp, but it publishes an image under this
+    // connection, so read-only refuses it like any other upload.
+    (await clickUpRules(session)).assertWrite('uploadClickUpDocImage');
     // Fail fast if the image host isn't configured, before spending a fetch/decode.
     getImagePublicBaseUrl();
     assertOneImageSource(args);
@@ -2217,6 +2403,8 @@ clickUpServer.addTool({
     workspaceId: z.string().describe('The workspace (team) ID.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    await rules.assertWorkspace(args.workspaceId, 'listWorkspaceMembers');
     const client = getClickUpClient(session);
     const result = await client.getWorkspaces();
     const team = (result.teams || []).find((t: any) => String(t.id) === String(args.workspaceId));
@@ -2239,6 +2427,9 @@ clickUpServer.addTool({
     billable: z.boolean().optional().default(false).describe('Whether this time entry is billable.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('startTimeEntry');
+    await rules.assertTaskId(args.taskId, 'startTimeEntry', { write: true });
     const client = getClickUpClient(session);
     const result = await client.startTimeEntry(args.workspaceId, {
       tid: args.taskId,
@@ -2257,6 +2448,9 @@ clickUpServer.addTool({
     workspaceId: z.string().describe('The workspace (team) ID.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
+    rules.assertWrite('stopTimeEntry');
+    await rules.assertStopTimeEntry(args.workspaceId, 'stopTimeEntry');
     const client = getClickUpClient(session);
     const result = await client.stopTimeEntry(args.workspaceId);
     return `Time tracking stopped. ${result.data?.id ? 'Entry ID: ' + result.data.id : ''}`;
@@ -2274,17 +2468,22 @@ clickUpServer.addTool({
     assignee: z.string().optional().describe('Filter by user ID.'),
   }),
   execute: async (args, { session }) => {
+    const rules = await clickUpRules(session);
     const client = getClickUpClient(session);
     const result = await client.getTimeEntries(args.workspaceId, {
       start_date: args.startDate ? toClickUpTimestamp('startDate', args.startDate) : undefined,
       end_date: args.endDate ? toClickUpTimestamp('endDate', args.endDate) : undefined,
       assignee: args.assignee,
+      include_location_names: rules.restricted || undefined,
     });
-    const entries = result.data || [];
-    if (entries.length === 0) return 'No time entries found.';
-    return entries.map((e: any) => {
+    const { items: entries, hidden, unchecked } = await rules.filterTimeEntries(result.data || []);
+    const hiddenLine = hidden
+      ? `${hiddenByRulesLine(hidden, 'time entry', 'time entries')}${unchecked ? ` ${unchecked} of them were not checked (lookup limit) — narrow the date range.` : ''} Entries not attached to a task are hidden while an allowlist is set.`
+      : '';
+    if (entries.length === 0) return hidden ? `No visible time entries. ${hiddenLine}` : 'No time entries found.';
+    return withHiddenLine(entries.map((e: any) => {
       const duration = e.duration ? `${Math.round(parseInt(e.duration) / 60000)} min` : 'running';
       return `Time Entry: ${e.description || 'No description'}\n  ID: ${e.id}\n  Duration: ${duration}\n  Task: ${e.task?.name || e.task_id || 'unknown'}\n  User: ${e.user?.username || 'unknown'}`;
-    }).join('\n\n');
+    }).join('\n\n'), hiddenLine);
   },
 });

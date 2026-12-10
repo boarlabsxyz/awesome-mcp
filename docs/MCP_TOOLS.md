@@ -117,7 +117,7 @@ Source: `src/google-calendar/server.ts` — 7 tools.
 
 | Tool | Description | REST |
 |---|---|---|
-| `listCalendars` | Lists all calendars accessible to the user. | `GET /api/v1/calendars` |
+| `listCalendars` | Lists all calendars accessible to the user. If this connection allows only some calendars, the others are left out and the response says how many. | `GET /api/v1/calendars` |
 | `listEvents` | Lists events from a calendar within a specified date range. Each event with guests also reports YOUR OWN invitation response ("My response"), including needsAction when you have not answered — so invitations needing a reply can be found from one call instead of a getEvent per event. Answer them with updateEvent myResponseStatus. | `GET /api/v1/calendars/{calendarId}/events` |
 | `queryFreeBusy` | Returns busy intervals for one or more calendars (or people's email addresses) in a time range, for finding a free slot. Use listEvents for event details. | `GET /api/v1/calendars/freebusy?calendarIds={calendarIds}` |
 | `getEvent` | Gets detailed information about a specific calendar event, including every attendee's response and which attendee is you. Use updateEvent with myResponseStatus to answer the invitation. | `GET /api/v1/calendars/{calendarId}/events/{eventId}` |
@@ -160,12 +160,12 @@ Source: `src/google-gmail/server.ts` — 18 tools.
 | `sendEmail` | Send an email message. | `POST /api/v1/gmail/messages/send` |
 | `draftEmail` | Create a draft email without sending it. Set replyToMessageId to draft a reply inside that conversation. | `POST /api/v1/gmail/drafts` |
 | `readEmail` | Read the full content of an email by its message ID. | `GET /api/v1/gmail/messages/{messageId}` |
-| `searchEmails` | Search emails using Gmail query syntax (e.g., "from:user@example.com", "subject:hello", "is:unread", "newer_than:2d"). | `GET /api/v1/gmail/messages?q={query}` |
+| `searchEmails` | Search emails using Gmail query syntax (e.g., "from:user@example.com", "subject:hello", "is:unread", "newer_than:2d"). If this connection has access rules, results they hide are left out and the response says how many. | `GET /api/v1/gmail/messages?q={query}` |
 | `modifyEmail` | Modify labels on a single email message (add or remove labels). For more than one message, prefer batchModifyEmails. | `POST /api/v1/gmail/messages/{messageId}/modify` |
 | `deleteEmail` | Move an email message to the trash. | `POST /api/v1/gmail/messages/{messageId}/trash` |
 | `batchModifyEmails` | Modify labels on multiple email messages at once (single atomic request). For a single message, modifyEmail is simpler. Limit: 1000 message IDs per call. | `POST /api/v1/gmail/messages/batch-modify` |
 | `batchDeleteEmails` | Move multiple email messages to the trash. | `POST /api/v1/gmail/messages/batch-trash` |
-| `listLabels` | List all Gmail labels with their message and thread counts. | `GET /api/v1/gmail/labels` |
+| `listLabels` | List all Gmail labels with their message and thread counts. If this connection allows only some labels, the others are left out and the response says how many. | `GET /api/v1/gmail/labels` |
 | `createLabel` | Create a new Gmail label. | `POST /api/v1/gmail/labels` |
 | `updateLabel` | Update an existing Gmail label name or visibility settings. | `POST /api/v1/gmail/labels/{labelId}` |
 | `deleteLabel` | Delete a Gmail label. System labels (INBOX, SENT, etc.) cannot be deleted. | `POST /api/v1/gmail/labels/{labelId}/delete` |

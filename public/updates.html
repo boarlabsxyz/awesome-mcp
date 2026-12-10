@@ -3,26 +3,27 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#F8F6F0">
   <title>Awesome MCP - Updates</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%23F8F6F0'/%3E%3Cpath d='M10 29V17a10 10 0 0 1 20 0v12M10 20h20M20 20v10' fill='none' stroke='%23244C3E' stroke-width='5'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
-    :root { color-scheme: dark; }
+    :root { color-scheme: light; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #000;
-      color: #ededed;
+      font-family:var(--sans);
+      background: var(--paper);
+      color: var(--ink);
       min-height: 100vh;
     }
 
     /* Shared a11y scaffolding */
     :focus-visible {
-      outline: 2px solid #0070f3;
+      outline: 2px solid var(--green);
       outline-offset: 2px;
-      border-radius: 4px;
+      border-radius: 3px;
     }
     .skip-link {
       position: absolute;
@@ -34,9 +35,9 @@
       top: 8px;
       z-index: 10000;
       padding: 0.5rem 1rem;
-      background: #0070f3;
-      color: #fff;
-      border-radius: 6px;
+      background: var(--green);
+      color: var(--chalk);
+      border-radius: 3px;
       text-decoration: none;
     }
 
@@ -51,7 +52,7 @@
       align-items: center;
       margin-bottom: 3rem;
       padding: 1rem 0;
-      border-bottom: 1px solid rgba(255,255,255,0.1);
+      border-bottom: 1px solid var(--rule);
     }
     .header h1 {
       font-size: 1.5rem;
@@ -59,24 +60,24 @@
       letter-spacing: -0.02em;
     }
     .header a {
-      color: #888;
+      color: var(--muted);
       text-decoration: none;
       font-size: 0.85rem;
       padding: 0.5rem 1rem;
-      border: 1px solid rgba(255,255,255,0.15);
-      border-radius: 6px;
+      border: 1px solid var(--rule);
+      border-radius: 3px;
       transition: background-color 0.2s, color 0.2s;
       touch-action: manipulation;
     }
     .header a:hover {
-      background: #111;
-      color: #ededed;
+      background: var(--paper);
+      color: var(--ink);
     }
 
     .release {
       margin-bottom: 3rem;
       padding-bottom: 3rem;
-      border-bottom: 1px solid rgba(255,255,255,0.06);
+      border-bottom: 1px solid var(--rule);
     }
     .release:last-child {
       border-bottom: none;
@@ -96,33 +97,33 @@
     }
     .release-date {
       font-size: 0.85rem;
-      color: #666;
+      color: var(--muted);
       font-variant-numeric: tabular-nums;
     }
     .release-tag {
-      font-size: 0.7rem;
+      font-size:.875rem;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.05em;
       padding: 0.2rem 0.5rem;
-      border-radius: 4px;
+      border-radius: 3px;
     }
     .tag-feature {
-      background: rgba(0,112,243,0.15);
-      color: #0070f3;
+      background: var(--sage);
+      color: var(--green);
     }
     .tag-fix {
-      background: rgba(52,168,83,0.15);
-      color: #34a853;
+      background: var(--sage);
+      color: var(--green);
     }
     .tag-improvement {
-      background: rgba(251,188,4,0.15);
-      color: #fbbc04;
+      background: var(--sage);
+      color: var(--ink);
     }
     .release-body h3 {
       font-size: 0.85rem;
       font-weight: 600;
-      color: #888;
+      color: var(--muted);
       text-transform: uppercase;
       letter-spacing: 0.03em;
       margin: 1.25rem 0 0.5rem;
@@ -136,18 +137,18 @@
       padding-left: 1.25rem;
       margin-bottom: 0.4rem;
       font-size: 0.95rem;
-      color: #ccc;
+      color: var(--ink);
       line-height: 1.5;
     }
     .release-body li::before {
       content: '•';
       position: absolute;
       left: 0;
-      color: #444;
+      color: var(--muted);
     }
     .empty-state {
       text-align: center;
-      color: #666;
+      color: var(--muted);
       padding: 4rem 0;
       font-size: 0.95rem;
     }
@@ -160,13 +161,118 @@
         scroll-behavior: auto !important;
       }
     }
-  </style>
+  
+
+/* Common Line: shared public shell. Kept inline for drop-in pages. */
+:root { color-scheme:light; --paper:#F8F6F0; --chalk:#FFFEFA; --ink:#302723; --muted:#665C55; --green:#244C3E; --sage:#E4EBDD; --rule:#A99A8D; --serif:Georgia,'Times New Roman',serif; --sans:'Public Sans',Arial,sans-serif; }
+*,*::before,*::after { box-sizing:border-box; }
+html { scroll-padding-top:1.5rem; }
+body { margin:0; background:var(--paper); color:var(--ink); font:1rem/1.65 var(--sans); min-height:100vh; overflow-wrap:anywhere; -webkit-font-smoothing:antialiased; }
+::selection { background:var(--green); color:var(--paper); }
+a { color:var(--green); text-underline-offset:.25em; }
+button,input,select,textarea { font-family:var(--sans); }
+button,a,summary { touch-action:manipulation; }
+button { cursor:pointer; }
+button:disabled { cursor:wait; }
+:focus-visible { outline:3px solid var(--green)!important; outline-offset:4px; }
+input:focus-visible,textarea:focus-visible,select:focus-visible { outline:3px solid var(--green)!important; outline-offset:3px; }
+[hidden],.hidden { display:none!important; }
+img,svg { max-width:100%; }
+.cl-wrap { width:min(1296px,calc(100% - 112px)); margin-inline:auto; }
+.cl-header { background:var(--paper); position:relative; z-index:100; }
+.cl-header-inner { display:flex; align-items:center; gap:1.35rem; min-height:100px; border-bottom:1px solid var(--rule); }
+.cl-brand { display:inline-flex; align-items:center; flex-shrink:0; gap:.625rem; color:var(--green); text-decoration:none; }
+.cl-brand span { font:bold 1.5rem/1 var(--serif); letter-spacing:-.065em; }
+.cl-mark { display:block; width:34px; height:38px; flex-shrink:0; }
+.cl-nav { display:flex; align-items:center; gap:1.25rem; margin-left:auto; }
+.cl-nav>a,.cl-actions>a:not(.cl-button):not(.btn-primary) { color:var(--ink); font-size:.875rem; font-weight:600; text-decoration:none; padding-block:.75rem; }
+.cl-nav>a:hover,.cl-nav>a[aria-current],.cl-actions>a:not(.cl-button):hover { text-decoration:underline; }
+.cl-actions { display:flex; align-items:center; gap:1.25rem; }
+.cl-button,.cl-actions .btn-primary { display:inline-flex; align-items:center; justify-content:center; min-height:52px; width:auto; padding:.75rem 1.5rem; border:1.5px solid var(--green); border-radius:0; background:var(--green); color:var(--chalk); font:600 .9375rem/1.5 var(--sans); text-decoration:none; transition:background-color 150ms; }
+.cl-button:hover,.cl-actions .btn-primary:hover { background:var(--ink); border-color:var(--ink); }
+.cl-button.cl-small,.cl-actions .btn-primary { min-height:44px; padding:.5rem 1rem; font-size:.875rem; }
+.cl-menu { display:none; flex:none; color:var(--green); border:1px solid var(--green); background:transparent; min-height:44px; min-width:48px; font-size:.875rem; padding:.375rem .625rem; }
+.cl-footer { border-top:1px solid var(--rule); padding-block:2.25rem 1.5rem; margin-top:0; background:var(--paper); }
+.cl-footer-top { display:flex; justify-content:space-between; align-items:flex-start; gap:3rem; }
+.cl-footer-links { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:.25rem 1.5rem; max-width:50rem; }
+.cl-footer-links a { display:inline-block; color:var(--green); font-size:.875rem; padding-block:.625rem; }
+.cl-footer-bottom { margin-top:1.75rem; padding-top:1.25rem; border-top:1px solid var(--rule); display:flex; flex-wrap:wrap; justify-content:space-between; gap:.75rem; color:var(--muted); font-size:.8125rem; }
+.skip-link,.skip { position:absolute; left:1rem; top:1rem; transform:translateY(-200%); z-index:10000; background:var(--green); color:var(--chalk); padding:.75rem 1rem; }
+.skip-link:focus,.skip:focus { left:1rem; top:1rem; transform:none; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); clip-path:inset(50%); white-space:nowrap; border:0; }
+@media(max-width:1250px) {
+ .cl-wrap { width:calc(100% - 64px); }
+ .cl-header-inner { flex-wrap:wrap; gap:1.25rem; padding-block:1.125rem; min-height:88px; }
+ .cl-actions { margin-left:auto; }
+ .cl-nav { order:4; width:100%; margin:0; flex-wrap:wrap; border-top:1px solid var(--rule); padding-top:.75rem; gap:.375rem 1.75rem; }
+ .js .cl-nav { display:none; }
+ .js .cl-nav.is-open { display:flex; }
+ .js .cl-menu { display:inline-flex; align-items:center; justify-content:center; }
+}
+@media(max-width:900px) { .cl-footer-links { max-width:30rem; } }
+@media(max-width:620px) {
+ .cl-wrap { width:calc(100% - 40px); }
+ .cl-header-inner { gap:.75rem; padding-block:1rem; min-height:80px; }
+ .cl-brand { gap:.4375rem; }
+ .cl-brand span { font-size:1.25rem; }
+ .cl-mark { width:28px; height:31px; }
+ .cl-actions { gap:.75rem; }
+ .cl-actions .cl-button { display:none; }
+ .cl-actions>a:not(.cl-button):not(.btn-primary) { font-size:.8125rem; }
+ .cl-actions .btn-primary { font-size:.8125rem; padding:.375rem .5rem; }
+ .cl-menu { font-size:.8125rem; min-width:44px; padding-inline:.375rem; }
+ .cl-footer-top { flex-direction:column; gap:1.5rem; }
+ .cl-footer-links { justify-content:flex-start; max-width:none; gap:.25rem 1.375rem; }
+}
+@media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto!important; } *,*::before,*::after { animation:none!important; transition:none!important; } }
+
+
+h1,h2 { font-family:var(--serif); font-weight:400; letter-spacing:-.04em; }
+.btn-primary,.btn-add,.btn-copy,.btn-connect-google { background:var(--green); color:var(--chalk); border:1px solid var(--green); border-radius:0; }
+.btn-primary:hover:not(:disabled),.btn-add:hover,.btn-copy:hover,.btn-connect-google:hover { background:var(--ink); color:var(--chalk); }
+button,input,select,textarea,.integration-cta { min-height:44px; }
+input,select,textarea { min-width:0; max-width:100%; color:var(--ink); border:1px solid var(--muted); background:var(--chalk); padding:.625rem .75rem; font-size:1rem; accent-color:var(--green)!important; }
+input[type=checkbox],input[type=radio] { min-height:20px; min-width:20px; width:20px; height:20px; padding:0; flex-shrink:0; }
+input::placeholder,textarea::placeholder { color:var(--muted); opacity:1; }
+.btn-google-login { border-color:var(--muted); color:var(--ink); }
+.form-notice,.form-error { border-color:var(--green); }
+.form-error { border-color:var(--ink); }
+
+
+[style*="color:" i] { color:var(--muted)!important; }
+[style*="color: #dc3545" i],[style*="color: #f87171" i],[style*="color:#f87171" i] { color:var(--ink)!important; }
+[style*="color: #6ee7b7" i],[style*="color:#6ee7b7" i],[style*="color: #a78bfa" i],[style*="color: #4f8df7" i] { color:var(--green)!important; }
+[style*="color: #fbbf24" i],[style*="color: #f59e0b" i] { color:var(--ink)!important; }
+[style*="font-size: 11px"],[style*="font-size:11px"],[style*="font-size: 12px"],[style*="font-size:12px"],[style*="font-size: 13px"],[style*="font-size:13px"] { font-size:.875rem!important; }
+[style*="opacity:0.7"],[style*="opacity: 0.7"] { opacity:1!important; }
+
+.page-container { max-width:1000px; padding:4.5rem 2rem; }
+.header { padding:0 0 2.5rem; margin-bottom:3rem; align-items:flex-end; gap:1.25rem; border-color:var(--green); }
+.header h1 { font-size:clamp(3rem,5vw,4.5rem); font-weight:400; line-height:1.12; }
+.header a { border-color:var(--green); color:var(--green); border-radius:0; font-size:.9375rem; }
+.page-eyebrow { margin:0 0 1rem; text-transform:uppercase; letter-spacing:.1em; color:var(--green); font-size:.8125rem; font-weight:700; }
+.updates-lead { color:var(--muted); margin-top:1rem; }
+.release { border-color:var(--rule); padding-bottom:2.5rem; margin-bottom:2.5rem; }
+.release-version { font-size:1.75rem; color:var(--green); font-weight:400; }
+.release-header { gap:.75rem 1.25rem; }
+.release-tag { font-size:.75rem; border-radius:0; background:var(--sage); color:var(--green); }
+.release-body li { font-size:1rem; line-height:1.7; color:var(--ink); margin-bottom:.625rem; }
+.release-body h3 { font-size:.875rem; color:var(--green); letter-spacing:.06em; margin-top:1.5rem; }
+.release-date { color:var(--muted); font-size:.875rem; }
+.release-body code { font-size:.875em; overflow-wrap:anywhere; }
+@media(max-width:620px) { .page-container { padding:2.5rem 1.25rem; } .header { flex-wrap:wrap; } }
+
+</style>
+<link rel="stylesheet" href="/v2/public.css">
+<script src="/v2/public.js" defer></script>
 </head>
 <body>
+<div class="beta-bar" role="note"><strong>Public beta.</strong> Free while in beta and provided as is. Things may change. <a href="/terms">Terms</a></div>
   <a href="#main" class="skip-link">Skip to content</a>
+  <header class="cl-header"><div class="cl-wrap cl-header-inner"><a class="cl-brand" href="https://awesome-mcp.xyz/" aria-label="Awesome MCP home" translate="no"><svg class="cl-mark" viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg><span>Awesome MCP</span></a><nav class="cl-nav" id="main-nav" aria-label="Main navigation"><a href="https://awesome-mcp.xyz/#control">Control</a><a href="https://awesome-mcp.xyz/#bulk">Big data</a><a href="https://awesome-mcp.xyz/#how-it-works">How it works</a><a href="https://awesome-mcp.xyz/#ask">Ask us</a><a href="/integrations">Integrations</a><a href="https://github.com/boarlabsxyz/awesome-mcp">GitHub</a><a class="nav-cta" href="/login?mode=register">Create account</a></nav><div class="cl-actions" id="navRight"><a href="/login">Sign in</a><a class="cl-button cl-small" href="/login?mode=register">Create account</a></div><button class="cl-menu" type="button" aria-controls="main-nav" aria-expanded="false">Menu</button></div></header>
   <div class="page-container">
     <div class="header">
-      <h1>Updates</h1>
+      <div><p class="page-eyebrow">Shipped in the open</p><h1>Updates</h1><p class="updates-lead">Every release, dated and public.</p></div>
       <a href="/dashboard">Dashboard</a>
     </div>
 
@@ -174,7 +280,7 @@
       <div id="releases">
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.15.5</span>
+        <h2 class="release-version">v0.15.5</h2>
         <span class="release-date">December 3, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -193,7 +299,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.15.4</span>
+        <h2 class="release-version">v0.15.4</h2>
         <span class="release-date">November 29, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -225,7 +331,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.15.3</span>
+        <h2 class="release-version">v0.15.3</h2>
         <span class="release-date">November 23, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -257,7 +363,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.14.2</span>
+        <h2 class="release-version">v0.14.2</h2>
         <span class="release-date">November 20, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -292,7 +398,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.14.1</span>
+        <h2 class="release-version">v0.14.1</h2>
         <span class="release-date">November 13, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -328,7 +434,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.14.0</span>
+        <h2 class="release-version">v0.14.0</h2>
         <span class="release-date">November 9, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -354,7 +460,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.13.2</span>
+        <h2 class="release-version">v0.13.2</h2>
         <span class="release-date">November 4, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -368,7 +474,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.13.1</span>
+        <h2 class="release-version">v0.13.1</h2>
         <span class="release-date">November 3, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -387,7 +493,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.13.0</span>
+        <h2 class="release-version">v0.13.0</h2>
         <span class="release-date">October 30, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -409,7 +515,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.12.0</span>
+        <h2 class="release-version">v0.12.0</h2>
         <span class="release-date">October 22, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -438,7 +544,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.11.3</span>
+        <h2 class="release-version">v0.11.3</h2>
         <span class="release-date">October 15, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -452,7 +558,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.11.2</span>
+        <h2 class="release-version">v0.11.2</h2>
         <span class="release-date">October 15, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -472,7 +578,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.11.1</span>
+        <h2 class="release-version">v0.11.1</h2>
         <span class="release-date">October 13, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -494,7 +600,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.11.0</span>
+        <h2 class="release-version">v0.11.0</h2>
         <span class="release-date">October 8, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -519,7 +625,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.10.5</span>
+        <h2 class="release-version">v0.10.5</h2>
         <span class="release-date">October 3, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -540,7 +646,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.10.4</span>
+        <h2 class="release-version">v0.10.4</h2>
         <span class="release-date">October 1, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -554,7 +660,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.10.3</span>
+        <h2 class="release-version">v0.10.3</h2>
         <span class="release-date">September 29, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -575,7 +681,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.10.2</span>
+        <h2 class="release-version">v0.10.2</h2>
         <span class="release-date">September 25, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -594,7 +700,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.10.1</span>
+        <h2 class="release-version">v0.10.1</h2>
         <span class="release-date">September 23, 2026</span>
         <span class="release-tag tag-improvement">Improvement</span>
       </div>
@@ -608,7 +714,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.10.0</span>
+        <h2 class="release-version">v0.10.0</h2>
         <span class="release-date">September 23, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -628,7 +734,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.16</span>
+        <h2 class="release-version">v0.9.16</h2>
         <span class="release-date">September 17, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -643,7 +749,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.15</span>
+        <h2 class="release-version">v0.9.15</h2>
         <span class="release-date">September 8, 2026</span>
         <span class="release-tag tag-improvement">Improvement</span>
       </div>
@@ -658,7 +764,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.14</span>
+        <h2 class="release-version">v0.9.14</h2>
         <span class="release-date">September 8, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -678,7 +784,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.13</span>
+        <h2 class="release-version">v0.9.13</h2>
         <span class="release-date">September 1, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -693,7 +799,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.12</span>
+        <h2 class="release-version">v0.9.12</h2>
         <span class="release-date">August 29, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -708,7 +814,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.11</span>
+        <h2 class="release-version">v0.9.11</h2>
         <span class="release-date">August 29, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -724,7 +830,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.10</span>
+        <h2 class="release-version">v0.9.10</h2>
         <span class="release-date">August 28, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -743,7 +849,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.8</span>
+        <h2 class="release-version">v0.9.8</h2>
         <span class="release-date">August 24, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -763,7 +869,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.7</span>
+        <h2 class="release-version">v0.9.7</h2>
         <span class="release-date">August 20, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -786,7 +892,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.6</span>
+        <h2 class="release-version">v0.9.6</h2>
         <span class="release-date">August 15, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -807,7 +913,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.5</span>
+        <h2 class="release-version">v0.9.5</h2>
         <span class="release-date">August 14, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -821,7 +927,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.4</span>
+        <h2 class="release-version">v0.9.4</h2>
         <span class="release-date">August 12, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -841,7 +947,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.3</span>
+        <h2 class="release-version">v0.9.3</h2>
         <span class="release-date">August 10, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -855,7 +961,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.2</span>
+        <h2 class="release-version">v0.9.2</h2>
         <span class="release-date">August 10, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -869,7 +975,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.1</span>
+        <h2 class="release-version">v0.9.1</h2>
         <span class="release-date">August 8, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -887,7 +993,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.9.0</span>
+        <h2 class="release-version">v0.9.0</h2>
         <span class="release-date">August 8, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -910,7 +1016,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.8.5</span>
+        <h2 class="release-version">v0.8.5</h2>
         <span class="release-date">July 23, 2026</span>
         <span class="release-tag tag-improvement">Improvement</span>
       </div>
@@ -924,7 +1030,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.8.4</span>
+        <h2 class="release-version">v0.8.4</h2>
         <span class="release-date">July 22, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -942,7 +1048,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.8.3</span>
+        <h2 class="release-version">v0.8.3</h2>
         <span class="release-date">July 21, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -956,7 +1062,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.8.2</span>
+        <h2 class="release-version">v0.8.2</h2>
         <span class="release-date">July 17, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -984,7 +1090,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.8.1</span>
+        <h2 class="release-version">v0.8.1</h2>
         <span class="release-date">July 15, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -1003,7 +1109,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.8.0</span>
+        <h2 class="release-version">v0.8.0</h2>
         <span class="release-date">July 10, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -1042,7 +1148,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.7.4</span>
+        <h2 class="release-version">v0.7.4</h2>
         <span class="release-date">July 6, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -1063,7 +1169,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.7.3</span>
+        <h2 class="release-version">v0.7.3</h2>
         <span class="release-date">July 4, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -1077,7 +1183,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.7.2</span>
+        <h2 class="release-version">v0.7.2</h2>
         <span class="release-date">July 1, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -1091,7 +1197,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.7.1</span>
+        <h2 class="release-version">v0.7.1</h2>
         <span class="release-date">June 30, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -1114,7 +1220,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.7.0</span>
+        <h2 class="release-version">v0.7.0</h2>
         <span class="release-date">June 29, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -1161,7 +1267,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.6.2</span>
+        <h2 class="release-version">v0.6.2</h2>
         <span class="release-date">June 10, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
       </div>
@@ -1176,7 +1282,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.6.1</span>
+        <h2 class="release-version">v0.6.1</h2>
         <span class="release-date">May 22, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -1196,7 +1302,7 @@
 
     <div class="release">
       <div class="release-header">
-        <span class="release-version">v0.6.0</span>
+        <h2 class="release-version">v0.6.0</h2>
         <span class="release-date">May 20, 2026</span>
         <span class="release-tag tag-feature">Feature</span>
       </div>
@@ -1294,6 +1400,7 @@
     </main>
   </div>
 
+<footer class="cl-footer"><div class="cl-wrap"><div class="cl-footer-top"><a class="cl-brand" href="https://awesome-mcp.xyz/" aria-label="Awesome MCP home" translate="no"><svg class="cl-mark" viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg><span>Awesome MCP</span></a><nav class="cl-footer-links" aria-label="Footer navigation"><a href="https://awesome-mcp.xyz/">Home</a><a href="/integrations">Integrations</a><a href="https://awesome-mcp.xyz/#ask">Ask a question</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://github.com/boarlabsxyz/awesome-mcp">GitHub</a></nav></div><div class="cl-footer-bottom"><span>Built by Boar Labs · Source available under the Elastic License 2.0</span></div></div></footer>
   <script>
     (function formatDates() {
       const fmt = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -1306,5 +1413,29 @@
       });
     })();
   </script>
+
+<script>
+(() => {
+  document.documentElement.classList.add('js');
+  const menu = document.querySelector('.cl-menu');
+  const nav = document.getElementById('main-nav');
+  function closeMenu(focus = false) {
+    menu.setAttribute('aria-expanded', 'false'); menu.textContent = 'Menu'; nav.classList.remove('is-open');
+    if (focus) menu.focus();
+  }
+  menu.addEventListener('click', () => {
+    const open = menu.getAttribute('aria-expanded') !== 'true';
+    menu.setAttribute('aria-expanded', String(open)); menu.textContent = open ? 'Close' : 'Menu'; nav.classList.toggle('is-open', open);
+    // The links come before the button, so Tab from it would skip them: start on the first one.
+    if (open) nav.querySelector('a')?.focus();
+  });
+  nav.addEventListener('click', e => { if (e.target.closest('a')) closeMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') closeMenu(true); });
+})();
+</script>
+<div class="cookie-note" id="cookie-note" role="region" aria-label="Cookie notice" hidden>
+    <span>We use only the cookies needed to sign you in. No tracking or advertising. <a href="/privacy">Privacy Policy</a></span>
+    <button type="button" id="cookie-ok">OK</button>
+  </div>
 </body>
 </html>

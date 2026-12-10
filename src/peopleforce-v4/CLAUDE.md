@@ -12,10 +12,12 @@
 - No per-vacancy API restriction in v4 either.
 - **Hidden unless `PEOPLEFORCE_V4_ENABLED=true`** (strict `=== 'true'`) — seeded every boot with `isActive` set from that flag (default `false`), filtered by both catalog backends; flipping it is a restart. Seeded, not skipped, so existing connections aren't orphaned (hidden, Copy URL yields `''`); `mcp:peopleforce-v4` stays in `scopeMap.ts`, so they keep working.
 - **Salary tools are allowlist-gated** — `listPersonSalaries`/`getPersonSalary` use the same operator allowlist as v3 (see `src/peopleforce/CLAUDE.md`, `src/auth/compensationAccess.ts`). The v4 formatters have no current marker. UNVERIFIED: `getPerson` may carry pay fields when Compensation is granted (see the hint in `src/peopleforce-v4/apiHelpers.ts`); it is not gated.
+- **Access rules share v3's logic** (`src/peopleforce/accessRules.ts`, see its CLAUDE.md); v4's policies are `PEOPLEFORCE_V4_TOOL_POLICIES` in `rulesOps.ts` (no REST plane). Differences: a person is placed by the `department` on `/people` — a role that does not grant Department hides everyone under an allowlist; birthdays and the four compliance tools are refused under Hide personal fields (personnel files); objectives follow owner (individual) or department, team/division/location/company ones are hidden; engagement responses follow their department demographic, lifecycle responses their `user_id` (anonymous = hidden). **Under an allowlist every org-structure write and `createPerson` is refused** (a new person cannot be given a department in v4); `updatePerson` needs the person inside. `formatPerson` names rule-stripped fields as such, never as "not granted by the role". UNVERIFIED live.
 
 ## Source Files
 
 | File | Contains |
 |------|----------|
 | `src/peopleforce-v4/server.ts` | v4 tool definitions (service-account key; `PEOPLEFORCE_V4_BASE_URL`, default app.peopleforce.io/api/v4) |
+| `src/peopleforce-v4/rulesOps.ts` | v4 tool policies and `runPeopleForceV4Guarded` |
 | `src/peopleforce-v4/apiHelpers.ts` | `PeopleForceV4Client` (X-API-KEY) and the formatters that surface role-omitted rows/fields |

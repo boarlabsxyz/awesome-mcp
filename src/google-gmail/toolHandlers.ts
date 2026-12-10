@@ -3,6 +3,11 @@
 import { gmail_v1 } from 'googleapis';
 import { UserError } from 'fastmcp';
 import { createRawEmail, formatEmailList, renderEmail } from './apiHelpers.js';
+import { hiddenByRulesNote } from '../accessRules/driveScope.js';
+import {
+  assertFoundLabelVisible, assertMessageVisible, filterVisibleLabels, filterVisibleMessages, upstreamLabelIds,
+  type GmailRuleView,
+} from './accessRules.js';
 
 type LogLike = { info: (msg: string) => void; error: (msg: string) => void };
 
@@ -14,6 +19,8 @@ type ErrorCodeMap = Record<number, string>;
  * Logs the error, checks for known HTTP status codes, and throws a UserError.
  */
 function handleGmailError(error: any, log: LogLike, operation: string, codeMessages: ErrorCodeMap = {}): never {
+  // Our own refusals (access rules, argument checks) already say what happened.
+  if (error instanceof UserError) throw error;
   log.error(`Error ${operation}: ${error.message || error}`);
   const msg = codeMessages[error.code];
   if (msg) throw new UserError(msg);
@@ -133,10 +140,13 @@ export async function handleDraftEmail(
 export async function handleReadEmail(
   gmail: gmail_v1.Gmail,
   args: { messageId: string; format?: string },
-  log: LogLike
+  log: LogLike,
+  view: GmailRuleView | null = null,
 ): Promise<string> {
   log.info(`Reading email: ${args.messageId}`);
   try {
+    // Checked from labels and From alone, before the body is fetched.
+    await assertMessageVisible(gmail, view, args.messageId);
     const response = await gmail.users.messages.get({
       userId: 'me', id: args.messageId, format: args.format as any,
     });
@@ -152,15 +162,21 @@ export async function handleReadEmail(
 export async function handleSearchEmails(
   gmail: gmail_v1.Gmail,
   args: { query: string; maxResults?: number; pageToken?: string },
-  log: LogLike
+  log: LogLike,
+  view: GmailRuleView | null = null,
 ): Promise<string> {
   log.info(`Searching emails: ${args.query}`);
   try {
+    const labelIds = upstreamLabelIds(view);
     const listResponse = await gmail.users.messages.list({
       userId: 'me', q: args.query, maxResults: args.maxResults, pageToken: args.pageToken,
+      ...(labelIds ? { labelIds } : {}),
     });
     const messageIds = listResponse.data.messages || [];
-    if (messageIds.length === 0) return 'No emails found matching your search.';
+    // With one allowed label the search runs inside it, so say so: mail
+    // outside it was not searched, and is not counted as hidden either.
+    const scoped = labelIds ? `Searched only inside the one label this connection's access rules allow (${labelIds[0]}).\n` : '';
+    if (messageIds.length === 0) return `${scoped}No emails found matching your search.`;
 
     const validIds = messageIds.map(m => m.id).filter((id): id is string => !!id);
     const messages: gmail_v1.Schema$Message[] = [];
@@ -175,7 +191,14 @@ export async function handleSearchEmails(
       );
       messages.push(...results.map(r => r.data));
     }
-    let result = formatEmailList(messages);
+    // The access rules are applied to what Gmail returned: a page can come back
+    // shorter than maxResults, and says how much was hidden.
+    const { visible, hidden } = filterVisibleMessages(view, messages);
+    let result = visible.length === 0
+      ? `No visible emails on this page: ${hiddenByRulesNote(hidden)}\n`
+      : formatEmailList(visible);
+    if (visible.length > 0 && hidden > 0) result += `${hiddenByRulesNote(hidden)}\n`;
+    result = scoped + result;
     if (listResponse.data.nextPageToken) {
       result += `\n**Next page token:** ${listResponse.data.nextPageToken}`;
     }
@@ -312,15 +335,16 @@ export async function handleBatchDeleteEmails(
 
 export async function handleListLabels(
   gmail: gmail_v1.Gmail,
-  log: LogLike
+  log: LogLike,
+  view: GmailRuleView | null = null,
 ): Promise<string> {
   log.info('Listing Gmail labels');
   try {
     const response = await gmail.users.labels.list({ userId: 'me' });
-    const labels = response.data.labels || [];
-    if (labels.length === 0) return 'No labels found.';
+    const { visible: labels, hidden } = filterVisibleLabels(view, response.data.labels || []);
+    if (labels.length === 0) return hidden > 0 ? `No visible labels: ${hiddenByRulesNote(hidden)}` : 'No labels found.';
 
-    let result = `Found ${labels.length} label(s):\n\n`;
+    let result = `Found ${labels.length} label(s):\n${hidden > 0 ? `${hiddenByRulesNote(hidden)}\n` : ''}\n`;
     for (const label of labels) {
       if (!label.id) continue;
       try {
@@ -450,11 +474,14 @@ export async function performGetOrCreateLabel(
 export async function handleGetOrCreateLabel(
   gmail: gmail_v1.Gmail,
   args: { name: string },
-  log: LogLike
+  log: LogLike,
+  view: GmailRuleView | null = null,
 ): Promise<string> {
   log.info(`Getting or creating label: ${args.name}`);
   try {
-    const { label, created } = await performGetOrCreateLabel(gmail, args);
+    const found = await performGetOrCreateLabel(gmail, args);
+    assertFoundLabelVisible(view, found);
+    const { label, created } = found;
     return `Label ${created ? 'created' : 'found'}!\n\n**Name:** ${label.name}\n**ID:** ${label.id}\n**Type:** ${label.type}`;
   } catch (error: any) {
     handleGmailError(error, log, 'getting/creating label', { 403: "Permission denied." });
@@ -464,10 +491,12 @@ export async function handleGetOrCreateLabel(
 export async function handleGetAttachment(
   gmail: gmail_v1.Gmail,
   args: { messageId: string; attachmentId: string },
-  log: LogLike
+  log: LogLike,
+  view: GmailRuleView | null = null,
 ): Promise<string> {
   log.info(`Getting attachment ${args.attachmentId} from message ${args.messageId}`);
   try {
+    await assertMessageVisible(gmail, view, args.messageId);
     const response = await gmail.users.messages.attachments.get({
       userId: 'me', messageId: args.messageId, id: args.attachmentId,
     });

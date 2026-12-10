@@ -103,6 +103,7 @@ import {
   renderSuggestionThreadList,
 } from './commentReads.js';
 import { handleDriveError } from '../google-drive/driveHelpers.js';
+import { withDocsAccessRules, loadDocsRules, runDocsListing } from './accessRules.js';
 import {
   handleListGoogleDocs,
   handleSearchGoogleDocs,
@@ -199,11 +200,15 @@ process.on('unhandledRejection', (reason, promise) => {
 // MCP slug for this server instance (set via environment variable or defaults to google-docs)
 const MCP_SLUG = process.env.MCP_SLUG || 'google-docs';
 
-const server = instrumentServer(new FastMCP<UserSession>({
+// withDocsAccessRules wraps addTool INSIDE instrumentServer's wrapper, so a
+// call the connection's access rules refuse is still recorded. It must run
+// before the first tool is added (the shared tools below included); a tool
+// missing from DOCS_TOOL_ACCESS throws here, at registration.
+const server = withDocsAccessRules(instrumentServer(new FastMCP<UserSession>({
   name: 'Ultimate Google Docs & Sheets MCP Server',
   version: '1.0.0',
   authenticate: createMcpAuthenticateHandler(MCP_SLUG),
-}), 'google-docs');
+}), 'google-docs'));
 
 import { registerMintRestBearerForCurl } from '../sharedTools/mintRestBearerForCurl.js';
 import { registerListRestEndpoints } from '../sharedTools/listRestEndpoints.js';
@@ -412,7 +417,10 @@ server.addTool({
     query: z.string().optional().describe('Search query to filter documents by name or content.'),
     orderBy: z.enum(['name', 'modifiedTime', 'createdTime']).optional().default('modifiedTime').describe('Sort order for results.'),
   }).merge(SharedDriveParameters),
-  execute: async (args, { log, session }) => handleListGoogleDocs(await getDriveClient(session), args, log),
+  execute: async (args, { log, session }) => {
+    const rules = await loadDocsRules(session);
+    return runDocsListing(session, rules, await getDriveClient(session), (drive) => handleListGoogleDocs(drive, args, log));
+  },
 });
 
 server.addTool({
@@ -425,7 +433,10 @@ server.addTool({
     maxResults: z.number().int().min(1).max(50).optional().default(10).describe('Maximum number of results to return.'),
     modifiedAfter: z.string().optional().describe('Only return documents modified after this date (ISO 8601 format, e.g., "2024-01-01").'),
   }).merge(SharedDriveParameters),
-  execute: async (args, { log, session }) => handleSearchGoogleDocs(await getDriveClient(session), args, log),
+  execute: async (args, { log, session }) => {
+    const rules = await loadDocsRules(session);
+    return runDocsListing(session, rules, await getDriveClient(session), (drive) => handleSearchGoogleDocs(drive, args, log));
+  },
 });
 
 server.addTool({
@@ -436,7 +447,10 @@ server.addTool({
     maxResults: z.number().int().min(1).max(50).optional().default(10).describe('Maximum number of recent documents to return.'),
     daysBack: z.number().int().min(1).max(365).optional().default(30).describe('Only show documents modified within this many days.'),
   }).merge(SharedDriveParameters),
-  execute: async (args, { log, session }) => handleGetRecentGoogleDocs(await getDriveClient(session), args, log),
+  execute: async (args, { log, session }) => {
+    const rules = await loadDocsRules(session);
+    return runDocsListing(session, rules, await getDriveClient(session), (drive) => handleGetRecentGoogleDocs(drive, args, log));
+  },
 });
 
 server.addTool({

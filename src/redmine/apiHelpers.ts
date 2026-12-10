@@ -38,7 +38,17 @@ export const REDMINE_DEFAULT_LIMIT = 25;
 export type RedmineRef = { id?: number; name?: string };
 
 /** Pagination envelope fields present on every collection response. */
-export type RedminePage = { total_count?: number; offset?: number; limit?: number };
+export type RedminePage = {
+  total_count?: number;
+  offset?: number;
+  limit?: number;
+  /**
+   * Rows of this page the connection's access rules removed (./accessRules.ts).
+   * Set only when an allowlist filtered the page. `total_count` and `offset`
+   * stay Redmine's, so the next offset counts the hidden rows too.
+   */
+  hiddenByRules?: number;
+};
 
 export type RedmineCustomField = { id?: number; name?: string; value?: unknown; multiple?: boolean };
 
@@ -671,16 +681,27 @@ function pushKV(parts: string[], label: string, value: string | number | null | 
  * what stops a partial answer being reported as the complete one.
  */
 export function renderPageLine(page: RedminePage | undefined, shown: number): string | null {
+  const hidden = page?.hiddenByRules ?? 0;
+  const hiddenNote = hidden > 0 ? ` ${hiddenByRulesLine(hidden)}` : '';
   if (page?.total_count === undefined) {
-    return shown > 0 ? `${shown} returned.` : null;
+    return shown > 0 || hidden > 0 ? `${shown} returned.${hiddenNote}` : null;
   }
   const total = page.total_count;
   const offset = page.offset ?? 0;
   if (total === 0) return 'Showing 0 of 0.';
+  // Hidden rows still occupy Redmine's window, so the next offset counts them.
+  const returned = shown + hidden;
   const from = offset + 1;
-  const to = offset + shown;
+  const to = offset + returned;
   const more = to < total ? ` — more available; pass offset=${to} to fetch the next page.` : '';
-  return `Showing ${from}-${to} of ${total}.${more}`;
+  const range = hidden > 0 ? `Rows ${from}-${to} of ${total} (before access rules); ${shown} shown.` : `Showing ${from}-${to} of ${total}.`;
+  return `${range}${more}${hiddenNote}`;
+}
+
+/** The one line every filtered Redmine listing carries. */
+export function hiddenByRulesLine(hidden: number): string {
+  return `${hidden} row(s) on this page were hidden because they belong to projects this connection may not use ` +
+    '(Allowed projects in its Access Rules).';
 }
 
 /**
@@ -691,6 +712,13 @@ export function renderPageLine(page: RedminePage | undefined, shown: number): st
 function renderEmptyList(title: string, noun: string, page?: RedminePage): string {
   const offset = page?.offset ?? 0;
   const total = page?.total_count;
+  const hidden = page?.hiddenByRules ?? 0;
+  if (hidden > 0) {
+    // Never "No X found" when the rules hid the page: that reads as "none exist".
+    const next = offset + hidden;
+    const more = total !== undefined && next < total ? ` More may follow: pass offset=${next}.` : '';
+    return `# ${title}\n\nNo visible ${noun} on this page. ${hiddenByRulesLine(hidden)}${more}`;
+  }
   if (total !== undefined && total > 0 && offset >= total) {
     return `# ${title}\n\nNo ${noun} on this page — offset ${offset} is past the end of ${total} total. Lower the offset.`;
   }
@@ -1044,6 +1072,8 @@ export interface TimeEntryScanContext {
     projectId: string;
     reason: string;
   };
+  /** Entries the connection's access rules removed across the whole scan. */
+  hiddenByRules?: number;
 }
 
 export function formatTimeEntryList(
@@ -1070,7 +1100,11 @@ export function formatTimeEntryList(
   });
 
   const notes = [...scanNotes(items.length, scan), ...(extraNotes ?? [])];
-  if (items.length === 0) return notes.length ? `${body}\n\n${notes.join('\n')}` : body;
+  if (items.length === 0) {
+    // A scan the rules emptied must not open with "No time entries found."
+    const head = scan?.hiddenByRules ? '# Time entries\n\nNo visible time entries.' : body;
+    return notes.length ? `${head}\n\n${notes.join('\n')}` : head;
+  }
 
   const hoursLabel = scan
     ? scan.scanned.truncated || scan.perProject
@@ -1093,6 +1127,12 @@ function scanNotes(returned: number, scan?: TimeEntryScanContext): string[] {
       : [];
   }
   const notes: string[] = [];
+  if (scan.hiddenByRules) {
+    notes.push(
+      `⚠ ${scan.hiddenByRules} entr${scan.hiddenByRules === 1 ? 'y was' : 'ies were'} left out because they belong to projects ` +
+      'this connection may not use (Allowed projects in its Access Rules); the hours above do not include them.',
+    );
+  }
   if (scan.scanned.truncated) {
     notes.push(
       `⚠ The scan stopped at the ${scan.scanned.ceiling}-entry ceiling${typeof scan.scanned.total === 'number' ? ` (Redmine reported ${scan.scanned.total} matching entries in total)` : ''}. ` +

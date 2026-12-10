@@ -12,6 +12,7 @@
 
 import { UserError } from 'fastmcp';
 import { UserSession } from '../userSession.js';
+import { AccessRuleDenied } from '../accessRules/core.js';
 import { fetchHubSpotGrantedScopes, refreshHubSpotToken, HUBSPOT_TOKEN_URL } from './oauthCallback.js';
 
 const DEFAULT_BASE_URL = process.env.HUBSPOT_BASE_URL || 'https://api.hubapi.com';
@@ -43,6 +44,14 @@ export type HubSpotSearchResponse = {
   total?: number;
   results?: HubSpotObject[];
   paging?: { next?: { after?: string } };
+  /**
+   * Set only by RuledHubSpotClient (src/hubspot/ruledClient.ts): records
+   * HubSpot returned that this connection's access rules removed from
+   * `results`. `total` is HubSpot's own count and still includes them.
+   */
+  hiddenByRules?: number;
+  /** Set by RuledHubSpotClient when the rules were added to the search as filters, so records outside them were never counted. */
+  narrowedByRules?: boolean;
 };
 
 /** A HubSpot property definition (from /crm/v3/properties/{objectType}/...). */
@@ -81,7 +90,22 @@ export type HubSpotTeam = { id?: string; name?: string; userIds?: string[]; seco
 /** A deal pipeline with its ordered stages. */
 export type HubSpotPipeline = { id?: string; label?: string; displayOrder?: number; stages?: HubSpotPipelineStage[] };
 
-export type HubSpotPipelinePage = { results?: HubSpotPipeline[] };
+export type HubSpotPipelinePage = { results?: HubSpotPipeline[]; hiddenByRules?: number };
+
+/**
+ * A CRM owner (`/crm/v3/owners`, scope crm.objects.owners.read). `id` is the
+ * value records carry in `hubspot_owner_id`; `userId` is the account user's id
+ * (what listUsers shows), a different number.
+ */
+export type HubSpotOwner = {
+  id?: string | number;
+  email?: string;
+  firstName?: string;
+  lastName?: string;
+  userId?: string | number;
+  archived?: boolean;
+  teams?: Array<{ id?: string | number; name?: string; primary?: boolean }>;
+};
 
 /** Engagement (activity) object types that support create + timeline association. */
 export type HubSpotEngagementType = 'notes' | 'tasks' | 'calls' | 'meetings' | 'emails';
@@ -336,6 +360,18 @@ export class HubSpotClient {
     return this.request('PATCH', `/crm/v3/objects/tickets/${encodeURIComponent(ticketId)}`, { properties });
   }
 
+  // === Owners (crm.objects.owners.read) ===
+
+  /**
+   * One page of CRM owners. Used only to resolve the Allowed owners / Allowed
+   * teams access rules to the owner IDs records carry; no tool lists owners.
+   */
+  listOwners(input: { limit?: number; after?: string } = {}): Promise<{ results?: HubSpotOwner[]; paging?: { next?: { after?: string } } }> {
+    const q = new URLSearchParams({ limit: String(input.limit ?? 500) });
+    if (input.after) q.set('after', input.after);
+    return this.request('GET', `/crm/v3/owners?${q.toString()}`);
+  }
+
   // === Users and teams (settings.users.read / settings.users.teams.read) ===
 
   listUsers(input: { limit?: number; after?: string } = {}): Promise<{ results?: HubSpotUser[]; paging?: { next?: { after?: string } } }> {
@@ -386,6 +422,26 @@ export class HubSpotClient {
       'PUT',
       `/crm/v4/objects/${fromType}/${encodeURIComponent(fromId)}/associations/default/${toType}/${encodeURIComponent(toId)}`,
     );
+  }
+
+  /**
+   * The create-time dedupe search (createCompany / createContact): an exact
+   * EQ match. A method of its own so RuledHubSpotClient can run it WITHOUT
+   * narrowing it to the records the access rules allow: a narrowed dedupe would
+   * miss a hidden match and create a duplicate of it.
+   */
+  findExisting(objectType: 'companies' | 'contacts', filters: Array<{ propertyName: string; value: string }>): Promise<HubSpotSearchResponse> {
+    const body = eqFilterGroup(filters);
+    return objectType === 'companies' ? this.searchCompanies(body) : this.searchContacts(body);
+  }
+
+  /**
+   * Check that an activity may be attached to this record, BEFORE the activity
+   * is created (an attach refused afterwards would leave an orphan). Nothing to
+   * check without access rules; RuledHubSpotClient overrides it.
+   */
+  async assertCanAttachTo(_objectType: string, _objectId: string): Promise<void> {
+    // No access rules on a plain client.
   }
 
   // === Properties ===
@@ -992,9 +1048,25 @@ export async function withHubSpotClient<T>(
 ): Promise<T> {
   await maybeRefreshHubSpotToken(session, log);
   const client = getHubSpotClient(session);
+  return runHubSpotCall(prefix, session, log, () => fn(client));
+}
+
+/**
+ * The error contract of every HubSpot tool: an access-rule refusal passes
+ * through untouched (its own message names the rule to edit; mapHubSpotError
+ * would read its 403 as "reconnect"), a missing-scope 403 names needed vs
+ * granted scopes, anything else goes through mapHubSpotError.
+ */
+export async function runHubSpotCall<T>(
+  prefix: string,
+  session: UserSession | undefined,
+  log: HubSpotToolLog,
+  call: () => Promise<T>,
+): Promise<T> {
   try {
-    return await fn(client);
+    return await call();
   } catch (error: any) {
+    if (error instanceof AccessRuleDenied) throw error;
     // Only a missing-scope 403 earns the extra round-trip: it is the one
     // failure where the token itself holds the answer the user needs.
     const required = parseHubSpotMissingScopes(error);

@@ -20,6 +20,7 @@
 import {
   BrowserbaseClient,
   BrowserbaseSession,
+  confirmSessionEnded,
   sessionDashboardUrl,
 } from './apiHelpers.js';
 import { BrowserbaseAccessRules, assertDomainAllowed } from './accessRules.js';
@@ -55,8 +56,12 @@ export function performGetSession(
 
 export interface ReleaseResult {
   sessionId: string;
+  /** Browserbase accepted the release request. */
   released: true;
+  /** The last status Browserbase reported after the release. */
   status?: string;
+  /** true once that status is an ended one; null while it is not confirmed. */
+  billingStopped: true | null;
 }
 
 export async function performReleaseSession(
@@ -64,7 +69,8 @@ export async function performReleaseSession(
   sessionId: string,
 ): Promise<ReleaseResult> {
   const session = await client.releaseSession(sessionId);
-  return { sessionId, released: true, status: session?.status };
+  const { billingStopped, status } = await confirmSessionEnded(client, sessionId, session?.status);
+  return { sessionId, released: true, status, billingStopped };
 }
 
 export interface StartResult {

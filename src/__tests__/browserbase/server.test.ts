@@ -19,6 +19,7 @@ FastMCPModule.FastMCP.prototype.addTool = function (tool: any) {
   return origAddTool.call(this, tool);
 };
 await import('../../browserbase/server.js');
+const { __setReleaseCheckDelayForTests } = await import('../../browserbase/apiHelpers.js');
 FastMCPModule.FastMCP.prototype.addTool = origAddTool;
 
 const originalFetch = globalThis.fetch;
@@ -253,11 +254,20 @@ describe('session cost-control tools', () => {
     assert.match(await run('getBrowserSession', { sessionId: 'a' }), /This session is live/);
   });
 
-  it('forceEndBrowserSession confirms the release', async () => {
+  it('forceEndBrowserSession says billing stopped only once the session reads as ended', async () => {
+    mockBothUpstreams({ rest: { id: 'a', status: 'COMPLETED' } });
+    const text = await run('forceEndBrowserSession', { sessionId: 'a' });
+    assert.match(text, /Released session a/);
+    assert.match(text, /no longer billing/);
+  });
+
+  it('forceEndBrowserSession reports an accepted release as unconfirmed', async () => {
+    __setReleaseCheckDelayForTests(0);
     mockBothUpstreams({ rest: { id: 'a', status: 'REQUEST_RELEASE' } });
     const text = await run('forceEndBrowserSession', { sessionId: 'a' });
     assert.match(text, /Requested release of session a/);
-    assert.match(text, /no longer billing/);
+    assert.doesNotMatch(text, /no longer billing/);
+    assert.match(text, /not been confirmed stopped/);
   });
 
   it('maps an upstream 404 to an actionable message', async () => {

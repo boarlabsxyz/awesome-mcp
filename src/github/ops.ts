@@ -331,8 +331,17 @@ function statusError(message: string, status: number): UserError {
  */
 function hiddenNote(hidden: number | undefined): string[] {
   return hidden
-    ? [`Note: ${hidden} result(s) on this page are in organizations this connector's access rules exclude, and were left out. total_count still counts them, so a page can come back short or empty while more allowed results follow.`]
+    ? [`Note: ${hidden} result(s) on this page are in organizations or repositories this connector's access rules exclude, and were left out. total_count still counts them, so a page can come back short or empty while more allowed results follow.`]
     : [];
+}
+
+/** One line per repository rule that applies, for listOrganizations. */
+function repoRuleLines(client: GitHubClient): string[] {
+  const repos = client.allowedRepos;
+  return [
+    ...(repos ? [`Repository rules: only ${[...repos].sort((a, b) => a.localeCompare(b)).join(', ')} — calls into any other repository are refused, and search results from others are left out. The repository counts below still count every repository the account can read.`] : []),
+    ...(client.readOnly ? ['Read-only: every write (files, branches, issues, pull requests, repositories) is refused by this connector.'] : []),
+  ];
 }
 
 // ---- Repositories ----
@@ -929,7 +938,10 @@ export async function opListOrganizations(client: GitHubClient, _args: ListOrgan
     `GitHub account: ${found.self} (${found.selfRepos} repositories of its own)`,
     policy
       ? `Access rules: only ${[...policy].sort((a, b) => a.localeCompare(b)).join(', ')} — calls into any other owner are refused by this connector.`
-      : 'Access rules: none — this connector may reach every organization below.',
+      : client.allowedRepos || client.readOnly
+        ? 'Access rules: no organization restriction, but the rules below apply.'
+        : 'Access rules: none — this connector may reach every organization below.',
+    ...repoRuleLines(client),
     '',
   ];
   if (!found.owners.length) lines.push('No organizations found.');
@@ -959,6 +971,10 @@ export async function performListOrganizations(client: GitHubClient, _args: List
     account: found.self,
     accountRepos: found.selfRepos,
     accessRules: policy ? [...policy].sort((a, b) => a.localeCompare(b)) : null,
+    // Null when no repository list is stored. The counts in `organizations`
+    // are of every repository the account can read, not only listed ones.
+    repositoryRules: client.allowedRepos ? [...client.allowedRepos].sort((a, b) => a.localeCompare(b)) : null,
+    readOnly: client.readOnly,
     organizations: found.owners.map(o => ({ ...o, allowed: allowed(o.login) })),
     membership: found.membership,
     truncated: found.truncated,

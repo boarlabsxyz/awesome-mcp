@@ -18,12 +18,18 @@ import {
 import { batchUpdatePresentationSchema, createPresentationSchema } from './schemas.js';
 import { registerMintRestBearerForCurl } from '../sharedTools/mintRestBearerForCurl.js';
 import { registerListRestEndpoints } from '../sharedTools/listRestEndpoints.js';
+import { enforceRulesOnServer } from '../google-drive/fileRules.js';
+import { SLIDES_RULES_LABEL, SLIDES_TOOL_ACCESS } from './accessRules.js';
 
 const slidesServer = instrumentServer(new FastMCP<UserSession>({
   name: 'Google Slides MCP Server',
   version: '1.0.0',
   authenticate: createMcpAuthenticateHandler(process.env.MCP_SLUG || 'google-slides'),
 }), 'google-slides');
+
+// Access rules bind every tool registered below: the table in accessRules.ts
+// classifies each one, and a tool missing from it throws here at registration.
+enforceRulesOnServer(slidesServer, SLIDES_TOOL_ACCESS, SLIDES_RULES_LABEL);
 
 registerMintRestBearerForCurl(slidesServer);
 registerListRestEndpoints(slidesServer);

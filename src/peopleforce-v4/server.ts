@@ -30,7 +30,6 @@ import {
   PeopleForceV4Client,
   V4ListResponse,
   V4Pagination,
-  withPeopleForceV4Client,
   formatPersonList,
   formatPerson,
   formatNamedList,
@@ -62,6 +61,7 @@ import {
   COMPLIANCE_CASE_STATUS_VALUES,
   COMPLIANCE_DOCUMENT_STATUS_VALUES,
 } from './apiHelpers.js';
+import { runPeopleForceV4Guarded } from './rulesOps.js';
 
 /** Tools that return person compensation; see src/auth/compensationAccess.ts. */
 export const PEOPLEFORCE_V4_COMPENSATION_TOOLS: ReadonlySet<string> = new Set(['listPersonSalaries', 'getPersonSalary']);
@@ -119,10 +119,13 @@ function addListTool<T, A extends Record<string, unknown>>(config: {
     description: config.description + ROLE_SCOPE_NOTE,
     parameters: z.object({ ...pageArgs, ...(config.parameters ?? {}) }),
     execute: (args: any, { log, session }) =>
-      withPeopleForceV4Client(config.errorPrefix, session, log, async (client) => {
-        log.info(`${config.name} (page=${args.page ?? 1})`);
-        const res = await config.fetch(client, args);
-        return config.formatResult ? config.formatResult(res) : config.format(res.data ?? [], res.metadata);
+      runPeopleForceV4Guarded({
+        tool: config.name, errorPrefix: config.errorPrefix, session, log, args,
+        call: (client) => {
+          log.info(`${config.name} (page=${args.page ?? 1})`);
+          return config.fetch(client, args);
+        },
+        format: (res) => (config.formatResult ? config.formatResult(res) : config.format(res.data ?? [], res.metadata)),
       }),
   });
 }
@@ -142,9 +145,13 @@ function addGetTool<T>(config: {
     description: config.description,
     parameters: z.object({ id: idArg.describe(config.idLabel) }),
     execute: (args, { log, session }) =>
-      withPeopleForceV4Client(config.errorPrefix, session, log, async (client) => {
-        log.info(`${config.name} ${args.id}`);
-        return config.format(await config.fetch(client, args.id));
+      runPeopleForceV4Guarded({
+        tool: config.name, errorPrefix: config.errorPrefix, session, log, args,
+        call: (client) => {
+          log.info(`${config.name} ${args.id}`);
+          return config.fetch(client, args.id);
+        },
+        format: config.format,
       }),
   });
 }
@@ -163,10 +170,13 @@ function addPersonScopedListTool<T>(config: {
     description: config.description,
     parameters: z.object({ personId: idArg.describe('The person ID (from listPeople).') }),
     execute: (args, { log, session }) =>
-      withPeopleForceV4Client(config.errorPrefix, session, log, async (client) => {
-        log.info(`${config.name} for person ${args.personId}`);
-        const res = await config.fetch(client, args.personId);
-        return config.format(res.data ?? [], res.metadata);
+      runPeopleForceV4Guarded({
+        tool: config.name, errorPrefix: config.errorPrefix, session, log, args,
+        call: (client) => {
+          log.info(`${config.name} for person ${args.personId}`);
+          return config.fetch(client, args.personId);
+        },
+        format: (res) => config.format(res.data ?? [], res.metadata),
       }),
   });
 }
@@ -192,10 +202,13 @@ function addNamedCreateTool(config: {
     description: config.description,
     parameters: z.object({ name: z.string().min(1).describe(`Name of the new ${config.singular}.`) }),
     execute: (args, { log, session }) =>
-      withPeopleForceV4Client(`Error creating ${config.singular}`, session, log, async (client) => {
-        log.info(`${config.name} ${args.name}`);
-        const row = await config.create(client, { name: args.name });
-        return `Created ${config.singular} #${row.id ?? '?'}: ${row.name ?? '(unnamed)'}`;
+      runPeopleForceV4Guarded({
+        tool: config.name, errorPrefix: `Error creating ${config.singular}`, session, log, args,
+        call: (client) => {
+          log.info(`${config.name} ${args.name}`);
+          return config.create(client, { name: args.name });
+        },
+        format: (row) => `Created ${config.singular} #${row.id ?? '?'}: ${row.name ?? '(unnamed)'}`,
       }),
   });
 }
@@ -215,10 +228,13 @@ function addNamedUpdateTool(config: {
       name: z.string().min(1).describe(`New name for the ${config.singular}.`),
     }),
     execute: (args, { log, session }) =>
-      withPeopleForceV4Client(`Error updating ${config.singular}`, session, log, async (client) => {
-        log.info(`${config.name} ${args.id}`);
-        const row = await config.update(client, args.id, { name: args.name });
-        return `Updated ${config.singular} #${row.id ?? args.id}: ${row.name ?? '(unnamed)'}`;
+      runPeopleForceV4Guarded({
+        tool: config.name, errorPrefix: `Error updating ${config.singular}`, session, log, args,
+        call: (client) => {
+          log.info(`${config.name} ${args.id}`);
+          return config.update(client, args.id, { name: args.name });
+        },
+        format: (row) => `Updated ${config.singular} #${row.id ?? args.id}: ${row.name ?? '(unnamed)'}`,
       }),
   });
 }
@@ -264,9 +280,13 @@ peopleForceV4Server.addTool({
       .describe('Include effective_on + historical_values for historical custom fields.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceV4Client('Error getting person', session, log, async (client) => {
-      log.info(`getPerson ${args.id}`);
-      return formatPerson(await client.getPerson(args.id, args.includeHistoricalValues));
+    runPeopleForceV4Guarded({
+      tool: 'getPerson', errorPrefix: 'Error getting person', session, log, args,
+      call: (client) => {
+        log.info(`getPerson ${args.id}`);
+        return client.getPerson(args.id, args.includeHistoricalValues);
+      },
+      format: formatPerson,
     }),
 });
 
@@ -393,9 +413,13 @@ peopleForceV4Server.addTool({
     salaryId: idArg.describe('The salary record ID (from listPersonSalaries).'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceV4Client('Error getting salary record', session, log, async (client) => {
-      log.info(`getPersonSalary ${args.personId}/${args.salaryId}`);
-      return formatSalary(await client.getPersonSalary(args.personId, args.salaryId));
+    runPeopleForceV4Guarded({
+      tool: 'getPersonSalary', errorPrefix: 'Error getting salary record', session, log, args,
+      call: (client) => {
+        log.info(`getPersonSalary ${args.personId}/${args.salaryId}`);
+        return client.getPersonSalary(args.personId, args.salaryId);
+      },
+      format: formatSalary,
     }),
 });
 
@@ -740,10 +764,13 @@ peopleForceV4Server.addTool({
     'UI. Requires Edit permission on the relevant fields via the service account\'s role.',
   parameters: createPersonSchema,
   execute: (args, { log, session }) =>
-    withPeopleForceV4Client('Error creating person', session, log, async (client) => {
-      log.info(`createPerson ${args.firstName} ${args.lastName}`);
-      const person = await client.createPerson(personBody(args as Record<string, unknown>));
-      return `Created person #${person.id ?? '?'}.\n\n${formatPerson(person)}`;
+    runPeopleForceV4Guarded({
+      tool: 'createPerson', errorPrefix: 'Error creating person', session, log, args,
+      call: (client) => {
+        log.info(`createPerson ${args.firstName} ${args.lastName}`);
+        return client.createPerson(personBody(args as Record<string, unknown>));
+      },
+      format: (person) => `Created person #${person.id ?? '?'}.\n\n${formatPerson(person)}`,
     }),
 });
 
@@ -755,10 +782,13 @@ peopleForceV4Server.addTool({
     'via the service account\'s role.',
   parameters: updatePersonSchema,
   execute: (args, { log, session }) =>
-    withPeopleForceV4Client('Error updating person', session, log, async (client) => {
-      log.info(`updatePerson ${args.id}`);
-      const person = await client.updatePerson(args.id, personBody(args as Record<string, unknown>));
-      return `Updated person #${person.id ?? args.id}.\n\n${formatPerson(person)}`;
+    runPeopleForceV4Guarded({
+      tool: 'updatePerson', errorPrefix: 'Error updating person', session, log, args,
+      call: (client) => {
+        log.info(`updatePerson ${args.id}`);
+        return client.updatePerson(args.id, personBody(args as Record<string, unknown>));
+      },
+      format: (person) => `Updated person #${person.id ?? args.id}.\n\n${formatPerson(person)}`,
     }),
 });
 
@@ -773,10 +803,13 @@ peopleForceV4Server.addTool({
     managerId: z.number().int().optional().describe('Manager person ID.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceV4Client('Error creating department', session, log, async (client) => {
-      log.info(`createDepartment ${args.name}`);
-      const d = await client.createDepartment({ name: args.name, parent_id: args.parentId, manager_id: args.managerId });
-      return `Created department #${d.id ?? '?'}.\n${formatDepartmentList([d])}`;
+    runPeopleForceV4Guarded({
+      tool: 'createDepartment', errorPrefix: 'Error creating department', session, log, args,
+      call: (client) => {
+        log.info(`createDepartment ${args.name}`);
+        return client.createDepartment({ name: args.name, parent_id: args.parentId, manager_id: args.managerId });
+      },
+      format: (d) => `Created department #${d.id ?? '?'}.\n${formatDepartmentList([d])}`,
     }),
 });
 
@@ -792,10 +825,13 @@ peopleForceV4Server.addTool({
     managerId: z.number().int().optional().describe('Manager person ID.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceV4Client('Error updating department', session, log, async (client) => {
-      log.info(`updateDepartment ${args.id}`);
-      const d = await client.updateDepartment(args.id, { name: args.name, parent_id: args.parentId, manager_id: args.managerId });
-      return `Updated department #${d.id ?? args.id}.\n${formatDepartmentList([d])}`;
+    runPeopleForceV4Guarded({
+      tool: 'updateDepartment', errorPrefix: 'Error updating department', session, log, args,
+      call: (client) => {
+        log.info(`updateDepartment ${args.id}`);
+        return client.updateDepartment(args.id, { name: args.name, parent_id: args.parentId, manager_id: args.managerId });
+      },
+      format: (d) => `Updated department #${d.id ?? args.id}.\n${formatDepartmentList([d])}`,
     }),
 });
 
@@ -809,10 +845,13 @@ peopleForceV4Server.addTool({
     timeZone: z.string().optional().describe('IANA time zone, e.g. Europe/Kyiv.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceV4Client('Error creating location', session, log, async (client) => {
-      log.info(`createLocation ${args.name}`);
-      const l = await client.createLocation({ name: args.name, time_zone: args.timeZone });
-      return `Created location #${l.id ?? '?'}.\n${formatLocationList([l])}`;
+    runPeopleForceV4Guarded({
+      tool: 'createLocation', errorPrefix: 'Error creating location', session, log, args,
+      call: (client) => {
+        log.info(`createLocation ${args.name}`);
+        return client.createLocation({ name: args.name, time_zone: args.timeZone });
+      },
+      format: (l) => `Created location #${l.id ?? '?'}.\n${formatLocationList([l])}`,
     }),
 });
 
@@ -827,10 +866,13 @@ peopleForceV4Server.addTool({
     timeZone: z.string().optional().describe('IANA time zone, e.g. Europe/Kyiv.'),
   }),
   execute: (args, { log, session }) =>
-    withPeopleForceV4Client('Error updating location', session, log, async (client) => {
-      log.info(`updateLocation ${args.id}`);
-      const l = await client.updateLocation(args.id, { name: args.name, time_zone: args.timeZone });
-      return `Updated location #${l.id ?? args.id}.\n${formatLocationList([l])}`;
+    runPeopleForceV4Guarded({
+      tool: 'updateLocation', errorPrefix: 'Error updating location', session, log, args,
+      call: (client) => {
+        log.info(`updateLocation ${args.id}`);
+        return client.updateLocation(args.id, { name: args.name, time_zone: args.timeZone });
+      },
+      format: (l) => `Updated location #${l.id ?? args.id}.\n${formatLocationList([l])}`,
     }),
 });
 

@@ -26,7 +26,6 @@ import {
   COMPANY_SEARCH_PROPERTIES,
   CONTACT_SEARCH_PROPERTIES,
   DEAL_SEARCH_PROPERTIES,
-  eqFilterGroup,
   formatCompany,
   formatCompanyActivity,
   formatContact,
@@ -45,7 +44,6 @@ import {
   recentContactsSearch,
   recentDealsSearch,
   textSearch,
-  withHubSpotClient,
   type HubSpotEngagementDetail,
   type HubSpotEngagementType,
   type HubSpotObject,
@@ -55,6 +53,9 @@ import {
   type HubSpotSearchResponse,
   type RenderedThread,
 } from './apiHelpers.js';
+import { AccessRuleDenied } from '../accessRules/core.js';
+import { HUBSPOT_RULES_LABEL, withRulesNote } from './accessRules.js';
+import { withRuledHubSpotClient } from './ruledClient.js';
 
 export const hubspotServer = instrumentServer(new FastMCP<UserSession>({
   name: 'HubSpot MCP',
@@ -159,7 +160,7 @@ function addSearchTool(opts: {
     parameters: z.object(searchObjectFields(opts.label)),
     execute: (args, { log, session }) => {
       assertSearchCriteria(args);
-      return withHubSpotClient(`Failed to search ${opts.label}`, session, log, (client) => {
+      return withRuledHubSpotClient(opts.name, `Failed to search ${opts.label}`, session, log, (client) => {
         log.info(`${opts.name} query=${args.query ?? ''} filters=${args.filters?.length ?? 0}`);
         return opSearchObjects(client, opts.label, args);
       });
@@ -187,7 +188,7 @@ function addRecentListTool(opts: {
       limit: z.number().int().min(1).optional().default(10).describe(`Maximum number of ${opts.label} to return (default: 10).`),
     }),
     execute: (args, { log, session }) =>
-      withHubSpotClient(`Failed to get active ${opts.label}`, session, log, (client) => {
+      withRuledHubSpotClient(opts.name, `Failed to get active ${opts.label}`, session, log, (client) => {
         log.info(`${opts.name} limit=${args.limit}`);
         return opts.op(client, args);
       }),
@@ -209,6 +210,7 @@ const engagementAssociationShape = {
     .optional()
     .describe('Record type to attach this activity to (companies, contacts, deals, or tickets), so it shows on that timeline.'),
   associateToObjectId: z.string().optional().describe('ID of the record to attach this activity to.'),
+  ownerId: z.string().optional().describe('HubSpot owner ID to assign (hubspot_owner_id). Required when this connection\'s access rules limit owners.'),
 };
 const TARGET_MSG = 'Provide both associateToObjectType and associateToObjectId, or neither.';
 const bothOrNeitherTarget = (a: { associateToObjectType?: string; associateToObjectId?: string }) =>
@@ -452,6 +454,20 @@ export async function renderThread(
 // ===========================================================================
 
 /**
+ * The dedupe found a match, but the access rules hid every one. Nothing is
+ * created (that would duplicate a record the user has) and nothing about the
+ * match is shown: the refusal says only that it exists.
+ */
+function assertDedupeMatchVisible(search: HubSpotSearchResponse, singular: string, what: string): void {
+  if (search.results?.length || !search.hiddenByRules) return;
+  throw new AccessRuleDenied(
+    `${HUBSPOT_RULES_LABEL}: a ${singular} ${what} already exists in HubSpot but is outside this connection's access rules, ` +
+      'so nothing was created (a second one would duplicate it) and the existing one is not shown.',
+    'hidden',
+  );
+}
+
+/**
  * Create a company unless one of that name already exists.
  *
  * company_handler.py:105 — dedupe by name, then create. `created` is the
@@ -463,8 +479,9 @@ export async function performCreateCompany(
   client: HubSpotClient,
   args: { name: string; properties?: Record<string, unknown> },
 ): Promise<{ created: boolean; company: HubSpotObject | undefined }> {
-  const search = await client.searchCompanies(eqFilterGroup([{ propertyName: 'name', value: args.name }]));
+  const search = await client.findExisting('companies', [{ propertyName: 'name', value: args.name }]);
   if ((search.total ?? 0) > 0) {
+    assertDedupeMatchVisible(search, 'company', `named "${args.name}"`);
     return { created: false, company: search.results?.[0] };
   }
   // Spread caller properties first so the canonical `name` (the value we just
@@ -484,7 +501,7 @@ export async function opCreateCompany(
 // company_handler.py:193
 export async function opGetActiveCompanies(client: HubSpotClient, args: { limit: number }): Promise<string> {
   const res = await client.searchCompanies(recentCompaniesSearch(args.limit));
-  return formatObjectList(res.results ?? [], 'companies');
+  return withRulesNote(formatObjectList(res.results ?? [], 'companies'), res, 'companies', res.results?.length ?? 0);
 }
 
 export type SearchArgs = { query?: string; filters?: HubSpotSearchFilter[]; properties?: string[]; limit: number };
@@ -524,7 +541,7 @@ async function opSearchObjects(
   args: SearchArgs,
 ): Promise<string> {
   const { result, properties } = await performSearchObjects(client, label, args);
-  return formatObjectList(result.results ?? [], label, properties);
+  return withRulesNote(formatObjectList(result.results ?? [], label, properties), result, label, result.results?.length ?? 0);
 }
 
 // Search companies by free-text query and/or property filters. The primary way
@@ -570,20 +587,36 @@ export async function opUpdateCompany(
 export async function fetchCompanyActivity(
   client: HubSpotClient,
   companyId: string,
-): Promise<{ details: HubSpotEngagementDetail[]; omitted: number }> {
+): Promise<{ details: HubSpotEngagementDetail[]; omitted: number; hiddenByRules: number }> {
   const ids = await client.getCompanyEngagementIds(companyId);
   const capped = ids.slice(0, MAX_ACTIVITY_FETCH);
-  const details = await Promise.all(capped.map(id => client.getEngagementDetail(id).catch(() => null)));
-  return {
-    details: details.filter((d): d is NonNullable<typeof d> => d !== null),
-    omitted: ids.length - capped.length,
-  };
+  const settled = await Promise.allSettled(capped.map(id => client.getEngagementDetail(id)));
+  const details: HubSpotEngagementDetail[] = [];
+  let hiddenByRules = 0;
+  for (const s of settled) {
+    if (s.status === 'fulfilled') {
+      if (s.value) details.push(s.value);
+    } else if (s.reason instanceof AccessRuleDenied) {
+      // An activity the rules hide is counted; a rule that could not be
+      // applied at all (owners unreadable, an entry matching nothing) fails
+      // the whole call rather than showing an unfiltered timeline.
+      if (s.reason.reason !== 'hidden') throw s.reason;
+      hiddenByRules += 1;
+    }
+    // Any other failure on one detail is skipped, as before.
+  }
+  return { details, omitted: ids.length - capped.length, hiddenByRules };
+}
+
+/** The activity list as text, with what the access rules hid. Shared with the REST text rendering. */
+export function renderCompanyActivity(result: Awaited<ReturnType<typeof fetchCompanyActivity>>): string {
+  return withRulesNote(formatCompanyActivity(result.details, result.omitted), result, 'activities', result.details.length);
 }
 
 /** Body of the `getCompanyActivity` tool: the fetch above, rendered. */
 export async function opGetCompanyActivity(client: HubSpotClient, args: { companyId: string }): Promise<string> {
-  const { details, omitted } = await fetchCompanyActivity(client, args.companyId);
-  return formatCompanyActivity(details, omitted);
+  const result = await fetchCompanyActivity(client, args.companyId);
+  return renderCompanyActivity(result);
 }
 
 /**
@@ -604,8 +637,9 @@ export async function performCreateContact(
   if (typeof company === 'string' && company) {
     filters.push({ propertyName: 'company', value: company });
   }
-  const search = await client.searchContacts(eqFilterGroup(filters));
+  const search = await client.findExisting('contacts', filters);
   if ((search.total ?? 0) > 0) {
+    assertDedupeMatchVisible(search, 'contact', `named "${args.firstname} ${args.lastname}"`);
     return { created: false, contact: search.results?.[0] };
   }
   // Spread caller properties first so the canonical firstname/lastname/email
@@ -631,7 +665,7 @@ export async function opCreateContact(
 // contact_handler.py:179
 export async function opGetActiveContacts(client: HubSpotClient, args: { limit: number }): Promise<string> {
   const res = await client.searchContacts(recentContactsSearch(args.limit));
-  return formatObjectList(res.results ?? [], 'contacts');
+  return withRulesNote(formatObjectList(res.results ?? [], 'contacts'), res, 'contacts', res.results?.length ?? 0);
 }
 
 // Search contacts by free-text query and/or property filters. The primary way
@@ -668,7 +702,7 @@ export async function opUpdateContact(
 export async function opGetActiveDeals(client: HubSpotClient, args: { limit: number }): Promise<string> {
   const res = await client.searchDeals(recentDealsSearch(args.limit));
   // Surface amount / dealstage / closedate so pipeline questions are answerable from the list.
-  return formatObjectList(res.results ?? [], 'deals', DEAL_SEARCH_PROPERTIES);
+  return withRulesNote(formatObjectList(res.results ?? [], 'deals', DEAL_SEARCH_PROPERTIES), res, 'deals', res.results?.length ?? 0);
 }
 
 // Search deals by free-text query and/or property filters — the by-name route
@@ -706,17 +740,21 @@ export async function fetchCompanyDeals(
   requestedCount: number;
   /** The association scan hit its page bound, so associatedCount is a floor. */
   truncated: boolean;
+  /** Of the requested deals, how many this connection's access rules hid. */
+  hiddenByRules: number;
 }> {
   const { ids, truncated } = await client.getCompanyDealIds(args.companyId);
   const properties = args.properties ?? DEAL_SEARCH_PROPERTIES;
-  if (ids.length === 0) return { deals: [], properties, associatedCount: 0, requestedCount: 0, truncated };
+  if (ids.length === 0) return { deals: [], properties, associatedCount: 0, requestedCount: 0, truncated, hiddenByRules: 0 };
   const requested = ids.slice(0, args.limit);
+  const deals: HubSpotObject[] & { hiddenByRules?: number } = await client.readDealsByIds(requested, properties);
   return {
-    deals: await client.readDealsByIds(requested, properties),
+    deals: [...deals],
     properties,
     associatedCount: ids.length,
     requestedCount: requested.length,
     truncated,
+    hiddenByRules: deals.hiddenByRules ?? 0,
   };
 }
 
@@ -737,7 +775,7 @@ export function renderCompanyDeals(result: CompanyDealsResult): string {
   const note = truncated || associatedCount > requestedCount
     ? `\n\nShowing ${requestedCount} of ${total} associated deals — raise \`limit\` to see the rest.`
     : '';
-  return formatObjectList(deals, 'deals', properties) + note;
+  return withRulesNote(formatObjectList(deals, 'deals', properties) + note, result, 'deals', deals.length);
 }
 
 /** Body of the `getCompanyDeals` tool: the fetch above, rendered. */
@@ -785,13 +823,15 @@ export async function opUpdateDeal(
 export async function opListPipelines(client: HubSpotClient, args: { objectType?: 'deals' | 'tickets' }): Promise<string> {
   const objectType = args.objectType ?? 'deals';
   const page = objectType === 'deals' ? await client.listDealPipelines() : await client.listPipelines(objectType);
-  return formatPipelines(page.results ?? [], objectType === 'deals' ? 'deal' : 'ticket');
+  const kind = objectType === 'deals' ? 'deal' : 'ticket';
+  return withRulesNote(formatPipelines(page.results ?? [], kind), page, `${kind} pipelines`, page.results?.length ?? 0);
 }
 
 // --- Engagement (activity) write ops ---
 
 type EngagementArgs = {
   hs_timestamp?: string | number;
+  ownerId?: string;
   associateToObjectType?: HubSpotObjectType | 'tickets';
   associateToObjectId?: string;
 };
@@ -834,8 +874,14 @@ export async function performCreateEngagement(
   args: EngagementArgs,
   nowMs: number = Date.now(),
 ): Promise<{ engagement: HubSpotObject; association: EngagementAssociation }> {
+  // Checked before the create: a target the access rules refuse would
+  // otherwise leave an orphaned activity behind the refusal.
+  if (args.associateToObjectType && args.associateToObjectId) {
+    await client.assertCanAttachTo(args.associateToObjectType, args.associateToObjectId);
+  }
   const created = await client.createEngagement(engagementType, {
     ...properties,
+    ...(args.ownerId !== undefined ? { hubspot_owner_id: args.ownerId } : {}),
     hs_timestamp: args.hs_timestamp ?? nowMs,
   });
   if (!args.associateToObjectType || !args.associateToObjectId) {
@@ -1048,14 +1094,18 @@ export async function fetchTicketsSearch(
     filters.push({ propertyName: 'hs_pipeline_stage', operator: 'EQ', value: args.stageId });
   } else if (args.state !== 'any') {
     const want = args.state === 'open' ? 'OPEN' : 'CLOSED';
-    const pipelines = (await client.listPipelines('tickets')).results ?? [];
+    const page = await client.listPipelines('tickets');
+    const pipelines = page.results ?? [];
     stageFilter = pipelines
       .filter(p => !args.pipelineId || p.id === args.pipelineId)
       .flatMap(p => p.stages ?? [])
       .filter(s => s.metadata?.ticketState === want && s.id)
       .map(s => s.id as string);
     if (stageFilter.length === 0) {
-      throw new UserError(`No ticket pipeline stage is marked ${want}${args.pipelineId ? ` in pipeline ${args.pipelineId}` : ''}, so nothing can match state "${args.state}". Use state "any" or a stageId.`);
+      const hidden = page.hiddenByRules
+        ? ` (${page.hiddenByRules} ticket pipeline${page.hiddenByRules === 1 ? ' is' : 's are'} hidden by this connection's access rules and not considered)`
+        : '';
+      throw new UserError(`No ticket pipeline stage is marked ${want}${args.pipelineId ? ` in pipeline ${args.pipelineId}` : ''}${hidden}, so nothing can match state "${args.state}". Use state "any" or a stageId.`);
     }
     filters.push({ propertyName: 'hs_pipeline_stage', operator: 'IN', values: stageFilter });
   }
@@ -1222,6 +1272,11 @@ export async function fetchTickets(
   return client.searchTickets(body, { maxRetries: args.maxRetries, retryDelay: args.retryDelay });
 }
 
+/** A ticket search response as text, with what the access rules hid. Shared by getTickets, searchTickets and their REST text renderings. */
+export function renderTickets(res: HubSpotSearchResponse): string {
+  return withRulesNote(formatTickets(res.results ?? [], res.total, res.paging?.next?.after), res, 'tickets', res.results?.length ?? 0);
+}
+
 /** Body of the `getTickets` tool: the search above, rendered. */
 export async function opGetTickets(
   client: HubSpotClient,
@@ -1229,7 +1284,7 @@ export async function opGetTickets(
   nowMs: number = Date.now(),
 ): Promise<string> {
   const res = await fetchTickets(client, args, nowMs);
-  return formatTickets(res.results ?? [], res.total, res.paging?.next?.after);
+  return renderTickets(res);
 }
 
 /**
@@ -1313,7 +1368,7 @@ hubspotServer.addTool({
   description: 'Create a new company in HubSpot (skips creation if a company with the same name already exists).',
   parameters: createCompanySchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to create company', session, log, (client) => {
+    withRuledHubSpotClient('createCompany', 'Failed to create company', session, log, (client) => {
       log.info(`createCompany name=${args.name}`);
       return opCreateCompany(client, args);
     }),
@@ -1337,7 +1392,7 @@ hubspotServer.addTool({
     properties: z.array(z.string()).optional().describe('Optional list of properties to retrieve. If omitted, returns the default set.'),
   }),
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to get company', session, log, (client) => {
+    withRuledHubSpotClient('getCompany', 'Failed to get company', session, log, (client) => {
       log.info(`getCompany id=${args.companyId}`);
       return opGetCompany(client, args);
     }),
@@ -1349,7 +1404,7 @@ hubspotServer.addTool({
   description: 'Update an existing company record in HubSpot.',
   parameters: updateCompanySchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to update company', session, log, (client) => {
+    withRuledHubSpotClient('updateCompany', 'Failed to update company', session, log, (client) => {
       log.info(`updateCompany id=${args.companyId}`);
       return opUpdateCompany(client, args);
     }),
@@ -1363,7 +1418,7 @@ hubspotServer.addTool({
     companyId: z.string().describe('HubSpot company ID.'),
   }),
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to get company activity', session, log, (client) => {
+    withRuledHubSpotClient('getCompanyActivity', 'Failed to get company activity', session, log, (client) => {
       log.info(`getCompanyActivity id=${args.companyId}`);
       return opGetCompanyActivity(client, args);
     }),
@@ -1377,7 +1432,7 @@ hubspotServer.addTool({
   description: 'Create a new contact in HubSpot (skips creation if a matching contact already exists).',
   parameters: createContactSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to create contact', session, log, (client) => {
+    withRuledHubSpotClient('createContact', 'Failed to create contact', session, log, (client) => {
       log.info('createContact');
       return opCreateContact(client, args);
     }),
@@ -1401,7 +1456,7 @@ hubspotServer.addTool({
     properties: z.array(z.string()).optional().describe('Optional list of properties to retrieve. If omitted, returns the default set.'),
   }),
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to get contact', session, log, (client) => {
+    withRuledHubSpotClient('getContact', 'Failed to get contact', session, log, (client) => {
       log.info(`getContact id=${args.contactId}`);
       return opGetContact(client, args);
     }),
@@ -1413,7 +1468,7 @@ hubspotServer.addTool({
   description: 'Update an existing contact record in HubSpot.',
   parameters: updateContactSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to update contact', session, log, (client) => {
+    withRuledHubSpotClient('updateContact', 'Failed to update contact', session, log, (client) => {
       log.info(`updateContact id=${args.contactId}`);
       return opUpdateContact(client, args);
     }),
@@ -1451,7 +1506,7 @@ hubspotServer.addTool({
       .describe('Maximum deals to return (default 25, max 100). The total found is always reported.'),
   }),
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to get company deals', session, log, (client) => {
+    withRuledHubSpotClient('getCompanyDeals', 'Failed to get company deals', session, log, (client) => {
       log.info(`getCompanyDeals companyId=${args.companyId}`);
       return opGetCompanyDeals(client, args);
     }),
@@ -1466,7 +1521,7 @@ hubspotServer.addTool({
     properties: z.array(z.string()).optional().describe('Optional list of properties to retrieve. If omitted, returns the default set.'),
   }),
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to get deal', session, log, (client) => {
+    withRuledHubSpotClient('getDeal', 'Failed to get deal', session, log, (client) => {
       log.info(`getDeal id=${args.dealId}`);
       return opGetDeal(client, args);
     }),
@@ -1478,7 +1533,7 @@ hubspotServer.addTool({
   description: 'Create a new deal in HubSpot. Set dealstage/pipeline via properties (use listPipelines to resolve stage IDs).',
   parameters: createDealSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to create deal', session, log, (client) => {
+    withRuledHubSpotClient('createDeal', 'Failed to create deal', session, log, (client) => {
       log.info(`createDeal name=${args.dealname}`);
       return opCreateDeal(client, args);
     }),
@@ -1490,7 +1545,7 @@ hubspotServer.addTool({
   description: 'Update an existing deal record in HubSpot (e.g. move stage, change amount).',
   parameters: updateDealSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to update deal', session, log, (client) => {
+    withRuledHubSpotClient('updateDeal', 'Failed to update deal', session, log, (client) => {
       log.info(`updateDeal id=${args.dealId}`);
       return opUpdateDeal(client, args);
     }),
@@ -1504,7 +1559,7 @@ hubspotServer.addTool({
     objectType: z.enum(['deals', 'tickets']).optional().default('deals').describe('deals (default) or tickets.'),
   }),
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to list pipelines', session, log, (client) => {
+    withRuledHubSpotClient('listPipelines', 'Failed to list pipelines', session, log, (client) => {
       log.info('listPipelines');
       return opListPipelines(client, args);
     }),
@@ -1516,7 +1571,7 @@ hubspotServer.addTool({
   description: 'Create a deal or ticket pipeline with its stages. Free HubSpot accounts cannot add pipelines; HubSpot refuses it.',
   parameters: createPipelineSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to create pipeline', session, log, async (client) => {
+    withRuledHubSpotClient('createPipeline', 'Failed to create pipeline', session, log, async (client) => {
       log.info(`createPipeline ${args.objectType} "${args.label}"`);
       const p = await performCreatePipeline(client, args);
       return `Created ${args.objectType === 'deals' ? 'deal' : 'ticket'} pipeline.\n\n${formatPipelines([p], args.objectType === 'deals' ? 'deal' : 'ticket')}`;
@@ -1529,7 +1584,7 @@ hubspotServer.addTool({
   description: 'Rename or reorder a deal or ticket pipeline. Partial update: stages are left as they are.',
   parameters: updatePipelineSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to update pipeline', session, log, async (client) => {
+    withRuledHubSpotClient('updatePipeline', 'Failed to update pipeline', session, log, async (client) => {
       log.info(`updatePipeline ${args.objectType} ${args.pipelineId}`);
       const p = await performUpdatePipeline(client, args);
       return `Updated pipeline.\n\n${formatPipelines([p], args.objectType === 'deals' ? 'deal' : 'ticket')}`;
@@ -1542,7 +1597,7 @@ hubspotServer.addTool({
   description: 'Add a stage to a deal or ticket pipeline. Deal stages need probability, ticket stages ticketState.',
   parameters: createPipelineStageSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to create pipeline stage', session, log, async (client) => {
+    withRuledHubSpotClient('createPipelineStage', 'Failed to create pipeline stage', session, log, async (client) => {
       log.info(`createPipelineStage ${args.objectType} ${args.pipelineId}`);
       const st = await performCreatePipelineStage(client, args);
       return `Created stage "${st.label ?? args.label}" (id ${st.id ?? '?'}).`;
@@ -1555,7 +1610,7 @@ hubspotServer.addTool({
   description: 'Rename, reorder, or change the probability (deals) or open/closed state (tickets) of a pipeline stage.',
   parameters: updatePipelineStageSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to update pipeline stage', session, log, async (client) => {
+    withRuledHubSpotClient('updatePipelineStage', 'Failed to update pipeline stage', session, log, async (client) => {
       log.info(`updatePipelineStage ${args.objectType} ${args.pipelineId}/${args.stageId}`);
       const st = await performUpdatePipelineStage(client, args);
       return `Updated stage "${st.label ?? ''}" (id ${st.id ?? args.stageId}).`;
@@ -1573,7 +1628,7 @@ hubspotServer.addTool({
     after: z.string().optional().describe('Paging token from a previous call.'),
   }),
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to list users', session, log, async (client) => {
+    withRuledHubSpotClient('listUsers', 'Failed to list users', session, log, async (client) => {
       log.info('listUsers');
       const page = await client.listUsers(args);
       return formatUsers(page.results ?? [], page.paging?.next?.after);
@@ -1586,7 +1641,7 @@ hubspotServer.addTool({
   description: 'List the teams in the HubSpot account with their member counts. Needs settings.users.teams.read (reconnect if missing).',
   parameters: z.object({}),
   execute: (_args, { log, session }) =>
-    withHubSpotClient('Failed to list teams', session, log, async (client) => {
+    withRuledHubSpotClient('listTeams', 'Failed to list teams', session, log, async (client) => {
       log.info('listTeams');
       return formatTeams((await client.listTeams()).results ?? []);
     }),
@@ -1603,7 +1658,7 @@ hubspotServer.addTool({
     after: z.string().optional().describe('Pagination token from a previous call.'),
   }),
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to get recent conversations', session, log, (client) => {
+    withRuledHubSpotClient('getRecentConversations', 'Failed to get recent conversations', session, log, (client) => {
       log.info(`getRecentConversations limit=${args.limit}`);
       return opGetRecentConversations(client, args);
     }),
@@ -1622,7 +1677,7 @@ hubspotServer.addTool({
     retryDelay: z.number().min(0).optional().default(1.0).describe('Initial delay between retries in seconds; doubles each attempt (default: 1.0).'),
   }),
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to get tickets', session, log, (client) => {
+    withRuledHubSpotClient('getTickets', 'Failed to get tickets', session, log, (client) => {
       log.info(`getTickets criteria=${args.criteria} limit=${args.limit}`);
       return opGetTickets(client, args);
     }),
@@ -1634,10 +1689,9 @@ hubspotServer.addTool({
   description: 'Search tickets by open/closed state, pipeline, stage, text and last change, newest change first. Paginated with after.',
   parameters: searchTicketsSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to search tickets', session, log, async (client) => {
+    withRuledHubSpotClient('searchTickets', 'Failed to search tickets', session, log, async (client) => {
       log.info(`searchTickets state=${args.state} pipeline=${args.pipelineId ?? 'any'}`);
-      const res = await fetchTicketsSearch(client, args);
-      return formatTickets(res.results ?? [], res.total, res.paging?.next?.after);
+      return renderTickets(await fetchTicketsSearch(client, args));
     }),
 });
 
@@ -1647,7 +1701,7 @@ hubspotServer.addTool({
   description: 'Create a HubSpot ticket in a pipeline stage. Attach notes or emails to it with associateToObjectType tickets.',
   parameters: createTicketSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to create ticket', session, log, async (client) => {
+    withRuledHubSpotClient('createTicket', 'Failed to create ticket', session, log, async (client) => {
       log.info(`createTicket pipeline=${args.pipeline} stage=${args.pipelineStage}`);
       const t = await performCreateTicket(client, args);
       return `Created ticket.\n\n${formatEngagement(t, 'Ticket')}`;
@@ -1660,7 +1714,7 @@ hubspotServer.addTool({
   description: 'Update a HubSpot ticket\'s properties, including its stage, and re-read it after the update.',
   parameters: updateTicketSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to update ticket', session, log, async (client) => {
+    withRuledHubSpotClient('updateTicket', 'Failed to update ticket', session, log, async (client) => {
       log.info(`updateTicket id=${args.ticketId}`);
       const { ticket, confirmed } = await performUpdateTicket(client, args);
       return `Updated ticket ${args.ticketId}.\n\n${formatEngagement(ticket, 'Ticket')}${confirmationNote(confirmed)}`;
@@ -1675,7 +1729,7 @@ hubspotServer.addTool({
     ticketId: z.string().describe('ID of the ticket to retrieve conversation threads for.'),
   }),
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to get ticket conversation threads', session, log, (client) => {
+    withRuledHubSpotClient('getTicketConversationThreads', 'Failed to get ticket conversation threads', session, log, (client) => {
       log.info(`getTicketConversationThreads ticket=${args.ticketId}`);
       return opGetTicketConversationThreads(client, args);
     }),
@@ -1696,7 +1750,7 @@ hubspotServer.addTool({
     propertyName: z.string().describe('Name of the property.'),
   }),
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to get property', session, log, (client) => {
+    withRuledHubSpotClient('getProperty', 'Failed to get property', session, log, (client) => {
       log.info(`getProperty ${args.objectType}.${args.propertyName}`);
       return opGetProperty(client, args);
     }),
@@ -1708,7 +1762,7 @@ hubspotServer.addTool({
   description: 'Update a HubSpot property definition (e.g., add dropdown options).',
   parameters: updatePropertySchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to update property', session, log, (client) => {
+    withRuledHubSpotClient('updateProperty', 'Failed to update property', session, log, (client) => {
       log.info(`updateProperty ${args.objectType}.${args.propertyName}`);
       return opUpdateProperty(client, args);
     }),
@@ -1720,7 +1774,7 @@ hubspotServer.addTool({
   description: 'Create a new custom property in HubSpot.',
   parameters: createPropertySchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to create property', session, log, (client) => {
+    withRuledHubSpotClient('createProperty', 'Failed to create property', session, log, (client) => {
       log.info(`createProperty ${args.objectType}.${args.name}`);
       return opCreateProperty(client, args);
     }),
@@ -1737,7 +1791,7 @@ hubspotServer.addTool({
   description: 'Create a note and optionally attach it to a company, contact, or deal so it appears on that record\'s timeline.',
   parameters: createNoteSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to create note', session, log, (client) => {
+    withRuledHubSpotClient('createNote', 'Failed to create note', session, log, (client) => {
       log.info(`createNote associate=${args.associateToObjectType ?? 'none'}`);
       return opCreateNote(client, args);
     }),
@@ -1749,7 +1803,7 @@ hubspotServer.addTool({
   description: 'Create a task and optionally attach it to a company, contact, or deal.',
   parameters: createTaskSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to create task', session, log, (client) => {
+    withRuledHubSpotClient('createTask', 'Failed to create task', session, log, (client) => {
       log.info(`createTask associate=${args.associateToObjectType ?? 'none'}`);
       return opCreateTask(client, args);
     }),
@@ -1761,7 +1815,7 @@ hubspotServer.addTool({
   description: 'Log a call activity and optionally attach it to a company, contact, or deal.',
   parameters: logCallSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to log call', session, log, (client) => {
+    withRuledHubSpotClient('logCall', 'Failed to log call', session, log, (client) => {
       log.info(`logCall associate=${args.associateToObjectType ?? 'none'}`);
       return opLogCall(client, args);
     }),
@@ -1773,7 +1827,7 @@ hubspotServer.addTool({
   description: 'Log a meeting activity and optionally attach it to a company, contact, or deal.',
   parameters: logMeetingSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to log meeting', session, log, (client) => {
+    withRuledHubSpotClient('logMeeting', 'Failed to log meeting', session, log, (client) => {
       log.info(`logMeeting associate=${args.associateToObjectType ?? 'none'}`);
       return opLogMeeting(client, args);
     }),
@@ -1785,7 +1839,7 @@ hubspotServer.addTool({
   description: 'Log an email on the timeline, optionally attached to a company, contact, deal or ticket. Records it; sends nothing.',
   parameters: logEmailSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to log email', session, log, (client) => {
+    withRuledHubSpotClient('logEmail', 'Failed to log email', session, log, (client) => {
       log.info(`logEmail associate=${args.associateToObjectType ?? 'none'}`);
       return opLogEmail(client, args);
     }),
@@ -1797,7 +1851,7 @@ hubspotServer.addTool({
   description: 'Edit a note, task, call, meeting or logged email by ID. Each changed property is re-read and reported if it differs.',
   parameters: updateEngagementSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to update engagement', session, log, (client) => {
+    withRuledHubSpotClient('updateEngagement', 'Failed to update engagement', session, log, (client) => {
       log.info(`updateEngagement type=${args.engagementType} id=${args.engagementId}`);
       return opUpdateEngagement(client, args);
     }),
@@ -1810,7 +1864,7 @@ hubspotServer.addTool({
     'Delete a note, task, call, meeting or logged email by ID — the cleanup counterpart to createNote/createTask/logCall/logMeeting/logEmail.',
   parameters: deleteEngagementSchema,
   execute: (args, { log, session }) =>
-    withHubSpotClient('Failed to delete engagement', session, log, (client) => {
+    withRuledHubSpotClient('deleteEngagement', 'Failed to delete engagement', session, log, (client) => {
       log.info(`deleteEngagement type=${args.engagementType} id=${args.engagementId}`);
       return opDeleteEngagement(client, args);
     }),
