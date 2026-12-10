@@ -137,15 +137,17 @@ service, under `src/<service>/server.ts`.
 | `BASE_URL` | The public address people reach, used in links and OAuth redirects. |
 | `IMAGE_PUBLIC_BASE_URL` | Where uploaded images are served from. Required when connectors run. |
 | `DATABASE_URL` + `REDIS_URL` | Postgres and Redis. Set both, or neither for file storage. |
-| `GOOGLE_CREDENTIALS` | `{"client_id": "…", "client_secret": "…"}` for Google sign-in and the Google connectors. Add `<BASE_URL>/auth/callback` and `<BASE_URL>/connect/<service>/callback` as redirect URIs. |
+| `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` | The OAuth client for Google sign-in and the Google connectors. Or `GOOGLE_CREDENTIALS` as `{"web": {"client_id": "…", "client_secret": "…"}}`; a flat object without `web` is refused. Add `<BASE_URL>/auth/callback` and `<BASE_URL>/connect/<service>/callback` as redirect URIs. |
 | `COOKIE_SECRET` | Signs session cookies. Set a long random value anywhere real. |
 | `RESEND_API_KEY` + `MAIL_FROM` | Sends sign-up confirmation mail. Required in production. |
 | `CONTACT_EMAIL` | Where the site's "Ask a question" form sends questions (the asker is the Reply-To). Questions aren't stored. Without it, production answers 503 and development prints the question to the log. |
 | `CONTACT_FORM_ORIGINS` | Sites allowed to post that form from another domain (CORS), comma-separated. Unset, it allows `https://awesome-mcp.xyz`, this project's own landing; empty allows none. |
 | `ADMIN_EMAILS` | Comma-separated emails that see the admin pages and usage analytics. |
-| `TOKEN_ENCRYPTION_KEYS` + `TOKEN_ENCRYPTION_SEAL` | Encrypts stored credentials at rest (AES-256-GCM). Turn them on in stages, as [`CLAUDE.md`](CLAUDE.md) explains, and keep a backup of the keys. |
+| `TOKEN_ENCRYPTION_KEYS` + `TOKEN_ENCRYPTION_SEAL` | Encrypts stored credentials at rest (AES-256-GCM). Turn them on in stages, as [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) explains, and keep a backup of the keys. |
 
-Each connector has its own client id/secret or token settings; the deploy guide lists them.
+Each connector has its own client id/secret or token settings; the deploy guide lists them. Every variable is in [`.env.example`](.env.example), with a line on what it does.
+
+Running it for your company: [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) walks through admins, encryption, who may sign up, which connectors to offer, and usage analytics, in order.
 
 ---
 
