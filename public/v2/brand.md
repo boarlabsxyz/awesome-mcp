@@ -6,7 +6,7 @@ Common Line treats a software connection as a piece of shared workshop equipment
 
 The accent is now **Forest `#244C3E`**. Its low saturation and depth make the page quiet while the brown ink and warm paper retain warmth. Green also connects naturally to the switchboard's enabled state. The hero is paper with ink type, rather than a solid accent field. Sage is a supporting surface, not a second competing accent. There is no saffron or yellow in the identity.
 
-Every public page uses this design at its production path: `public/index.html` (landing, hosted on awesome-mcp.xyz), `integrations.html`, `login.html`, `verify.html`, `updates.html`, `privacy.html` and `terms.html`, plus the inline Account Not Found page in `webServer.ts`. Shared assets stay in `public/v2/` (`public.css`, `public.js`, `logo.svg`, `video-poster.svg`). `public/v2/dashboard.html` is still a preview; the signed-in dashboard keeps its own dark design for now.
+Every public page uses this design at its production path: `public/index.html` (landing, hosted on awesome-mcp.xyz), `integrations.html`, `login.html`, `verify.html`, `updates.html`, `privacy.html` and `terms.html`, plus the signed-in dashboard (`dashboard.html`) and the inline Account Not Found page in `webServer.ts`. Shared assets stay in `public/v2/` (`public.css`, `public.js`, `logo.svg`, `video-poster.svg`). The admin pages (`admin.html`) still use the older dark design.
 
 The app's `/` redirects to `/dashboard`, so pages served by the app link to the landing as `https://awesome-mcp.xyz/...`, and the landing links to the app, its assets and `/api/contact` as `https://app.awesome-mcp.xyz/...`.
 
