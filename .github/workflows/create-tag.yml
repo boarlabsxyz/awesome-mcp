@@ -33,6 +33,39 @@ jobs:
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
     steps:
+      # Checked here, before update-release-notes pushes to main. Checked only in
+      # create-tag, a typo ("v0.16") left a release-notes commit on main with no
+      # tag, and a retry with the right name would add a second block for it.
+      - name: Validate tag name
+        uses: actions/github-script@v7
+        env:
+          # Pass via env so workflow_dispatch values can't break out of the JS source literal.
+          TAG: ${{ inputs.tag }}
+        with:
+          script: |
+            const tag = process.env.TAG;
+            // SemVer 2.0.0 with required leading "v": vMAJOR.MINOR.PATCH[-prerelease][+build]
+            const semver = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+            if (!semver.test(tag)) {
+              core.setFailed(`Tag "${tag}" is not a valid SemVer tag (e.g. v1.2.3 or v1.2.3-rc.1). Nothing was changed.`);
+              return;
+            }
+            try {
+              await github.rest.git.getRef({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: `tags/${tag}`,
+              });
+              core.setFailed(`Tag "${tag}" already exists. Nothing was changed.`);
+              return;
+            } catch (e) {
+              if (e.status !== 404) {
+                core.setFailed(`Could not check whether tag "${tag}" exists: ${e.message}`);
+                return;
+              }
+            }
+            console.log(`Tag "${tag}" is valid and not yet taken.`);
+
       - name: Resolve ref to SHA
         id: resolve
         uses: actions/github-script@v7
@@ -358,7 +391,7 @@ jobs:
             const tag = process.env.TAG;
             const sha = process.env.TAG_SHA;
 
-            // SemVer 2.0.0 with required leading "v": vMAJOR.MINOR.PATCH[-prerelease][+build]
+            // Backstop only: validate-ci checks the name before anything is committed.
             const semver = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
             if (!semver.test(tag)) {
               core.setFailed(`Tag "${tag}" is not a valid SemVer tag (e.g. v1.2.3 or v1.2.3-rc.1).`);
