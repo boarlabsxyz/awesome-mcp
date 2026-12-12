@@ -280,6 +280,48 @@ input::placeholder,textarea::placeholder { color:var(--muted); opacity:1; }
       <div id="releases">
     <div class="release">
       <div class="release-header">
+        <h2 class="release-version">v0.16.0</h2>
+        <span class="release-date">December 12, 2026</span>
+        <span class="release-tag tag-feature">Feature</span>
+      </div>
+      <div class="release-body">
+        <h3>What's New</h3>
+        <ul>
+          <li><strong>All connectors:</strong> You can now control what Claude can access with detailed rules for each connection: restrict to specific folders, labels, projects, or spaces; hide sensitive content; or make a connection read-only</li>
+          <li><strong>Gmail:</strong> Restrict access to specific labels, hide emails from certain senders, or make the connection read-only</li>
+          <li><strong>Google Drive:</strong> Restrict access to specific folders or shared drives, block certain folders, or make the connection read-only</li>
+          <li><strong>Google Docs:</strong> Restrict access to specific folders, hide documents by title pattern, or make the connection read-only</li>
+          <li><strong>Google Sheets:</strong> Restrict access to specific folders or spreadsheets, block certain folders, or make the connection read-only</li>
+          <li><strong>Google Slides:</strong> Restrict access to specific folders, block certain folders, or make the connection read-only</li>
+          <li><strong>Google Calendar:</strong> Restrict access to specific calendars or make the connection read-only</li>
+          <li><strong>HubSpot:</strong> Restrict access to specific objects (contacts, deals, tickets, etc.) or make the connection read-only</li>
+          <li><strong>ClickUp:</strong> Restrict access to specific spaces, folders, or lists, or make the connection read-only</li>
+          <li><strong>Outline:</strong> Restrict access to specific collections or make the connection read-only</li>
+          <li><strong>Redmine:</strong> Restrict access to specific projects or make the connection read-only</li>
+          <li><strong>GitHub:</strong> Restrict access to specific repositories (within allowed owners) or make the connection read-only</li>
+          <li><strong>PeopleForce:</strong> Hide salary and bank details, hide personal contact information, or restrict access to specific departments</li>
+          <li><strong>Website:</strong> The website has been redesigned with a cleaner look focused on data control and security</li>
+          <li><strong>Website:</strong> New comparison page showing how each connector compares to the built-in tools in Claude and ChatGPT</li>
+          <li><strong>Website:</strong> Added Privacy Policy and Terms of Service pages</li>
+          <li><strong>Website:</strong> Added a contact form so you can ask questions directly from the site</li>
+        </ul>
+        <h3>Improvements</h3>
+        <ul>
+          <li><strong>Website:</strong> The dashboard and other signed-in pages now use the new design</li>
+          <li><strong>Website:</strong> The header now stays visible as you scroll on all public pages</li>
+          <li><strong>Website:</strong> Settings dialogs now wait for any in-progress save to finish before loading, preventing accidental overwrites</li>
+        </ul>
+        <h3>Bug Fixes</h3>
+        <ul>
+          <li><strong>Website:</strong> Sign-in and sign-up buttons no longer appear when you're already signed in</li>
+          <li><strong>Website:</strong> Fixed the contact form not working correctly due to missing CORS headers</li>
+          <li><strong>Website:</strong> Connecting a service while signed out now correctly resumes after you sign in</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="release">
+      <div class="release-header">
         <h2 class="release-version">v0.15.5</h2>
         <span class="release-date">December 3, 2026</span>
         <span class="release-tag tag-fix">Fix</span>
