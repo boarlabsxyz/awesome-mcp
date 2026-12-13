@@ -119,6 +119,7 @@ import { createWebApp } from '../website/webServer.js';
 import { assertImagePublicBaseUrlConfigured } from '../images/imageBlobStore.js';
 import { seedDefaultCatalogs } from '../mcpCatalogStore.js';
 import { assertInstanceConfig } from '../instanceSettings.js';
+import { assertLdapConfig } from '../auth/ldap/config.js';
 import { calendarServer } from '../google-calendar/server.js';
 import { sheetsServer } from '../google-sheets/server.js';
 import { gmailServer } from '../google-gmail/server.js';
@@ -1664,6 +1665,9 @@ async function startServer() {
       // A typo in instance.config.json stops the boot here, not at the first
       // refused sign-up. Every mode reads the settings (sign-up, MCP access).
       assertInstanceConfig();
+      // Same for LDAP: a bad setting stops every service, since each one
+      // re-checks directory accounts (src/auth/ldap/access.ts).
+      assertLdapConfig();
       await initDatabase();
       await loadUsers();
 

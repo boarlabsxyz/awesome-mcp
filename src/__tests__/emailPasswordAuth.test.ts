@@ -984,10 +984,18 @@ describe('Email + password authentication', () => {
       });
     }
 
-    it('drops the "or" divider along with the button', () => {
-      // The divider only makes sense between two options.
-      const stripped = pageSource('login.html').replace(BLOCK, '');
-      assert.doesNotMatch(stripped, /class="divider"/);
+    it('drops the "or" divider along with the button', async () => {
+      // The divider only makes sense between two options. Through the real
+      // page filter, as served without LDAP: the directory form's own divider
+      // goes with that block.
+      const { signinPageHtml } = await import('../website/webServer.js');
+      const before = process.env.HIDE_GOOGLE_SIGNIN;
+      process.env.HIDE_GOOGLE_SIGNIN = 'true';
+      try {
+        assert.doesNotMatch(signinPageHtml(pageSource('login.html')), /class="divider"/);
+      } finally {
+        if (before === undefined) delete process.env.HIDE_GOOGLE_SIGNIN; else process.env.HIDE_GOOGLE_SIGNIN = before;
+      }
     });
 
     it('keeps the button by default', () => {
@@ -1013,7 +1021,8 @@ describe('Email + password authentication', () => {
 
     it('focuses the email link when the button is absent', () => {
       const html = pageSource('dashboard.html');
-      assert.match(html, /querySelector\('\.btn-google-login, \.login-alt a'\)/,
+      // The company-directory button comes first when LDAP is on (src/auth/ldap/).
+      assert.match(html, /querySelector\('\.btn-ldap-login, \.btn-google-login, \.login-alt a'\)/,
         'overlay focus must fall back rather than focus nothing');
     });
   });

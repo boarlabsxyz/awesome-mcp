@@ -91,6 +91,9 @@ under "Secrets at rest".
 
 ## 3. Decide who may sign up
 
+With directory sign-in (step 7), the directory decides instead, and these modes
+apply only to the other ways in.
+
 There are two sign-up modes:
 
 | Mode | Who can create an account |
@@ -206,6 +209,93 @@ written. Details are in
 it the Usage tab answers 503. Events are kept for 30 days (`USAGE_RETENTION_DAYS`,
 `0` keeps them forever). Set `USAGE_TRACKING=off` to record nothing.
 
+## 7. Optional: sign in with your company directory (LDAP)
+
+People can sign in with the username and password they already use at work,
+checked against your LDAP directory: OpenLDAP, Active Directory, FreeIPA and the
+like. Set it on **every** service, like the encryption keys, because each one
+re-checks directory accounts (see "When someone leaves" below).
+
+```bash
+LDAP_URL=ldaps://ldap.yourcompany.com
+# A read-only service account that can search for people.
+LDAP_BIND_DN=cn=awesome-mcp,ou=services,dc=yourcompany,dc=com
+LDAP_BIND_PASSWORD=...
+LDAP_SEARCH_BASE=ou=people,dc=yourcompany,dc=com
+# Optional: only members of this group may sign in.
+LDAP_REQUIRED_GROUP=cn=awesome-mcp-users,ou=groups,dc=yourcompany,dc=com
+```
+
+The sign-in page then shows "Sign in with your company account" next to the
+other methods. What happens when someone uses it:
+
+1. The service account searches `LDAP_SEARCH_BASE` with `LDAP_SEARCH_FILTER`
+   (default `(|(uid={{username}})(mail={{username}}))`, so people can type their
+   username or their email). It must find exactly one entry.
+2. The server checks the password by binding as that entry, so the password
+   never has to be stored or compared here.
+3. With `LDAP_REQUIRED_GROUP`, the entry must be a direct member of that group
+   (`member`, `uniqueMember` or `memberUid`).
+4. The entry's `mail` attribute (`LDAP_EMAIL_ATTRIBUTE`) picks the account. The
+   first sign-in links an existing account with that email, or creates one.
+   After that, the account follows the entry's permanent id (`entryUUID`,
+   `objectGUID` and similar), so renaming or moving someone in the directory
+   keeps their account.
+
+**The directory decides who may sign in.** The sign-up mode from step 3 doesn't
+apply to directory sign-ins. Admins are still the addresses in `ADMIN_EMAILS`,
+matched against the directory's email.
+
+**Use an email attribute people can't change themselves.** An address that
+matches `ADMIN_EMAILS` makes its owner an admin, and an address that matches an
+existing account signs into it. In Active Directory, `mail` is admin-only by
+default. In OpenLDAP, check your ACLs: a common default lets people edit their
+own entry. If yours does, restrict it.
+
+**When someone leaves.** While a directory account is in use, the server looks
+it up again every `LDAP_RECHECK_HOURS` (default 24). If the entry is gone, has
+a different id, or has left the required group, the account is suspended:
+
+- the dashboard signs them out;
+- their API key and connector URLs answer 403 `account_suspended`;
+- so do their OAuth tokens and REST bearers.
+
+Their data and connections are kept. Signing in again through the directory
+lifts the suspension, if the directory allows it by then. If the directory
+can't be reached, people keep access and the check is retried a minute later,
+so an outage never locks everyone out. A person who isn't using the server
+isn't re-checked until they next do.
+
+**Only the directory (`LDAP_ONLY=true`).** This removes email-and-password and
+Google sign-in: their buttons disappear, and the routes answer 403. Accounts
+that had a password sign in through the directory instead, and are linked by
+email. Keep at least one admin address in the directory: with `LDAP_ONLY` there
+is no other way in if the directory is down.
+
+**Active Directory.** Search by `sAMAccountName`, and leave out disabled
+accounts so the re-check catches them too. For group membership that includes
+nested groups, use the filter instead of `LDAP_REQUIRED_GROUP`:
+
+```bash
+LDAP_SEARCH_FILTER=(&(sAMAccountName={{username}})(!(userAccountControl:1.2.840.113556.1.4.803:=2))(memberOf:1.2.840.113556.1.4.1941:=cn=MCP Users,ou=Groups,dc=yourcompany,dc=com))
+```
+
+**Connection security.** Use `ldaps://`, or `ldap://` with
+`LDAP_START_TLS=true`. Plain `ldap://` stops the boot, because every password
+would cross the network unencrypted. The exception is
+`LDAP_ALLOW_INSECURE=true`, meant only for a test directory on localhost. A
+directory signed by your own CA needs `LDAP_TLS_CA_FILE` pointing at the CA's
+PEM file.
+
+What it does not cover:
+
+- **MCP clients' OAuth sign-in.** `/oauth/authorize`, which Claude's OAuth
+  connector flow uses, still goes to Auth0 where Auth0 is configured. Without
+  Auth0, people add their connector URL, which carries their key.
+- **Nested groups through `LDAP_REQUIRED_GROUP`:** use the filter, as above.
+- **Usernames:** a wrong password and an unknown username get the same answer,
+  but the response time can differ.
+
 ## Checklist
 
 - [ ] `ADMIN_EMAILS` set before the first sign-in
@@ -215,3 +305,4 @@ it the Usage tab answers 503. Events are kept for 30 days (`USAGE_RETENTION_DAYS
 - [ ] Sign-up mode chosen in Admin → Settings, or in `instance.config.json`
 - [ ] Connectors you don't offer turned off in Admin → Settings
 - [ ] A boot log shows `[secrets-backfill] total: ... 0 failed`
+- [ ] With LDAP: the variables set on every service, a test sign-in through the directory, and the email attribute read-only for users

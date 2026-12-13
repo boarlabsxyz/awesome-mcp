@@ -15,7 +15,7 @@ export interface UserProfile {
   googleId: string | null;
   auth0Sub?: string;
   name: string;
-  authMethod: 'google' | 'password';
+  authMethod: 'google' | 'password' | 'ldap';
   createdAt: string;
   updatedAt: string;
 }
@@ -458,19 +458,21 @@ export async function setAuth0Sub(userId: number, sub: string): Promise<void> {
 
 // ---------- Create User (minimal, for JWT-based auth) ----------
 
-async function dbCreateUser(profile: { email: string; name: string; auth0Sub?: string }): Promise<UserRecord> {
+type NewUserProfile = { email: string; name: string; auth0Sub?: string; authMethod?: 'google' | 'ldap' };
+
+async function dbCreateUser(profile: NewUserProfile): Promise<UserRecord> {
   const pool = getPool();
   const apiKey = generateApiKey();
   const { rows } = await pool.query(
     `INSERT INTO users (api_key, api_key_hash, email, google_id, auth0_sub, name, auth_method, created_at, updated_at)
-     VALUES ($1, $5, $2, NULL, $3, $4, 'google', NOW(), NOW())
+     VALUES ($1, $5, $2, NULL, $3, $4, $6, NOW(), NOW())
      RETURNING id, api_key, email, google_id, auth0_sub, name, auth_method, created_at, updated_at`,
-    [apiKeyColumns(apiKey).sealed, profile.email, profile.auth0Sub || null, profile.name, apiKeyColumns(apiKey).hash]
+    [apiKeyColumns(apiKey).sealed, profile.email, profile.auth0Sub || null, profile.name, apiKeyColumns(apiKey).hash, profile.authMethod ?? 'google']
   );
   return rowToUserRecord(rows[0]);
 }
 
-async function fileCreateUser(profile: { email: string; name: string; auth0Sub?: string }): Promise<UserRecord> {
+async function fileCreateUser(profile: NewUserProfile): Promise<UserRecord> {
   await fileLoadUsers();
   const apiKey = generateApiKey();
   const user: UserRecord = {
@@ -480,7 +482,7 @@ async function fileCreateUser(profile: { email: string; name: string; auth0Sub?:
     googleId: null,
     auth0Sub: profile.auth0Sub,
     name: profile.name,
-    authMethod: 'google',
+    authMethod: profile.authMethod ?? 'google',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -489,7 +491,7 @@ async function fileCreateUser(profile: { email: string; name: string; auth0Sub?:
   return user;
 }
 
-export async function createUser(profile: { email: string; name: string; auth0Sub?: string }): Promise<UserRecord> {
+export async function createUser(profile: NewUserProfile): Promise<UserRecord> {
   if (isDatabaseAvailable()) {
     return dbCreateUser(profile);
   }
