@@ -241,6 +241,21 @@ CREATE TABLE IF NOT EXISTS instance_settings (
 );
 `;
 
+// Accounts that sign in through the company directory (LDAP), keyed by the
+// directory's stable id, with the last time the directory confirmed them and a
+// suspension once it no longer does. See src/auth/ldap/.
+const CREATE_LDAP_IDENTITIES_TABLE = `
+CREATE TABLE IF NOT EXISTS ldap_identities (
+  user_id          INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  stable_id        TEXT NOT NULL UNIQUE,
+  dn               TEXT NOT NULL,
+  username         TEXT NOT NULL,
+  checked_at       TIMESTAMPTZ NOT NULL,
+  suspended_at     TIMESTAMPTZ,
+  suspended_reason TEXT
+);
+`;
+
 // Slack channel-event subscriptions.
 //
 // Unlike ClickUp there is no remote object to mirror: Slack event subscriptions
@@ -643,6 +658,8 @@ export async function initDatabase(): Promise<void> {
     console.error('OAuth tokens table ensured.');
     await withSchemaLock(pool, (c) => c.query(CREATE_INSTANCE_SETTINGS_TABLE));
     console.error('Instance settings table ensured.');
+    await withSchemaLock(pool, (c) => c.query(CREATE_LDAP_IDENTITIES_TABLE));
+    console.error('LDAP identities table ensured.');
 
     // Seal stored credentials (or re-seal after a key rotation) before any
     // store reads them. Dynamic import: secretsBackfill imports nothing from

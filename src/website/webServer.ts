@@ -16,7 +16,10 @@ import { listUsersWithConnections } from '../usage/adminUsers.js';
 import { connectAdminMcp } from '../admin-mcp/connect.js';
 import { connectStorageMcp } from '../storage/connect.js';
 import { connectSandboxMcp } from '../sandbox/connect.js';
-import { resourceServerMiddleware, createResourceServerMiddleware, stripTrustedIdentityHeaders } from '../auth/resourceServerMiddleware.js';
+import { resourceServerMiddleware, createResourceServerMiddleware, stripTrustedIdentityHeaders, resolveApiKeyUser } from '../auth/resourceServerMiddleware.js';
+import { isLdapEnabled, isLdapOnly, ldapConfig } from '../auth/ldap/config.js';
+import { signInWithLdap } from '../auth/ldap/signIn.js';
+import { isAccountAllowed, forgetAccountAccess, SUSPENDED_MESSAGE } from '../auth/ldap/access.js';
 import { ALL_SCOPES, getScopesForSlug } from '../auth/scopeMap.js';
 import { validateJwt, validateOpaqueToken, hasScope } from '../auth/jwtValidator.js';
 import { mapJwtToUser } from '../auth/userMapping.js';
@@ -588,8 +591,30 @@ async function sendSigninPage(res: Response, fileName: string): Promise<void> {
     res.sendStatus(404);
     return;
   }
-  res.type('html').send(hideGoogleSignin() ? html.replace(GOOGLE_SIGNIN_BLOCK, '') : html);
+  res.type('html').send(signinPageHtml(html));
 }
+
+const LDAP_SIGNIN_BLOCK = /[ \t]*<!-- ldap-signin:start -->[\s\S]*?<!-- ldap-signin:end -->\n?/g;
+const PASSWORD_SIGNIN_BLOCK = /[ \t]*<!-- password-signin:start -->[\s\S]*?<!-- password-signin:end -->\n?/g;
+
+/**
+ * The sign-in page as this server's settings allow it: the company-directory
+ * form only with LDAP on (its label filled in), and with LDAP_ONLY the
+ * password and Google blocks removed. Server-side, like the Google block, so
+ * nothing flashes or can be re-shown from the browser.
+ */
+export function signinPageHtml(html: string): string {
+  let out = html;
+  if (hideGoogleSignin() || isLdapOnly()) out = out.replace(GOOGLE_SIGNIN_BLOCK, '');
+  if (isLdapOnly()) out = out.replace(PASSWORD_SIGNIN_BLOCK, '');
+  const ldap = ldapConfig();
+  return ldap ? out.split('__LDAP_LABEL__').join(escapeHtml(ldap.label)) : out.replace(LDAP_SIGNIN_BLOCK, '');
+}
+
+const LDAP_ONLY_BODY = {
+  error: 'This server signs people in through the company directory. Use "Sign in with your company account".',
+  code: 'ldap_only',
+};
 
 /**
  * A public page's sign-in / sign-up links, between `<!-- auth-cta:start -->`
@@ -1054,6 +1079,12 @@ export function registerImageBlobRoutes(app: express.Express): void {
  * TTL and must keep working rather than logging everyone out on deploy.
  */
 async function resolveSessionUser(session: Session | undefined): Promise<UserRecord | undefined> {
+  const user = await resolveSessionUserUnchecked(session);
+  // An account the company directory no longer vouches for reads as signed out.
+  return user && (await isAccountAllowed(user)) ? user : undefined;
+}
+
+async function resolveSessionUserUnchecked(session: Session | undefined): Promise<UserRecord | undefined> {
   if (!session) return undefined;
   if (typeof session.userId === 'number') {
     return getUserById(session.userId);
@@ -1126,6 +1157,20 @@ function attemptKeys(req: Request, email: string): Array<{ key: string; limit: n
     { key: `email:${email}`, limit: LOGIN_RATE_LIMIT.MAX_ATTEMPTS },
     { key: 'global:credentials', limit: LOGIN_RATE_LIMIT.GLOBAL_MAX_ATTEMPTS },
   ];
+}
+
+/**
+ * After a successful sign-in: clear the address's and the account's buckets,
+ * never `global:credentials`. That one caps everyone's attempts together, and
+ * if a success cleared it, one valid account could reset it between guesses
+ * at other accounts.
+ */
+async function resetAttemptsAfterSuccess(req: Request, key: string): Promise<void> {
+  await Promise.all(
+    attemptKeys(req, key)
+      .filter(({ key: bucket }) => bucket !== 'global:credentials')
+      .map(({ key: bucket }) => resetLoginAttempts(bucket)),
+  );
 }
 
 /** Consume one attempt on every bucket; returns a verdict for the caller. */
@@ -1613,7 +1658,10 @@ function registerSharedRoutes(app: express.Express): void {
     res.json({
       baseUrl: BASE_URL,
       authMode: process.env.DUAL_AUTH_MODE !== 'false' ? 'dual' : 'jwt',
-      googleSigninHidden: hideGoogleSignin(),
+      googleSigninHidden: hideGoogleSignin() || isLdapOnly(),
+      // The company-directory sign-in (docs/LDAP.md), and whether it is the only one.
+      ldap: isLdapEnabled() ? { label: ldapConfig()!.label } : null,
+      ldapOnly: isLdapOnly(),
     });
   });
 
@@ -1761,6 +1809,7 @@ function registerSharedRoutes(app: express.Express): void {
   // Start OAuth flow - only requests basic profile scopes
   // MCP-specific scopes are requested when user connects each MCP
   app.get('/auth/google', async (_req, res) => {
+    if (isLdapOnly()) { res.redirect('/login'); return; }
     try {
       const { client_id, client_secret } = await loadClientCredentials();
       const redirectUri = `${BASE_URL}/auth/callback`;
@@ -1784,6 +1833,10 @@ function registerSharedRoutes(app: express.Express): void {
 
   // OAuth callback — handles both direct registration and MCP OAuth flows
   app.get('/auth/callback', async (req, res) => {
+    if (isLdapOnly()) {
+      res.status(403).send('Google sign-in is turned off on this server: it signs people in through the company directory.');
+      return;
+    }
     const code = req.query.code as string | undefined;
     const stateParam = req.query.state as string | undefined;
 
@@ -1981,6 +2034,7 @@ function registerSharedRoutes(app: express.Express): void {
   };
 
   app.post('/api/auth/register', express.json(), async (req: Request, res: Response) => {
+    if (isLdapOnly()) { res.status(403).json(LDAP_ONLY_BODY); return; }
     try {
       const email = normalizeEmail(String(req.body?.email ?? ''));
       const password = String(req.body?.password ?? '');
@@ -2099,6 +2153,8 @@ function registerSharedRoutes(app: express.Express): void {
     express.urlencoded({ extended: false }),
     async (req: Request, res: Response) => {
       res.set('Referrer-Policy', 'no-referrer');
+      // A link mailed before LDAP_ONLY was turned on must not create an account now.
+      if (isLdapOnly()) { res.redirect('/login?verify=ldap_only'); return; }
 
       const failure = (reason: string) =>
         res.redirect(`/login?verify=${encodeURIComponent(reason)}`);
@@ -2129,9 +2185,7 @@ function registerSharedRoutes(app: express.Express): void {
         });
 
         console.error(`User registered via password: ${user.email}`);
-        await Promise.all(
-          attemptKeys(req, pending.email).map(({ key }) => resetLoginAttempts(key)),
-        );
+        await resetAttemptsAfterSuccess(req, pending.email);
 
         const redirectTo = await completeSignIn(req, res, user);
         res.redirect(redirectTo);
@@ -2158,6 +2212,7 @@ function registerSharedRoutes(app: express.Express): void {
   );
 
   app.post('/api/auth/login', express.json(), async (req: Request, res: Response) => {
+    if (isLdapOnly()) { res.status(403).json(LDAP_ONLY_BODY); return; }
     try {
       const email = normalizeEmail(String(req.body?.email ?? ''));
       const password = String(req.body?.password ?? '');
@@ -2189,7 +2244,7 @@ function registerSharedRoutes(app: express.Express): void {
         return;
       }
 
-      await Promise.all(attemptKeys(req, email).map(({ key }) => resetLoginAttempts(key)));
+      await resetAttemptsAfterSuccess(req, email);
       clearSessionCache(user.apiKey);
 
       console.error(`User signed in via password: ${user.email}`);
@@ -2197,6 +2252,51 @@ function registerSharedRoutes(app: express.Express): void {
       res.json({ email: user.email, name: user.name, redirectTo });
     } catch (err: any) {
       console.error('Login error:', err);
+      res.status(500).json({ error: 'Sign-in failed. Please try again.' });
+    }
+  });
+
+  // Sign-in through the company directory (LDAP_URL set; docs/LDAP.md). The
+  // directory checks the password; src/auth/ldap/signIn.ts picks or creates
+  // the account. Same rate-limit buckets as the password form, keyed by the
+  // username, so one cannot be used to get around the other.
+  app.post('/api/auth/ldap', express.json(), async (req: Request, res: Response) => {
+    const config = ldapConfig();
+    if (!config) { res.status(404).json({ error: 'Directory sign-in is not set up on this server.' }); return; }
+    try {
+      const username = String(req.body?.username ?? '').trim();
+      const password = String(req.body?.password ?? '');
+      if (!username || !password) {
+        res.status(400).json({ error: 'Username and password are required.' });
+        return;
+      }
+      if (username.length > 256 || password.length > 1024) {
+        res.status(400).json({ error: 'Username or password is too long.' });
+        return;
+      }
+
+      const bucket = `ldap:${username.toLowerCase()}`;
+      const gate = await guardAttempt(req, bucket);
+      if (!gate.allowed) {
+        res.set('Retry-After', String(gate.retryAfter));
+        res.status(429).json({ error: 'Too many attempts. Try again later.' });
+        return;
+      }
+
+      const result = await signInWithLdap(config, username, password);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.message, code: result.error });
+        return;
+      }
+
+      await resetAttemptsAfterSuccess(req, bucket);
+      forgetAccountAccess(result.user.id!);
+      clearSessionCache(result.user.apiKey);
+      console.error(`User signed in via LDAP: user id=${result.user.id}${result.created ? ' (new account)' : ''}`);
+      const redirectTo = await completeSignIn(req, res, result.user);
+      res.json({ email: result.user.email, name: result.user.name, redirectTo });
+    } catch (err: any) {
+      console.error('LDAP sign-in error:', err?.message ?? err);
       res.status(500).json({ error: 'Sign-in failed. Please try again.' });
     }
   });
@@ -2221,6 +2321,17 @@ function registerSharedRoutes(app: express.Express): void {
       res.clearCookie('session');
       res.status(401).json({ error: 'Session expired' });
       return;
+    }
+    // Out of the company directory: the session ends here, and the 401 puts
+    // the dashboard back on its sign-in screen.
+    if (isLdapEnabled()) {
+      const user = await resolveSessionUserUnchecked(session);
+      if (user && !(await isAccountAllowed(user))) {
+        await deleteSession(sessionId).catch(() => {});
+        res.clearCookie('session');
+        res.status(401).json({ error: SUSPENDED_MESSAGE, code: 'account_suspended' });
+        return;
+      }
     }
     req.session = session;
     next();
@@ -5055,6 +5166,7 @@ function registerRestApiRoutes(app: express.Express): void {
         }
         const { user, mintedInstanceId } = resolved;
         if (!user.id) { res.status(403).json({ error: 'User ID not found.' }); return; }
+        if (!(await isAccountAllowed(user))) { res.status(403).json({ error: SUSPENDED_MESSAGE, code: 'account_suspended' }); return; }
         // Checked on every request, so a script holding a valid bearer stops
         // within the settings cache window of the admin turning the MCP off.
         if (await isMcpDisabled(primarySlug)) { res.status(403).json(mcpDisabledBody(primarySlug)); return; }
@@ -12685,6 +12797,8 @@ export function createMcpOnlyApp(internalMcpPort: number): express.Express {
     hasScope,
     getRequiredScope: () => mcpScopeForSlug,
     mapJwtToUser,
+    isAccountAllowed,
+    resolveApiKeyUser,
   });
 
   // RFC 9728 §5.1 / MCP authorization: a 401 from the MCP endpoint MUST carry
@@ -12770,6 +12884,11 @@ export function createMcpOnlyApp(internalMcpPort: number): express.Express {
           });
           return;
         }
+        if (!(await isAccountAllowed(tokenUser))) {
+          logConnectRejection('[mcp-only-auth]', req, 'account_suspended', { method: req.method, path: pathForLog(req) });
+          res.status(403).json({ error: 'account_suspended', message: SUSPENDED_MESSAGE });
+          return;
+        }
         req.headers['x-mcp-user-id'] = String(tokenUser.id);
         if (tokenUser.email) req.headers['x-mcp-user-email'] = tokenUser.email;
         next();
@@ -12789,6 +12908,11 @@ export function createMcpOnlyApp(internalMcpPort: number): express.Express {
           error: 'invalid_token',
           message: 'Invalid API key.',
         });
+        return;
+      }
+      if (!(await isAccountAllowed(user))) {
+        logConnectRejection('[mcp-only-auth]', req, 'account_suspended', { method: req.method, path: pathForLog(req) });
+        res.status(403).json({ error: 'account_suspended', message: SUSPENDED_MESSAGE });
         return;
       }
       // Set trusted headers so FastMCP can identify the user

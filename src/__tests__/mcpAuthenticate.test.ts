@@ -76,6 +76,25 @@ describe('authenticateRequest', () => {
     assert.equal((deps.createUserSessionFromConnection as any).mock.calls.length, 1);
   });
 
+  it('throws 403 for an account the company directory no longer vouches for', async () => {
+    // src/auth/ldap/access.ts: one check in resolveSession covers the API
+    // key, the OAuth token and the proxy-identified paths.
+    const deps = makeDeps({
+      getMcpConnection: mock.fn(async () => fakeConnection),
+      isAccountAllowed: mock.fn(async () => false),
+    });
+    for (const headers of [{ authorization: 'Bearer validkey' }, { url: '/?apiKey=validkey' }]) {
+      try {
+        await authenticateRequest(makeRequest(headers), 'google-docs', deps);
+        assert.fail('expected throw');
+      } catch (e: any) {
+        assert.equal(e.status, 403);
+        assert.match(e.statusText, /company directory/);
+      }
+    }
+    assert.equal((deps.createUserSessionFromConnection as any).mock.calls.length, 0);
+  });
+
   it('throws 401 for invalid API key', async () => {
     const deps = makeDeps();
     try {

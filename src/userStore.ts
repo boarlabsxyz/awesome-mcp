@@ -15,7 +15,7 @@ export interface UserProfile {
   googleId: string | null;
   auth0Sub?: string;
   name: string;
-  authMethod: 'google' | 'password';
+  authMethod: 'google' | 'password' | 'ldap';
   createdAt: string;
   updatedAt: string;
 }
@@ -392,6 +392,24 @@ export async function getUserByEmail(email: string): Promise<UserRecord | undefi
   return fileGetUserByEmail(email);
 }
 
+/**
+ * Every account whose email matches regardless of letter case. Some paths
+ * store the address as the identity provider spelled it (Auth0 keeps
+ * `Alice@Example.com`), so an exact lookup of the normalised form misses
+ * them. More than one result means case variants exist; the caller decides.
+ */
+export async function findUsersByEmailIgnoringCase(email: string): Promise<UserRecord[]> {
+  if (isDatabaseAvailable()) {
+    const { rows } = await getPool().query(
+      `SELECT ${DB_USER_COLUMNS} FROM users WHERE lower(email) = lower($1) ORDER BY id LIMIT 5`,
+      [email],
+    );
+    return Promise.all(rows.map(async (row: any) => rowToUserRecord(row, await loadTokensFromRedis(row.google_id))));
+  }
+  const wanted = email.toLowerCase();
+  return Object.values(users).filter(u => u.email.toLowerCase() === wanted).sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+}
+
 export async function getUserById(id: number): Promise<UserRecord | undefined> {
   if (isDatabaseAvailable()) {
     return dbGetUserById(id);
@@ -458,20 +476,25 @@ export async function setAuth0Sub(userId: number, sub: string): Promise<void> {
 
 // ---------- Create User (minimal, for JWT-based auth) ----------
 
-async function dbCreateUser(profile: { email: string; name: string; auth0Sub?: string }): Promise<UserRecord> {
+type NewUserProfile = { email: string; name: string; auth0Sub?: string; authMethod?: 'google' | 'ldap' };
+
+async function dbCreateUser(profile: NewUserProfile): Promise<UserRecord> {
   const pool = getPool();
   const apiKey = generateApiKey();
   const { rows } = await pool.query(
     `INSERT INTO users (api_key, api_key_hash, email, google_id, auth0_sub, name, auth_method, created_at, updated_at)
-     VALUES ($1, $5, $2, NULL, $3, $4, 'google', NOW(), NOW())
+     VALUES ($1, $5, $2, NULL, $3, $4, $6, NOW(), NOW())
      RETURNING id, api_key, email, google_id, auth0_sub, name, auth_method, created_at, updated_at`,
-    [apiKeyColumns(apiKey).sealed, profile.email, profile.auth0Sub || null, profile.name, apiKeyColumns(apiKey).hash]
+    [apiKeyColumns(apiKey).sealed, profile.email, profile.auth0Sub || null, profile.name, apiKeyColumns(apiKey).hash, profile.authMethod ?? 'google']
   );
   return rowToUserRecord(rows[0]);
 }
 
-async function fileCreateUser(profile: { email: string; name: string; auth0Sub?: string }): Promise<UserRecord> {
+async function fileCreateUser(profile: NewUserProfile): Promise<UserRecord> {
   await fileLoadUsers();
+  // Like the database's unique email: two first sign-ins at once must not
+  // make two accounts. No await between this check and the insert below.
+  if (fileGetUserByEmail(profile.email)) throw new DuplicateEmailError(profile.email);
   const apiKey = generateApiKey();
   const user: UserRecord = {
     id: nextFileUserId++,
@@ -480,7 +503,7 @@ async function fileCreateUser(profile: { email: string; name: string; auth0Sub?:
     googleId: null,
     auth0Sub: profile.auth0Sub,
     name: profile.name,
-    authMethod: 'google',
+    authMethod: profile.authMethod ?? 'google',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -489,7 +512,7 @@ async function fileCreateUser(profile: { email: string; name: string; auth0Sub?:
   return user;
 }
 
-export async function createUser(profile: { email: string; name: string; auth0Sub?: string }): Promise<UserRecord> {
+export async function createUser(profile: NewUserProfile): Promise<UserRecord> {
   if (isDatabaseAvailable()) {
     return dbCreateUser(profile);
   }
