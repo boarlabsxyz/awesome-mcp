@@ -190,6 +190,20 @@ describe('createWebOnlyApp routes', () => {
     assert.equal(res.body.error, 'Catalog not found');
   });
 
+  it('GET /robots.txt keeps API and auth paths out of crawls and names the sitemap', async () => {
+    const res = await request(app).get('/robots.txt');
+    assert.equal(res.status, 200);
+    assert.match(res.headers['content-type'], /text\/plain/);
+    assert.match(res.text, /^Disallow: \/api\/$/m);
+    assert.match(res.text, /^Allow: \/api\/v1\/catalogs$/m);
+    // verify.html carries noindex, which a crawler blocked from the page never reads.
+    assert.match(res.text, /^Allow: \/auth\/verify$/m);
+    assert.match(res.text, /^Disallow: \/auth\/$/m);
+    assert.match(res.text, /^Sitemap: https:\/\/awesome-mcp\.xyz\/sitemap\.xml$/m);
+    // The public pages must stay crawlable, or their canonical tags go unseen.
+    assert.doesNotMatch(res.text, /^Disallow: \/$/m);
+  });
+
   it('GET /integrations is registered and serves the page', async () => {
     // The handler reads integrations.html; in test env the public dir may not
     // be co-located (publicDir resolves to src/public via tsx), so we accept

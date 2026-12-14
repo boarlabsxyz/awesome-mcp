@@ -20,6 +20,10 @@
 - **Signed-in visitors never see sign-in / sign-up links** — `GET /login` redirects a live session to the parked destination or `/dashboard` (the landing page is another origin and links there blind). Public pages served by this app (`sendPublicPage`) wrap such links in `<!-- auth-cta:start/end -->` with the signed-in alternative in a `<template data-signed-in>`; `renderAuthCtas` picks one on the server, so a new page with the shared header needs the markers and a `sendPublicPage` route.
 - **Gap: no password reset** — mail exists; needs a token store + two routes.
 
+### Public pages and search (awesome-mcp.xyz)
+
+- **awesome-mcp.xyz is the one indexable host.** It is a manual Vercel deploy (`landing/deploy.sh --prod`, project `awesome-mcp-landing`) of `public/index.html` plus `landing/`; its `vercel.json` proxies `/integrations`, `/updates`, `/privacy`, `/terms` and their assets from this app and redirects `/login` and `/dashboard` here, because search engines treat `app.` as a separate site. A new public page needs a rewrite there, a `landing/sitemap.xml` entry and a canonical naming `https://awesome-mcp.xyz/<path>`; app-only pages carry `<meta name="robots" content="noindex">`, not a `robots.txt` Disallow, which would hide the tag. Nothing deploys the homepage on release, so redeploy it after a release that changes `public/index.html`.
+
 ### "Ask a question" form (`POST /api/contact`, `contactForm.ts`)
 
 - **Keeps nothing** — the question is mailed to `CONTACT_EMAIL` (Reply-To = the asker) and dropped; the route logs only "question sent", never the text, because the site promises visitors we don't keep their data. Production without `CONTACT_EMAIL` answers 503; development prints the question instead.

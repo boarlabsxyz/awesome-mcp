@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "rewrites": [
+    { "source": "/integrations", "destination": "https://app.awesome-mcp.xyz/integrations" },
+    { "source": "/updates", "destination": "https://app.awesome-mcp.xyz/updates" },
+    { "source": "/privacy", "destination": "https://app.awesome-mcp.xyz/privacy" },
+    { "source": "/terms", "destination": "https://app.awesome-mcp.xyz/terms" },
+    { "source": "/v2/:path*", "destination": "https://app.awesome-mcp.xyz/v2/:path*" },
+    { "source": "/media/:path*", "destination": "https://app.awesome-mcp.xyz/media/:path*" },
+    { "source": "/api/v1/catalogs", "destination": "https://app.awesome-mcp.xyz/api/v1/catalogs" },
+    { "source": "/:spec(openapi[a-z0-9-]*\\.json)", "destination": "https://app.awesome-mcp.xyz/:spec" }
+  ],
+  "redirects": [
+    { "source": "/login", "destination": "https://app.awesome-mcp.xyz/login", "permanent": false },
+    { "source": "/dashboard", "destination": "https://app.awesome-mcp.xyz/dashboard", "permanent": false }
+  ]
+}
