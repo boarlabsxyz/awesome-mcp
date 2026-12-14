@@ -617,6 +617,22 @@ export function renderAuthCtas(html: string, signedIn: boolean): string {
  * Serve a public page with its header links chosen for this visitor.
  * Falls back to a plain 404 when the file is missing, like sendFile.
  */
+/**
+ * robots.txt for the app host. Endpoints that are not pages stay out of
+ * crawls; the catalog API stays open because /integrations renders from it.
+ */
+export const APP_ROBOTS_TXT = [
+  'User-agent: *',
+  'Allow: /api/v1/catalogs',
+  'Disallow: /api/',
+  'Disallow: /auth/',
+  'Disallow: /oauth/',
+  'Disallow: /connect/',
+  '',
+  'Sitemap: https://awesome-mcp.xyz/sitemap.xml',
+  '',
+].join('\n');
+
 async function sendPublicPage(req: Request, res: Response, fileName: string): Promise<void> {
   let html: string;
   try {
@@ -1745,6 +1761,14 @@ function registerSharedRoutes(app: express.Express): void {
   // Public integrations directory
   app.get('/integrations', (req, res) => {
     void sendPublicPage(req, res, 'integrations.html');
+  });
+
+  // The public pages here are also served on awesome-mcp.xyz, which proxies
+  // them (landing/vercel.json) and whose robots.txt carries the sitemap. Their
+  // canonical tags name that host, so this copy may be crawled; the sign-in
+  // pages carry noindex instead of a Disallow, which would hide that tag.
+  app.get('/robots.txt', (_req, res) => {
+    res.type('text/plain').send(APP_ROBOTS_TXT);
   });
 
   // Legal pages for the public beta
