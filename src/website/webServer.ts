@@ -625,6 +625,9 @@ export const APP_ROBOTS_TXT = [
   'User-agent: *',
   'Allow: /api/v1/catalogs',
   'Disallow: /api/',
+  // verify.html's noindex must be readable; the GET is inert (only the POST
+  // spends the link), so a crawl cannot redeem one.
+  'Allow: /auth/verify',
   'Disallow: /auth/',
   'Disallow: /oauth/',
   'Disallow: /connect/',

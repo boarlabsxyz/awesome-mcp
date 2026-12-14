@@ -196,6 +196,9 @@ describe('createWebOnlyApp routes', () => {
     assert.match(res.headers['content-type'], /text\/plain/);
     assert.match(res.text, /^Disallow: \/api\/$/m);
     assert.match(res.text, /^Allow: \/api\/v1\/catalogs$/m);
+    // verify.html carries noindex, which a crawler blocked from the page never reads.
+    assert.match(res.text, /^Allow: \/auth\/verify$/m);
+    assert.match(res.text, /^Disallow: \/auth\/$/m);
     assert.match(res.text, /^Sitemap: https:\/\/awesome-mcp\.xyz\/sitemap\.xml$/m);
     // The public pages must stay crawlable, or their canonical tags go unseen.
     assert.doesNotMatch(res.text, /^Disallow: \/$/m);
