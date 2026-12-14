@@ -234,13 +234,17 @@ other methods. What happens when someone uses it:
    username or their email). It must find exactly one entry.
 2. The server checks the password by binding as that entry, so the password
    never has to be stored or compared here.
-3. With `LDAP_REQUIRED_GROUP`, the entry must be a direct member of that group
-   (`member`, `uniqueMember` or `memberUid`).
+3. With `LDAP_REQUIRED_GROUP`, the entry must be a direct member of that group:
+   `member` or `uniqueMember` by DN, or `memberUid` by the entry's own `uid`,
+   even when the person typed their email.
 4. The entry's `mail` attribute (`LDAP_EMAIL_ATTRIBUTE`) picks the account. The
-   first sign-in links an existing account with that email, or creates one.
-   After that, the account follows the entry's permanent id (`entryUUID`,
-   `objectGUID` and similar), so renaming or moving someone in the directory
-   keeps their account.
+   first sign-in links an existing account with that email (in any letter
+   case), or creates one. After that, the account follows the entry's permanent
+   id (`entryUUID`, `objectGUID`, `nsUniqueId` or `ipaUniqueID`), so renaming or
+   moving someone in the directory keeps their account. **The service account
+   must be able to read one of these ids.** Without one, sign-in is refused,
+   because a DN can be given to someone else later and they would inherit the
+   account.
 
 **The directory decides who may sign in.** The sign-up mode from step 3 doesn't
 apply to directory sign-ins. Admins are still the addresses in `ADMIN_EMAILS`,
@@ -253,8 +257,11 @@ default. In OpenLDAP, check your ACLs: a common default lets people edit their
 own entry. If yours does, restrict it.
 
 **When someone leaves.** While a directory account is in use, the server looks
-it up again every `LDAP_RECHECK_HOURS` (default 24). If the entry is gone, has
-a different id, or has left the required group, the account is suspended:
+it up again every `LDAP_RECHECK_HOURS` (default 24). It finds the entry by its
+permanent id, so a renamed person stays active, and it still applies the rest of
+`LDAP_SEARCH_FILTER`, such as leaving out disabled accounts. If the entry is
+gone, no longer matches the filter, or has left the required group, the account
+is suspended:
 
 - the dashboard signs them out;
 - their API key and connector URLs answer 403 `account_suspended`;

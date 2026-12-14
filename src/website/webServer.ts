@@ -1159,6 +1159,20 @@ function attemptKeys(req: Request, email: string): Array<{ key: string; limit: n
   ];
 }
 
+/**
+ * After a successful sign-in: clear the address's and the account's buckets,
+ * never `global:credentials`. That one caps everyone's attempts together, and
+ * if a success cleared it, one valid account could reset it between guesses
+ * at other accounts.
+ */
+async function resetAttemptsAfterSuccess(req: Request, key: string): Promise<void> {
+  await Promise.all(
+    attemptKeys(req, key)
+      .filter(({ key: bucket }) => bucket !== 'global:credentials')
+      .map(({ key: bucket }) => resetLoginAttempts(bucket)),
+  );
+}
+
 /** Consume one attempt on every bucket; returns a verdict for the caller. */
 async function guardAttempt(req: Request, email: string): Promise<RateLimitVerdict> {
   const verdicts = await Promise.all(
@@ -2171,9 +2185,7 @@ function registerSharedRoutes(app: express.Express): void {
         });
 
         console.error(`User registered via password: ${user.email}`);
-        await Promise.all(
-          attemptKeys(req, pending.email).map(({ key }) => resetLoginAttempts(key)),
-        );
+        await resetAttemptsAfterSuccess(req, pending.email);
 
         const redirectTo = await completeSignIn(req, res, user);
         res.redirect(redirectTo);
@@ -2232,7 +2244,7 @@ function registerSharedRoutes(app: express.Express): void {
         return;
       }
 
-      await Promise.all(attemptKeys(req, email).map(({ key }) => resetLoginAttempts(key)));
+      await resetAttemptsAfterSuccess(req, email);
       clearSessionCache(user.apiKey);
 
       console.error(`User signed in via password: ${user.email}`);
@@ -2277,7 +2289,7 @@ function registerSharedRoutes(app: express.Express): void {
         return;
       }
 
-      await Promise.all(attemptKeys(req, bucket).map(({ key }) => resetLoginAttempts(key)));
+      await resetAttemptsAfterSuccess(req, bucket);
       forgetAccountAccess(result.user.id!);
       clearSessionCache(result.user.apiKey);
       console.error(`User signed in via LDAP: user id=${result.user.id}${result.created ? ' (new account)' : ''}`);

@@ -35,9 +35,9 @@ export const SUSPENDED_MESSAGE =
 export interface AccessDeps {
   config: () => LdapConfig | null;
   getLink: (userId: number) => Promise<LdapLink | null>;
-  recheck: (config: LdapConfig, username: string, stableId: string) => Promise<DirectoryRecheck>;
+  recheck: (config: LdapConfig, stableId: string) => Promise<DirectoryRecheck>;
   markChecked: (userId: number, at: string) => Promise<void>;
-  suspend: (userId: number, at: string, reason: string) => Promise<void>;
+  suspend: (userId: number, at: string, reason: string, expected: { stableId: string; checkedAt: string }) => Promise<boolean>;
   now: () => number;
 }
 
@@ -53,16 +53,23 @@ const realDeps: AccessDeps = {
 let deps: AccessDeps = realDeps;
 const cache = new Map<number, { at: number; allowed: boolean }>();
 const inflight = new Map<number, Promise<boolean>>();
+// Bumped by forgetAccountAccess: an answer that started before it (a re-check
+// still waiting on the directory when the person signed in again) must not be
+// cached over the sign-in.
+const generations = new Map<number, number>();
 
 export function __setAccessDepsForTests(overrides: Partial<AccessDeps> | null): void {
   deps = overrides ? { ...realDeps, ...overrides } : realDeps;
   cache.clear();
   inflight.clear();
+  generations.clear();
 }
 
 /** Drop the cached answer, e.g. right after a sign-in lifted a suspension. */
 export function forgetAccountAccess(userId: number): void {
   cache.delete(userId);
+  inflight.delete(userId);
+  generations.set(userId, (generations.get(userId) ?? 0) + 1);
 }
 
 async function decide(config: LdapConfig, userId: number): Promise<boolean> {
@@ -81,13 +88,21 @@ async function decide(config: LdapConfig, userId: number): Promise<boolean> {
   const now = deps.now();
   if (now - Date.parse(link.checkedAt) < config.recheckMs) return true;
 
-  const verdict = await deps.recheck(config, link.username, link.stableId);
+  const verdict = await deps.recheck(config, link.stableId);
   if (verdict === 'active') {
     await deps.markChecked(userId, new Date(now).toISOString()).catch(() => {});
     return true;
   }
   if (verdict === 'gone') {
-    await deps.suspend(userId, new Date(now).toISOString(), 'not found in the directory, or not in the required group');
+    const suspended = await deps.suspend(
+      userId,
+      new Date(now).toISOString(),
+      'not found in the directory, or not in the required group',
+      { stableId: link.stableId, checkedAt: link.checkedAt },
+    );
+    // Not suspended: the link changed while the directory answered (the
+    // person signed in again), and that sign-in is the newer word.
+    if (!suspended) return true;
     console.error(`[ldap] suspended user id=${userId}: no longer in the directory or the required group`);
     return false;
   }
@@ -105,13 +120,15 @@ export async function isAccountAllowed(user: { id?: number | null } | null | und
 
   let pending = inflight.get(userId);
   if (!pending) {
-    pending = decide(config, userId)
+    const generation = generations.get(userId) ?? 0;
+    const p: Promise<boolean> = decide(config, userId)
       .then((allowed) => {
-        cache.set(userId, { at: deps.now(), allowed });
+        if ((generations.get(userId) ?? 0) === generation) cache.set(userId, { at: deps.now(), allowed });
         return allowed;
       })
-      .finally(() => inflight.delete(userId));
-    inflight.set(userId, pending);
+      .finally(() => { if (inflight.get(userId) === p) inflight.delete(userId); });
+    pending = p;
+    inflight.set(userId, p);
   }
   return pending;
 }

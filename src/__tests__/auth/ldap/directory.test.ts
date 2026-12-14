@@ -4,7 +4,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 
 const { ldapConfig, assertLdapConfig, isLdapEnabled, isLdapOnly, __resetLdapConfigForTests, LdapConfigError } =
   await import('../../../auth/ldap/config.js');
-const { authenticateWithDirectory, recheckDirectoryUser, escapeFilterValue, buildSearchFilter, clientOptionsFor, __setLdapClientFactoryForTests } =
+const { authenticateWithDirectory, recheckDirectoryUser, escapeFilterValue, buildSearchFilter, clientOptionsFor, stableIdFilter, __setLdapClientFactoryForTests } =
   await import('../../../auth/ldap/directory.js');
 const { fakeDirectory } = await import('./fakeDirectory.js');
 
@@ -109,7 +109,7 @@ describe('authenticateWithDirectory', () => {
     assert.equal(r.ok, true);
     if (!r.ok) return;
     assert.equal(r.entry.email, 'alice@example.com');
-    assert.equal(r.entry.stableId, 'entryUUID:aaaa-1');
+    assert.equal(r.entry.stableId, 'entryUUID:AAAA-1');
     assert.equal(r.entry.name, 'Alice A');
     assert.deepEqual(log.binds.map((b) => b.dn), [BASE_ENV.LDAP_BIND_DN, ALICE.dn, BASE_ENV.LDAP_BIND_DN]);
     assert.equal(log.unbinds, 1, 'the connection is closed after the sign-in');
@@ -172,6 +172,41 @@ describe('authenticateWithDirectory', () => {
     assert.equal(clientOptionsFor(ldapConfig()!).tlsOptions?.minVersion, 'TLSv1.2');
   });
 
+  it('reads attribute names in any case, as LDAP defines them', async () => {
+    const shouty = { ...ALICE, mailKey: 'MAIL' };
+    const { config } = setup({ LDAP_EMAIL_ATTRIBUTE: 'Mail' }, { people: [shouty], service: { dn: BASE_ENV.LDAP_BIND_DN, password: 'svc-pass' } });
+    const r = await authenticateWithDirectory(config, 'alice', 'alice-pass');
+    assert.equal(r.ok && r.entry.email, 'alice@example.com');
+  });
+
+  it('refuses an entry with no readable permanent id, rather than following its reusable DN', async () => {
+    const noId = { ...ALICE, entryUUID: undefined };
+    const { config } = setup({}, { people: [noId], service: { dn: BASE_ENV.LDAP_BIND_DN, password: 'svc-pass' } });
+    assert.deepEqual(await authenticateWithDirectory(config, 'alice', 'alice-pass'), { ok: false, reason: 'no_stable_id' });
+  });
+
+  it('checks memberUid with the entry\'s own uid, also when the person signed in with their email', async () => {
+    const group = 'cn=posix-mcp,ou=groups,dc=example,dc=com';
+    const { config, log } = setup({ LDAP_REQUIRED_GROUP: group }, {
+      people: [ALICE], service: { dn: BASE_ENV.LDAP_BIND_DN, password: 'svc-pass' }, group: { dn: group, members: ['alice'] },
+    });
+    const r = await authenticateWithDirectory(config, 'alice@example.com', 'alice-pass');
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.match(log.searches.find((s) => s.base === group)!.filter, /\(memberUid=alice\)/);
+  });
+
+  it('gives up on a directory that stalls in the StartTLS handshake, and drops the connection', async () => {
+    setEnv({ ...BASE_ENV, LDAP_URL: 'ldap://ldap.example.com', LDAP_START_TLS: 'true' });
+    const fake = fakeDirectory({ people: [ALICE], service: { dn: BASE_ENV.LDAP_BIND_DN, password: 'svc-pass' }, stallStartTls: true });
+    __setLdapClientFactoryForTests(fake.factory);
+    const config = { ...ldapConfig()!, timeoutMs: 20 }; // deadline: 3 × 20 ms
+    const started = Date.now();
+    assert.deepEqual(await authenticateWithDirectory(config, 'alice', 'alice-pass'), { ok: false, reason: 'unavailable' });
+    assert.equal(await recheckDirectoryUser(config, 'entryUUID:AAAA-1'), 'unavailable');
+    assert.ok(Date.now() - started < 2000, 'both answered within the deadline, not never');
+    assert.equal(fake.log.aborts, 2, 'the stalled connection was dropped each time');
+  });
+
   it('upgrades ldap:// with StartTLS before binding', async () => {
     const { config, log } = setup({ LDAP_URL: 'ldap://ldap.example.com', LDAP_START_TLS: 'true' });
     await authenticateWithDirectory(config, 'alice', 'alice-pass');
@@ -185,24 +220,52 @@ describe('authenticateWithDirectory', () => {
 });
 
 describe('recheckDirectoryUser', () => {
-  it('is active for the same entry, gone when removed, renamed to someone else, or out of the group', async () => {
-    const group = 'cn=mcp-users,ou=groups,dc=example,dc=com';
+  const group = 'cn=mcp-users,ou=groups,dc=example,dc=com';
+  function setupRecheck(people: Array<typeof ALICE>, members: string[]) {
     setEnv({ ...BASE_ENV, LDAP_REQUIRED_GROUP: group });
+    const fake = fakeDirectory({ people, service: { dn: BASE_ENV.LDAP_BIND_DN, password: 'svc-pass' }, group: { dn: group, members } });
+    __setLdapClientFactoryForTests(fake.factory);
+    return { config: ldapConfig()!, log: fake.log };
+  }
+
+  it("finds the person by the permanent id, with the filter's other conditions kept", async () => {
+    const { config, log } = setupRecheck([ALICE], [ALICE.dn]);
+    assert.equal(await recheckDirectoryUser(config, 'entryUUID:AAAA-1'), 'active');
+    assert.equal(log.searches[0].filter, '(&(entryUUID=AAAA-1)(|(uid=*)(mail=*)))');
+  });
+
+  it('keeps a renamed person active: a new username is not a removal', async () => {
+    const renamed = { ...ALICE, uid: 'alice.smith', dn: 'uid=alice.smith,ou=people,dc=example,dc=com' };
+    const { config } = setupRecheck([renamed], [renamed.dn]);
+    assert.equal(await recheckDirectoryUser(config, 'entryUUID:AAAA-1'), 'active');
+  });
+
+  it('is gone when removed, replaced by someone else, or out of the group', async () => {
     const members = [ALICE.dn];
     const people = [ALICE];
-    __setLdapClientFactoryForTests(fakeDirectory({ people, service: { dn: BASE_ENV.LDAP_BIND_DN, password: 'svc-pass' }, group: { dn: group, members } }).factory);
-    const config = ldapConfig()!;
-    assert.equal(await recheckDirectoryUser(config, 'alice', 'entryUUID:aaaa-1'), 'active');
-    assert.equal(await recheckDirectoryUser(config, 'alice', 'entryUUID:someone-else'), 'gone');
+    const { config } = setupRecheck(people, members);
+    assert.equal(await recheckDirectoryUser(config, 'entryUUID:someone-else'), 'gone');
     members.length = 0;
-    assert.equal(await recheckDirectoryUser(config, 'alice', 'entryUUID:aaaa-1'), 'gone');
+    assert.equal(await recheckDirectoryUser(config, 'entryUUID:AAAA-1'), 'gone');
     people.length = 0;
-    assert.equal(await recheckDirectoryUser(config, 'alice', 'entryUUID:aaaa-1'), 'gone');
+    members.push(ALICE.dn);
+    assert.equal(await recheckDirectoryUser(config, 'entryUUID:AAAA-1'), 'gone');
+    // A newcomer at the same DN, with a new entryUUID, is not the old person.
+    people.push({ ...ALICE, entryUUID: 'NEW-PERSON' });
+    assert.equal(await recheckDirectoryUser(config, 'entryUUID:AAAA-1'), 'gone');
   });
 
   it('is unavailable when the directory cannot be reached', async () => {
     setEnv(BASE_ENV);
     __setLdapClientFactoryForTests(fakeDirectory({ people: [ALICE], down: true }).factory);
-    assert.equal(await recheckDirectoryUser(ldapConfig()!, 'alice', 'entryUUID:aaaa-1'), 'unavailable');
+    assert.equal(await recheckDirectoryUser(ldapConfig()!, 'entryUUID:AAAA-1'), 'unavailable');
+  });
+
+  it('builds a filter for each kind of permanent id, objectGUID as bytes', () => {
+    assert.equal(stableIdFilter('entryUUID:abc-1'), '(entryUUID=abc-1)');
+    assert.equal(stableIdFilter('objectGUID:00112233445566778899aabbccddeeff'),
+      '(objectGUID=\\00\\11\\22\\33\\44\\55\\66\\77\\88\\99\\aa\\bb\\cc\\dd\\ee\\ff)');
+    assert.equal(stableIdFilter('nsUniqueId:x*y'), '(nsUniqueId=x\\2ay)');
+    assert.equal(stableIdFilter('dn:uid=alice,dc=example,dc=com'), null);
   });
 });

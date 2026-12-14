@@ -25,18 +25,19 @@ export interface MiddlewareDeps {
   /**
    * The account behind a dashboard API key (`key` or `key.instanceId`), looked
    * up only when LDAP is on, so the dual-mode API-key paths can refuse a
-   * suspended account on every request too. Undefined: not looked up.
+   * suspended account on every request too. Undefined: not looked up (LDAP
+   * off). Null: no account has this key.
    */
-  resolveApiKeyUser?: (token: string) => Promise<UserRecord | undefined>;
+  resolveApiKeyUser?: (token: string) => Promise<UserRecord | null | undefined>;
 }
 
-export async function resolveApiKeyUser(token: string): Promise<UserRecord | undefined> {
+export async function resolveApiKeyUser(token: string): Promise<UserRecord | null | undefined> {
   if (!isLdapEnabled()) return undefined;
   await loadUsers();
   const whole = await getUserByApiKey(token);
   if (whole) return whole;
   const dot = token.lastIndexOf('.');
-  return dot > 0 ? getUserByApiKey(token.slice(0, dot)) : undefined;
+  return (dot > 0 ? await getUserByApiKey(token.slice(0, dot)) : undefined) ?? null;
 }
 
 // The token's recorded scope is not checked against the route, unlike a JWT's:
@@ -96,9 +97,20 @@ export function createResourceServerMiddleware(deps: MiddlewareDeps = defaultDep
     };
     // The dual-mode API-key paths pass the request on unidentified (FastMCP
     // identifies it at initialize), so with LDAP on they look the key up here.
+    // An unknown key is refused too: a request carrying an open session's
+    // mcp-session-id is not authenticated again behind the proxy, so any
+    // token at all would otherwise keep a suspended account's session going.
     const apiKeyAllowed = async (key: string): Promise<boolean> => {
       if (!deps.resolveApiKeyUser) return true;
-      return accountAllowed(await deps.resolveApiKeyUser(key));
+      const user = await deps.resolveApiKeyUser(key);
+      if (user === null) {
+        res.status(401).setHeader('WWW-Authenticate', `${wwwAuth}, error="invalid_token"`).json({
+          error: 'invalid_token',
+          message: 'Invalid API key.',
+        });
+        return false;
+      }
+      return accountAllowed(user);
     };
 
     // One of our own OAuth access tokens: decided here, on EVERY request and

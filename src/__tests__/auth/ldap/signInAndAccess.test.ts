@@ -5,8 +5,8 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 
 const { signInWithLdap } = await import('../../../auth/ldap/signIn.js');
 const { isAccountAllowed, forgetAccountAccess, __setAccessDepsForTests, ACCESS_CACHE_MS } = await import('../../../auth/ldap/access.js');
-const { getLinkByUserId, saveLink } = await import('../../../auth/ldap/identityStore.js');
-const { createPasswordUser, getUserByEmail, loadUsers } = await import('../../../userStore.js');
+const { getLinkByUserId, saveLink, LdapLinkConflictError } = await import('../../../auth/ldap/identityStore.js');
+const { createPasswordUser, createUser, findUsersByEmailIgnoringCase, getUserByEmail, loadUsers } = await import('../../../userStore.js');
 
 const config = {
   url: 'ldaps://ldap.example.com', startTls: false, bindDn: null, bindPassword: null,
@@ -22,6 +22,7 @@ function person(overrides: Partial<{ dn: string; stableId: string; email: string
     stableId: `entryUUID:id-${seq}-${Date.now()}`,
     email: `p${seq}-${Date.now()}@example.com`,
     name: `Person ${seq}`,
+    uid: null as string | null,
     ...overrides,
   };
 }
@@ -87,6 +88,42 @@ describe('signInWithLdap', () => {
     }
   });
 
+  it('links an account whose email differs only in letter case, and refuses to guess between case variants', async () => {
+    const p = person();
+    const mixed = await createUser({ email: p.email.replace(/^p/, 'P'), name: 'Mixed case' });
+    const r = await signInWithLdap(config, 'p', 'pw', directoryAnswers(p));
+    assert.equal(r.ok && r.user.id, mixed.id, 'the same account, not a second one');
+    assert.equal(r.ok && r.created, false);
+
+    const q = person();
+    await createUser({ email: q.email, name: 'lower' });
+    await createUser({ email: q.email.toUpperCase(), name: 'UPPER' });
+    const ambiguous = await signInWithLdap(config, 'q', 'pw', directoryAnswers(q));
+    assert.equal(!ambiguous.ok && ambiguous.error, 'ldap_ambiguous_email');
+  });
+
+  it('never moves a linked account to another directory entry, or an entry to another account', async () => {
+    const p = person();
+    const first = await signInWithLdap(config, 'p', 'pw', directoryAnswers(p));
+    assert.ok(first.ok);
+    const link = (await getLinkByUserId(first.user.id!))!;
+    await assert.rejects(saveLink({ ...link, stableId: 'entryUUID:another-person' }), LdapLinkConflictError);
+    const other = await createUser({ email: `other-${Date.now()}@example.com`, name: 'Other' });
+    await assert.rejects(saveLink({ ...link, userId: other.id! }), LdapLinkConflictError);
+    assert.equal((await getLinkByUserId(first.user.id!))?.stableId, p.stableId);
+  });
+
+  it('two first sign-ins at once end in one account, both signed in', async () => {
+    const p = person();
+    const [a, b] = await Promise.all([
+      signInWithLdap(config, 'p', 'pw', directoryAnswers(p)),
+      signInWithLdap(config, 'p', 'pw', directoryAnswers(p)),
+    ]);
+    assert.ok(a.ok && b.ok, JSON.stringify([a, b]));
+    assert.equal(a.ok && b.ok && a.user.id === b.user.id, true);
+    assert.equal((await findUsersByEmailIgnoringCase(p.email)).length, 1);
+  });
+
   it('lifts a suspension when the person signs in again', async () => {
     const p = person();
     const first = await signInWithLdap(config, 'p', 'pw', directoryAnswers(p));
@@ -110,7 +147,7 @@ describe('isAccountAllowed', () => {
     __setAccessDepsForTests({
       config: () => config,
       now: () => clock,
-      recheck: async (_c, username) => { recheckCalls.push(username); return verdict; },
+      recheck: async (_c, stableId) => { recheckCalls.push(stableId); return verdict; },
     });
   });
   afterEach(() => __setAccessDepsForTests(null));
@@ -165,6 +202,32 @@ describe('isAccountAllowed', () => {
     clock += ACCESS_CACHE_MS + 1;
     assert.equal(await isAccountAllowed(user), true);
     assert.equal(recheckCalls.length, 2);
+  });
+
+  it('does not suspend someone who signed in again while a re-check was still waiting on the directory', async () => {
+    const user = await linkedUser('2026-12-11T09:00:00Z');
+    let answer!: (v: 'gone') => void;
+    __setAccessDepsForTests({
+      config: () => config,
+      now: () => clock,
+      recheck: () => new Promise((resolve) => { answer = resolve; }),
+    });
+    const stale = isAccountAllowed(user);
+    await new Promise((r) => setImmediate(r));
+
+    // The person signs in again meanwhile: the directory vouches for them now.
+    const link = (await getLinkByUserId(user.id!))!;
+    const again = await signInWithLdap(config, link.username, 'pw', {
+      authenticate: async () => ({ ok: true as const, entry: { dn: link.dn, stableId: link.stableId, email: user.email, name: user.name, uid: null } }),
+      now: () => new Date(clock),
+    });
+    assert.ok(again.ok);
+    forgetAccountAccess(user.id!);
+
+    answer('gone');
+    assert.equal(await stale, true, 'the older answer does not override the sign-in');
+    assert.equal((await getLinkByUserId(user.id!))?.suspendedAt, null);
+    assert.equal(await isAccountAllowed(user), true);
   });
 
   it('asks the directory once for many requests at the same moment', async () => {

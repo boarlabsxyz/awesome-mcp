@@ -392,6 +392,24 @@ export async function getUserByEmail(email: string): Promise<UserRecord | undefi
   return fileGetUserByEmail(email);
 }
 
+/**
+ * Every account whose email matches regardless of letter case. Some paths
+ * store the address as the identity provider spelled it (Auth0 keeps
+ * `Alice@Example.com`), so an exact lookup of the normalised form misses
+ * them. More than one result means case variants exist; the caller decides.
+ */
+export async function findUsersByEmailIgnoringCase(email: string): Promise<UserRecord[]> {
+  if (isDatabaseAvailable()) {
+    const { rows } = await getPool().query(
+      `SELECT ${DB_USER_COLUMNS} FROM users WHERE lower(email) = lower($1) ORDER BY id LIMIT 5`,
+      [email],
+    );
+    return Promise.all(rows.map(async (row: any) => rowToUserRecord(row, await loadTokensFromRedis(row.google_id))));
+  }
+  const wanted = email.toLowerCase();
+  return Object.values(users).filter(u => u.email.toLowerCase() === wanted).sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+}
+
 export async function getUserById(id: number): Promise<UserRecord | undefined> {
   if (isDatabaseAvailable()) {
     return dbGetUserById(id);
@@ -474,6 +492,9 @@ async function dbCreateUser(profile: NewUserProfile): Promise<UserRecord> {
 
 async function fileCreateUser(profile: NewUserProfile): Promise<UserRecord> {
   await fileLoadUsers();
+  // Like the database's unique email: two first sign-ins at once must not
+  // make two accounts. No await between this check and the insert below.
+  if (fileGetUserByEmail(profile.email)) throw new DuplicateEmailError(profile.email);
   const apiKey = generateApiKey();
   const user: UserRecord = {
     id: nextFileUserId++,

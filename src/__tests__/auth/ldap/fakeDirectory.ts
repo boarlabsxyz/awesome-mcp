@@ -11,6 +11,8 @@ export interface FakePerson {
   mail?: string;
   cn?: string;
   entryUUID?: string;
+  /** How the server spells the mail attribute in its answer (default `mail`). */
+  mailKey?: string;
 }
 
 export interface FakeDirectoryOptions {
@@ -19,6 +21,8 @@ export interface FakeDirectoryOptions {
   group?: { dn: string; members: string[] };
   /** Every connection fails, as an unreachable or misconfigured server does. */
   down?: boolean;
+  /** StartTLS never finishes (a server that stalls in the handshake) until the client is aborted. */
+  stallStartTls?: boolean;
 }
 
 export interface FakeDirectoryLog {
@@ -26,6 +30,7 @@ export interface FakeDirectoryLog {
   searches: Array<{ base: string; filter: string; boundAs: string | null }>;
   startTls: number;
   unbinds: number;
+  aborts: number;
 }
 
 /** Undo RFC 4515 escapes, so the fake can match what the real server would. */
@@ -34,14 +39,23 @@ function unescape(v: string): string {
 }
 
 export function fakeDirectory(opts: FakeDirectoryOptions): { factory: () => LdapClient; log: FakeDirectoryLog } {
-  const log: FakeDirectoryLog = { binds: [], searches: [], startTls: 0, unbinds: 0 };
+  const log: FakeDirectoryLog = { binds: [], searches: [], startTls: 0, unbinds: 0, aborts: 0 };
   const factory = (): LdapClient => {
     let boundAs: string | null = null;
+    let abortStall: ((err: Error) => void) | null = null;
     const connect = () => {
       if (opts.down) throw Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:636'), { code: 'ECONNREFUSED' });
     };
     return {
-      async startTLS() { connect(); log.startTls++; },
+      async startTLS() {
+        connect();
+        log.startTls++;
+        if (opts.stallStartTls) await new Promise<void>((_, reject) => { abortStall = reject; });
+      },
+      abort() {
+        log.aborts++;
+        abortStall?.(new Error('socket destroyed'));
+      },
       async bind(dn: string, password?: string) {
         connect();
         log.binds.push({ dn, password });
@@ -60,20 +74,25 @@ export function fakeDirectory(opts: FakeDirectoryOptions): { factory: () => Ldap
           const hit = values.some((v) => opts.group!.members.some((m) => m.toLowerCase() === v.toLowerCase()));
           return { searchEntries: hit ? [{ dn: opts.group.dn }] : [] };
         }
-        // Sub search: (|(uid=X)(mail=X)) or (uid=X); match on uid or mail.
-        const wanted = [...options.filter.matchAll(/\((uid|mail)=([^)]*)\)/g)].map((m) => ({ attr: m[1], value: unescape(m[2]) }));
-        const matches = opts.people.filter((p) =>
-          wanted.some(({ attr, value }) => {
+        // Sub search: (|(uid=X)(mail=X)) or (uid=X), optionally ANDed with
+        // (entryUUID=Y) for the re-check. An unescaped * means "present"; an
+        // escaped one (\2a) is a literal character, never a wildcard.
+        const byId = options.filter.match(/\(entryUUID=([^)]*)\)/);
+        const wanted = [...options.filter.matchAll(/\((uid|mail)=([^)]*)\)/g)].map((m) => ({ attr: m[1], raw: m[2], value: unescape(m[2]) }));
+        const matches = opts.people.filter((p) => {
+          if (byId && p.entryUUID !== unescape(byId[1])) return false;
+          return wanted.some(({ attr, raw, value }) => {
             const have = attr === 'uid' ? p.uid : p.mail;
             if (!have) return false;
-            // A literal * after escaping is a character, never a wildcard.
+            if (raw === '*') return true;
             return have.toLowerCase() === value.toLowerCase();
-          }),
-        );
+          });
+        });
         return {
           searchEntries: matches.map((p) => ({
             dn: p.dn,
-            ...(p.mail ? { mail: p.mail } : {}),
+            uid: p.uid,
+            ...(p.mail ? { [p.mailKey ?? 'mail']: p.mail } : {}),
             ...(p.cn ? { cn: p.cn } : {}),
             ...(p.entryUUID ? { entryUUID: p.entryUUID } : {}),
           })),

@@ -19,7 +19,7 @@ const { __setLdapClientFactoryForTests } = await import('../../../auth/ldap/dire
 const { forgetAccountAccess } = await import('../../../auth/ldap/access.js');
 const { getLinkByUserId, saveLink } = await import('../../../auth/ldap/identityStore.js');
 const { getUserByEmail, loadUsers } = await import('../../../userStore.js');
-const { __resetLoginRateLimitForTests } = await import('../../../website/loginRateLimit.js');
+const { __resetLoginRateLimitForTests, consumeLoginAttempt } = await import('../../../website/loginRateLimit.js');
 const { createResourceServerMiddleware } = await import('../../../auth/resourceServerMiddleware.js');
 const { fakeDirectory } = await import('./fakeDirectory.js');
 
@@ -88,6 +88,17 @@ describe('POST /api/auth/ldap', () => {
     assert.equal(wrong.status, 401);
     assert.equal(unknown.status, 401);
     assert.equal(wrong.body.error, unknown.body.error);
+  });
+
+  it('keeps every attempt on the shared counter: a success never clears it', async () => {
+    // Otherwise one valid account could reset the global ceiling between
+    // guesses at other accounts.
+    ldapOn();
+    for (let i = 0; i < 3; i++) {
+      assert.equal((await request(app).post('/api/auth/ldap').send({ username: 'carol', password: 'carol-pass' })).status, 200);
+    }
+    const next = await consumeLoginAttempt('global:credentials', 3);
+    assert.equal(next.allowed, false, 'three sign-ins were counted, none was cleared');
   });
 
   it('wants both fields, and rate-limits by username', async () => {
@@ -227,6 +238,18 @@ describe('the MCP edge (resourceServerMiddleware)', () => {
       assert.equal(r._json.error, 'account_suspended');
     });
   }
+
+  it('refuses an unknown API key when LDAP is on, so no token keeps an open session going', async () => {
+    delete process.env.DUAL_AUTH_MODE;
+    const mw = createResourceServerMiddleware({ ...deps(true), resolveApiKeyUser: async () => null } as any);
+    for (const [headers, query] of [[{ authorization: 'Bearer junk' }, {}], [{}, { apiKey: 'junk' }]] as const) {
+      const r = res();
+      let passed = false;
+      await mw({ headers: { ...headers, 'mcp-session-id': 'open-session' }, query: { ...query }, path: '/mcp', ip: '1.1.1.1' } as any, r, (() => { passed = true; }) as NextFunction);
+      assert.equal(passed, false);
+      assert.equal(r._status, 401);
+    }
+  });
 
   it('passes an allowed account on', async () => {
     const mw = createResourceServerMiddleware(deps(true) as any);

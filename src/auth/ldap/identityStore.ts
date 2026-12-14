@@ -78,23 +78,46 @@ export async function getLinkByStableId(stableId: string): Promise<LdapLink | nu
   return Object.values(readFileLinks()).find((l) => l.stableId === stableId) ?? null;
 }
 
-/** Create or replace the link for `link.userId`. A successful sign-in also lifts a suspension. */
+/** Thrown when an account is already bound to a different directory entry, or the entry to a different account. */
+export class LdapLinkConflictError extends Error {
+  constructor() {
+    super('This account and this directory entry are each linked to something else.');
+    this.name = 'LdapLinkConflictError';
+  }
+}
+
+/**
+ * Create the link for `link.userId`, or update it for the same directory
+ * entry. A successful sign-in also lifts a suspension. Never moves an account
+ * to another entry or an entry to another account: two sign-ins racing to
+ * link one account would otherwise let the last one decide whose directory
+ * membership controls it. Throws LdapLinkConflictError instead.
+ */
 export async function saveLink(link: LdapLink): Promise<void> {
   if (isDatabaseAvailable()) {
-    await getPool().query(
-      `INSERT INTO ldap_identities (user_id, stable_id, dn, username, checked_at, suspended_at, suspended_reason)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       ON CONFLICT (user_id) DO UPDATE SET stable_id = EXCLUDED.stable_id, dn = EXCLUDED.dn,
-         username = EXCLUDED.username, checked_at = EXCLUDED.checked_at,
-         suspended_at = EXCLUDED.suspended_at, suspended_reason = EXCLUDED.suspended_reason`,
-      [link.userId, link.stableId, link.dn, link.username, link.checkedAt, link.suspendedAt, link.suspendedReason],
-    );
+    let rowCount: number | null;
+    try {
+      ({ rowCount } = await getPool().query(
+        `INSERT INTO ldap_identities (user_id, stable_id, dn, username, checked_at, suspended_at, suspended_reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (user_id) DO UPDATE SET dn = EXCLUDED.dn,
+           username = EXCLUDED.username, checked_at = EXCLUDED.checked_at,
+           suspended_at = EXCLUDED.suspended_at, suspended_reason = EXCLUDED.suspended_reason
+         WHERE ldap_identities.stable_id = EXCLUDED.stable_id`,
+        [link.userId, link.stableId, link.dn, link.username, link.checkedAt, link.suspendedAt, link.suspendedReason],
+      ));
+    } catch (err: any) {
+      if (err?.code === '23505') throw new LdapLinkConflictError(); // stable_id already on another account
+      throw err;
+    }
+    if (rowCount === 0) throw new LdapLinkConflictError(); // this account is on another entry
     return;
   }
   const links = readFileLinks();
-  // The unique index on stable_id, as in Postgres.
+  const current = links[String(link.userId)];
+  if (current && current.stableId !== link.stableId) throw new LdapLinkConflictError();
   if (Object.values(links).some((l) => l.stableId === link.stableId && l.userId !== link.userId)) {
-    throw new Error('This directory account is already linked to another account.');
+    throw new LdapLinkConflictError();
   }
   links[String(link.userId)] = link;
   writeFileLinks(links);
@@ -112,19 +135,32 @@ export async function markChecked(userId: number, at: string): Promise<void> {
   writeFileLinks(links);
 }
 
-export async function suspendLink(userId: number, at: string, reason: string): Promise<void> {
+/**
+ * Suspend the link, but only if it is still the one the re-check read
+ * (`expected`): a sign-in in the meantime rewrites checked_at, and the
+ * directory vouched for that person more recently than this re-check did.
+ * Returns whether it suspended.
+ */
+export async function suspendLink(
+  userId: number,
+  at: string,
+  reason: string,
+  expected: { stableId: string; checkedAt: string },
+): Promise<boolean> {
   if (isDatabaseAvailable()) {
-    await getPool().query(
-      'UPDATE ldap_identities SET suspended_at = $2, suspended_reason = $3 WHERE user_id = $1 AND suspended_at IS NULL',
-      [userId, at, reason],
+    const { rowCount } = await getPool().query(
+      `UPDATE ldap_identities SET suspended_at = $2, suspended_reason = $3
+       WHERE user_id = $1 AND suspended_at IS NULL AND stable_id = $4 AND checked_at = $5::timestamptz`,
+      [userId, at, reason, expected.stableId, expected.checkedAt],
     );
-    return;
+    return (rowCount ?? 0) > 0;
   }
   const links = readFileLinks();
   const l = links[String(userId)];
-  if (!l || l.suspendedAt) return;
+  if (!l || l.suspendedAt || l.stableId !== expected.stableId || Date.parse(l.checkedAt) !== Date.parse(expected.checkedAt)) return false;
   links[String(userId)] = { ...l, suspendedAt: at, suspendedReason: reason };
   writeFileLinks(links);
+  return true;
 }
 
 export async function deleteLink(userId: number): Promise<void> {
