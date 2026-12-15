@@ -435,6 +435,22 @@
     }
     .oauth-clients-list .oauth-client-meta { min-width: 0; overflow-wrap: anywhere; }
     .oauth-clients-list .oauth-client-meta span { display: block; font-size:.875rem; color: var(--muted); }
+    .oauth-clients-list button { flex: none; white-space: nowrap; }
+    .oauth-clients .oauth-clients-more {
+      margin-top: 0.4rem;
+      padding: 0;
+      min-height: 0;
+      background: none;
+      border: none;
+      color: var(--ink);
+      font: inherit;
+      font-size: .875rem;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .oauth-clients .oauth-clients-more:hover { color: var(--green); }
+    #connectedAppsModalList li { border-top: 1px solid var(--rule); padding: 0.6rem 0; }
+    #connectedAppsModalList li:first-child { border-top: none; }
     /* Clickable "click to copy" domain chip (used in the tooltip and the note) */
     .copy-domain {
       cursor: pointer;
@@ -595,6 +611,9 @@
       width: 24px;
       height: 24px;
     }
+    .mcp-type-search { margin-bottom: 1rem; }
+    .mcp-type-search input { width: 100%; }
+    .mcp-type-empty { font-size: .875rem; color: var(--muted); padding: 0.5rem 0; }
     .mcp-type-info h4 {
       font-size: 0.95rem;
       margin-bottom: 0.25rem;
@@ -817,6 +836,11 @@
       max-height: 55vh;
       overflow-y: auto;
       overscroll-behavior: contain;
+      /* Overlay scrollbars (macOS) draw over the content's right edge, which
+         put the Add buttons under the scrollbar; the left padding (offset by
+         the margin) keeps input focus outlines from being clipped. */
+      padding: 0 14px 6px 6px;
+      margin-left: -6px;
     }
     .access-rules-content .scroll-list {
       max-height: 120px;
@@ -1220,6 +1244,7 @@ html { scroll-padding-top:7rem; }
                 <strong>Connected apps</strong>
                 <p class="oauth-clients-hint">Apps signed in to your account. Disconnecting one signs it out at once; the others keep working.</p>
                 <ul id="oauthClientsList" class="oauth-clients-list"></ul>
+                <button type="button" id="oauthClientsMore" class="oauth-clients-more hidden" onclick="openConnectedApps()"></button>
               </div>
             </div>
           </div>
@@ -1241,6 +1266,12 @@ html { scroll-padding-top:7rem; }
 
       <!-- Step 1: Select MCP Type -->
       <div id="step1" class="modal-step active">
+        <div class="mcp-type-search">
+          <label for="mcpTypeSearch" class="sr-only">Search tools</label>
+          <input type="search" id="mcpTypeSearch" placeholder="Search tools…" autocomplete="off" spellcheck="false"
+                 aria-controls="mcpTypeList" oninput="filterMcpTypes(this.value)" />
+        </div>
+        <p id="mcpTypeEmpty" class="mcp-type-empty hidden" role="status"></p>
         <div class="mcp-type-list" id="mcpTypeList">
           <!-- MCP types will be inserted here -->
         </div>
@@ -1277,6 +1308,20 @@ html { scroll-padding-top:7rem; }
           Connect
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- Every connected OAuth app; the sidebar shows only the most recent few. -->
+  <div id="connectedAppsModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="connectedAppsModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="connectedAppsModalTitle">Connected apps</h3>
+        <button class="btn-close" type="button" onclick="closeConnectedApps()" aria-label="Close dialog">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <p class="oauth-clients-hint" style="color: var(--muted); font-size: .875rem;">Apps signed in to your account, most recently active first. Each time an app connects again it can appear as a new entry; disconnecting one signs only that one out.</p>
+      <ul id="connectedAppsModalList" class="oauth-clients-list"></ul>
     </div>
   </div>
 
@@ -1511,7 +1556,7 @@ html { scroll-padding-top:7rem; }
     }
 
     function getTopmostOpenModal() {
-      const candidates = ['accessRulesModal', 'domainRulesModal', 'browserbaseSettingsModal', 'supabaseSettingsModal', 'pineconeRulesModal', 'githubRulesModal', 'addToolModal', 'loginOverlay'];
+      const candidates = ['connectedAppsModal', 'accessRulesModal', 'domainRulesModal', 'browserbaseSettingsModal', 'supabaseSettingsModal', 'pineconeRulesModal', 'githubRulesModal', 'addToolModal', 'loginOverlay'];
       for (const id of candidates) {
         const el = document.getElementById(id);
         if (el && !el.classList.contains('hidden')) return el;
@@ -1524,6 +1569,7 @@ html { scroll-padding-top:7rem; }
       const topmost = getTopmostOpenModal();
       if (!topmost) return;
       if (topmost.id === 'addToolModal') closeAddToolModal();
+      else if (topmost.id === 'connectedAppsModal') closeConnectedApps();
       else if (topmost.id === 'accessRulesModal') closeAccessRules();
       else if (topmost.id === 'domainRulesModal') closeDomainRules();
       else if (topmost.id === 'browserbaseSettingsModal') closeBrowserbaseSettings();
@@ -1552,6 +1598,7 @@ html { scroll-padding-top:7rem; }
       });
     }
     attachFocusTrap('addToolModal');
+    attachFocusTrap('connectedAppsModal');
     attachFocusTrap('accessRulesModal');
     attachFocusTrap('domainRulesModal');
     attachFocusTrap('browserbaseSettingsModal');
@@ -2002,6 +2049,7 @@ html { scroll-padding-top:7rem; }
       document.getElementById('step2').classList.remove('active');
       document.getElementById('addToolModalTitle').textContent = 'Add Tool';
       document.getElementById('instanceNameInput').value = '';
+      document.getElementById('mcpTypeSearch').value = '';
 
       console.log('Opening modal with catalogs:', catalogs, 'count:', catalogs.length);
 
@@ -2015,7 +2063,8 @@ html { scroll-padding-top:7rem; }
           ? `<img src="${escapeAttr(safeIcon)}" alt="" width="24" height="24" loading="lazy">`
           : getIconForMcp(mcp);
         htmlItems.push(`
-          <button type="button" class="mcp-type-item" onclick="selectMcpType('${escapeAttr(mcp.slug)}')">
+          <button type="button" class="mcp-type-item" onclick="selectMcpType('${escapeAttr(mcp.slug)}')"
+                  data-search="${escapeAttr([mcp.name, mcp.description, mcp.slug].filter(Boolean).join(' ').toLowerCase())}">
             <span class="mcp-type-icon" aria-hidden="true">${icon}</span>
             <span class="mcp-type-info">
               <h4 translate="no">${escapeHtml(mcp.name || 'Unknown')}${mcp.slug === 'clickup' ? CLICKUP_IMAGE_HELP : ''}</h4>
@@ -2027,8 +2076,31 @@ html { scroll-padding-top:7rem; }
       console.log('Generated', htmlItems.length, 'MCP items');
       list.innerHTML = htmlItems.join('');
       console.log('List children count:', list.children.length);
+      filterMcpTypes('');
 
       openModal(document.getElementById('addToolModal'));
+      // openModal focuses the close button (first in the header) on the next
+      // tick; land on the search box instead so typing filters right away.
+      setTimeout(() => {
+        const search = document.getElementById('mcpTypeSearch');
+        if (document.getElementById('step1').classList.contains('active')) search.focus();
+      }, 0);
+    }
+
+    // Every word typed must appear in the tool's name, description or slug,
+    // so "google sheet" finds Google Sheets and "calendar" finds Calendar.
+    function filterMcpTypes(query) {
+      const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      document.querySelectorAll('#mcpTypeList .mcp-type-item').forEach((item) => {
+        const haystack = item.dataset.search || '';
+        const match = words.every((w) => haystack.includes(w));
+        item.classList.toggle('hidden', !match);
+        if (match) shown++;
+      });
+      const empty = document.getElementById('mcpTypeEmpty');
+      empty.textContent = shown ? '' : `No tool matches "${String(query).trim()}".`;
+      empty.classList.toggle('hidden', shown > 0);
     }
 
     function closeAddToolModal() {
@@ -3988,29 +4060,66 @@ html { scroll-padding-top:7rem; }
     // be disconnected without touching the others or the API key.
     // client_name comes from dynamic client registration, i.e. from anyone:
     // escapeHtml for text, escapeAttr (which also escapes quotes) for attributes.
+    // The sidebar shows the most recently active few; the rest are in the
+    // Connected apps dialog. Claude registers a new client each time a
+    // connector is added, so the full list grows to many rows named "Claude".
+    const OAUTH_CLIENTS_SHOWN = 3;
+    let oauthClients = [];
+
+    function oauthClientRows(clients) {
+      return clients.map(c => {
+        const since = new Date(c.connectedAt).toLocaleDateString();
+        const last = c.lastTokenAt ? new Date(c.lastTokenAt).toLocaleDateString() : '';
+        return `
+          <li>
+            <div class="oauth-client-meta">
+              ${escapeHtml(c.clientName || 'Unnamed app')}
+              <span>since ${escapeHtml(since)}</span>
+              ${last && last !== since ? `<span>last active ${escapeHtml(last)}</span>` : ''}
+            </div>
+            <button class="btn-delete" type="button" data-client-id="${escapeAttr(c.clientId)}"
+              data-client-name="${escapeAttr(c.clientName || 'this app')}">Disconnect</button>
+          </li>`;
+      }).join('');
+    }
+
+    function renderOAuthClientList(list, clients) {
+      list.innerHTML = oauthClientRows(clients);
+      list.querySelectorAll('button[data-client-id]').forEach(btn => {
+        btn.addEventListener('click', () => disconnectOAuthClient(btn.dataset.clientId, btn.dataset.clientName));
+      });
+    }
+
     async function loadOAuthClients() {
       const section = document.getElementById('oauthClientsSection');
       try {
         const res = await fetch('/api/oauth/clients', { credentials: 'same-origin' });
         if (!res.ok) return;
         const { clients } = await res.json();
-        const list = document.getElementById('oauthClientsList');
-        list.innerHTML = (clients || []).map(c => `
-          <li>
-            <div class="oauth-client-meta">
-              ${escapeHtml(c.clientName || 'Unnamed app')}
-              <span>since ${escapeHtml(new Date(c.connectedAt).toLocaleDateString())}</span>
-            </div>
-            <button class="btn-delete" type="button" data-client-id="${escapeAttr(c.clientId)}"
-              data-client-name="${escapeAttr(c.clientName || 'this app')}">Disconnect</button>
-          </li>`).join('');
-        list.querySelectorAll('button[data-client-id]').forEach(btn => {
-          btn.addEventListener('click', () => disconnectOAuthClient(btn.dataset.clientId, btn.dataset.clientName));
-        });
-        section.classList.toggle('hidden', !clients || clients.length === 0);
+        // The server sorts by last activity, newest first.
+        oauthClients = clients || [];
+        renderOAuthClientList(document.getElementById('oauthClientsList'), oauthClients.slice(0, OAUTH_CLIENTS_SHOWN));
+        const more = document.getElementById('oauthClientsMore');
+        more.textContent = `Show all ${oauthClients.length} connected apps`;
+        more.classList.toggle('hidden', oauthClients.length <= OAUTH_CLIENTS_SHOWN);
+        section.classList.toggle('hidden', oauthClients.length === 0);
+        const modal = document.getElementById('connectedAppsModal');
+        if (!modal.classList.contains('hidden')) {
+          if (oauthClients.length) renderOAuthClientList(document.getElementById('connectedAppsModalList'), oauthClients);
+          else closeConnectedApps();
+        }
       } catch {
         // The list is an extra; the dashboard works without it.
       }
+    }
+
+    function openConnectedApps() {
+      renderOAuthClientList(document.getElementById('connectedAppsModalList'), oauthClients);
+      openModal(document.getElementById('connectedAppsModal'));
+    }
+
+    function closeConnectedApps() {
+      closeModal(document.getElementById('connectedAppsModal'));
     }
 
     async function disconnectOAuthClient(clientId, clientName) {
@@ -4152,6 +4261,9 @@ html { scroll-padding-top:7rem; }
       if (e.target === this) {
         closeAddToolModal();
       }
+    });
+    document.getElementById('connectedAppsModal').addEventListener('click', function(e) {
+      if (e.target === this) closeConnectedApps();
     });
     document.getElementById('domainRulesModal').addEventListener('click', handleDomainRulesClick);
     document.getElementById('pineconeRulesModal').addEventListener('click', handlePineconeRulesClick);

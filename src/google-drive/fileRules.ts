@@ -24,7 +24,7 @@ import { UserError } from 'fastmcp';
 import type { drive_v3 } from 'googleapis';
 
 import { AccessRuleDenied, assertWriteAllowed, rulesFor } from '../accessRules/core.js';
-import { checkDriveFile, driveNodeFromFile, type DriveScopeContext, type DriveScopeRules } from '../accessRules/driveScope.js';
+import { checkDriveFile, driveNodeFromFile, type DriveScopeContext, type DriveScopeRules, type NodeInfo } from '../accessRules/driveScope.js';
 import { isDriveNotVisible } from './driveErrors.js';
 
 export type ToolGuard<R> = (c: RuleContext<R>, args: any) => Promise<void>;
@@ -181,22 +181,32 @@ export async function strictFolderVerdict<R>(
   c: RuleContext<R>,
   fileId: string,
   scopeRules: DriveScopeRules,
+  opts: { self?: NodeInfo | null } = {},
 ): Promise<'allowed' | 'hidden' | 'outside' | 'unlocatable'> {
   const drive = requireDrive(c);
-  let self;
-  try {
-    const { data } = await drive.files.get({ fileId, fields: 'id,name,parents,driveId', supportsAllDrives: true });
-    self = driveNodeFromFile(data);
-  } catch (err) {
-    // A rate limit is not an answer: it propagates rather than refusing as "unlocatable".
-    if (isDriveNotVisible(err)) return 'unlocatable';
-    throw err;
-  }
+  // A caller that already read the file fresh (for its name) passes that read.
+  const self = opts.self !== undefined ? opts.self : await readDriveNodeFresh(c, fileId);
+  if (!self) return 'unlocatable';
   // The fresh read decides, not a cached "not visible" from an earlier call.
   const verdict = await checkDriveFile(drive, fileId, scopeRules, c.scope, { self });
   if (verdict.allowed) return 'allowed';
   if (verdict.reason === 'hidden') return 'hidden';
   return verdict.reason === 'unknown-location' ? 'unlocatable' : 'outside';
+}
+
+/**
+ * Read one file's name, parents and shared drive from Drive, uncached, or
+ * null when Drive will not show it. A rate limit or network error is not an
+ * answer and propagates, so it can never be read as "not visible".
+ */
+export async function readDriveNodeFresh<R>(c: RuleContext<R>, fileId: string): Promise<NodeInfo | null> {
+  try {
+    const { data } = await requireDrive(c).files.get({ fileId, fields: 'id,name,parents,driveId', supportsAllDrives: true });
+    return driveNodeFromFile(data);
+  } catch (err) {
+    if (isDriveNotVisible(err)) return null;
+    throw err;
+  }
 }
 
 /** True when the error is Drive's "you cannot see that" (404, or a 403 that is not a rate limit). */
