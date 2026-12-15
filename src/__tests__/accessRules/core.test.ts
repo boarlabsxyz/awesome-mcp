@@ -127,6 +127,23 @@ describe('matchGlob', () => {
     assert.ok(!matchGlob('a.b', 'axb'));
     assert.ok(!matchGlob('[ab]', 'a'));
   });
+  it('does bounded work on patterns that make a regex backtrack', () => {
+    const pattern = '*a'.repeat(12) + 'b';
+    const started = Date.now();
+    assert.ok(!matchGlob(pattern, 'a'.repeat(30)));
+    assert.ok(matchGlob(pattern, 'a'.repeat(30) + 'b'));
+    assert.ok(Date.now() - started < 100, 'a regex took seconds on this');
+  });
+  it('lets * span line breaks and ? take one whole character', () => {
+    assert.ok(matchGlob('Secret*', 'Secret\nplan'));
+    assert.ok(matchGlob('a?b', 'a\u{1F600}b'), 'an emoji is one character');
+    assert.ok(!matchGlob('a?b', 'a\u{1F600}\u{1F600}b'));
+  });
+  it('treats * and ? in the name as ordinary characters', () => {
+    assert.ok(matchGlob('a*', 'a*b'));
+    assert.ok(matchGlob('*', ''));
+    assert.ok(!matchGlob('?', ''));
+  });
   it('names the first pattern that matched', () => {
     assert.equal(firstMatchingGlob(['x*', '*2026'], 'Budget 2026'), '*2026');
     assert.equal(firstMatchingGlob([], 'Budget'), undefined);

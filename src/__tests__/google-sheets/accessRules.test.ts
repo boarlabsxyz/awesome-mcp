@@ -209,6 +209,23 @@ describe('Sheets rules: spreadsheet name patterns', () => {
     assert.match(await t.call('createSpreadsheet', { title: 'Report Q1' }), /Successfully created/);
   });
 
+  it('checks the title exactly as it is sent to Drive, untrimmed', async () => {
+    rules = { allowedSpreadsheetNames: ['Report *'] };
+    const t = setup();
+    await assert.rejects(t.call('createSpreadsheet', { title: ' Report Q1' }), /does not match an allowed name pattern/);
+    rules = { blockedSpreadsheetNames: ['?Report*'] };
+    await assert.rejects(t.call('createSpreadsheet', { title: ' Report Q1' }), /blocked name pattern/);
+    assert.deepEqual(t.writes(), []);
+  });
+
+  it('keeps an allowed ID allowed when name patterns are also set (the allow lists are a union)', async () => {
+    rules = { allowedSpreadsheets: [T.GHOST], allowedSpreadsheetNames: ['Budget*'] };
+    const t = setup();
+    assert.match(await t.call('getSpreadsheetInfo', READ(T.GHOST)), /Budget/, 'named by ID, so no title is needed');
+    rules = { allowedSpreadsheets: [T.GHOST], blockedSpreadsheetNames: ['Budget*'] };
+    await refused(t.call('getSpreadsheetInfo', READ(T.GHOST)), 'not-allowed');
+  });
+
   it('filters listings by title and counts what it hid', async () => {
     rules = { allowedSpreadsheetNames: ['*e*'], blockedSpreadsheetNames: ['team*'] };
     const t = setup([T.IN_ALLOWED, T.OUTSIDE, T.IN_SHARED_DRIVE]);

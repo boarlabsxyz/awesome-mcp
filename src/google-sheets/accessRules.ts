@@ -12,7 +12,10 @@
 //
 // Titles come from a fresh Drive read, never the 60 s parents cache, so a
 // rename takes effect on the next call. A spreadsheet Drive will not show has
-// no title we can trust, so any name rule refuses it (fail closed).
+// no title we can trust: a blocked name pattern refuses it (fail closed), and
+// an allowed name pattern cannot admit it. An ID on the allowed list is still
+// allowed, as it is with no name rules: the allow lists are a union, and the
+// user named that exact spreadsheet.
 
 import { AccessRuleDenied } from '../accessRules/core.js';
 import { assertDriveCreateTarget, checkDriveFile, type NodeInfo } from '../accessRules/driveScope.js';
@@ -135,7 +138,10 @@ export async function assertSpreadsheetCreateTarget(
   title?: string,
 ): Promise<void> {
   const l = lists(c.rules);
-  const name = (title ?? '').trim();
+  // The title exactly as it is sent to Drive: trimming here would authorise a
+  // different name from the one created. (Saved patterns are trimmed; titles
+  // are compared as Drive stores them, as on reads and listings.)
+  const name = title ?? '';
   const blocked = name ? firstMatchingGlob(l.blockNames, name) : undefined;
   if (blocked) throw blockedByName(c, name, blocked, 'the new spreadsheet');
   if (!l.active) return;

@@ -4096,6 +4096,13 @@ html { scroll-padding-top:7rem; }
         const res = await fetch('/api/oauth/clients', { credentials: 'same-origin' });
         if (!res.ok) return;
         const { clients } = await res.json();
+        // Re-rendering replaces the rows, so a focused Disconnect button is
+        // removed from the page; note where focus was to put it back after.
+        const modal = document.getElementById('connectedAppsModal');
+        const modalOpen = !modal.classList.contains('hidden');
+        const active = document.activeElement;
+        const focusWas = modalOpen && modal.contains(active) ? 'modal'
+          : section.contains(active) ? 'sidebar' : null;
         // The server sorts by last activity, newest first.
         oauthClients = clients || [];
         renderOAuthClientList(document.getElementById('oauthClientsList'), oauthClients.slice(0, OAUTH_CLIENTS_SHOWN));
@@ -4103,10 +4110,16 @@ html { scroll-padding-top:7rem; }
         more.textContent = `Show all ${oauthClients.length} connected apps`;
         more.classList.toggle('hidden', oauthClients.length <= OAUTH_CLIENTS_SHOWN);
         section.classList.toggle('hidden', oauthClients.length === 0);
-        const modal = document.getElementById('connectedAppsModal');
-        if (!modal.classList.contains('hidden')) {
+        if (modalOpen) {
           if (oauthClients.length) renderOAuthClientList(document.getElementById('connectedAppsModalList'), oauthClients);
           else closeConnectedApps();
+        }
+        if (focusWas && !isFocusVisible(document.activeElement)) {
+          if (focusWas === 'modal' && !modal.classList.contains('hidden')) {
+            focusFirstVisible(['#connectedAppsModalList button', '#connectedAppsModal .btn-close']);
+          } else {
+            focusConnectedAppsFallback();
+          }
         }
       } catch {
         // The list is an extra; the dashboard works without it.
@@ -4120,6 +4133,27 @@ html { scroll-padding-top:7rem; }
 
     function closeConnectedApps() {
       closeModal(document.getElementById('connectedAppsModal'));
+      // closeModal returns focus to "Show all", which a disconnect may have
+      // hidden (three or fewer apps left), and focusing a hidden element does nothing.
+      if (!isFocusVisible(document.activeElement)) focusConnectedAppsFallback();
+    }
+
+    function isFocusVisible(el) {
+      return Boolean(el && el !== document.body && el.isConnected && el.getClientRects().length);
+    }
+
+    function focusFirstVisible(selectors) {
+      for (const selector of selectors) {
+        const el = [...document.querySelectorAll(selector)].find(isFocusVisible);
+        if (el) { el.focus(); return true; }
+      }
+      return false;
+    }
+
+    // Somewhere sensible near the Connected apps list: a remaining app, the
+    // Show all link, or Add Tool when the list is gone.
+    function focusConnectedAppsFallback() {
+      focusFirstVisible(['#oauthClientsList button', '#oauthClientsMore', '.btn-add']);
     }
 
     async function disconnectOAuthClient(clientId, clientName) {
