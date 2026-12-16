@@ -145,6 +145,98 @@ describe('Sheets rules: creating a spreadsheet', () => {
   });
 });
 
+describe('Sheets rules: spreadsheet name patterns', () => {
+  const READ = (id: string) => ({ spreadsheetId: id });
+
+  it('allows a spreadsheet whose title matches a pattern, wherever it lives', async () => {
+    rules = { allowedSpreadsheetNames: ['else*'] };
+    const t = setup();
+    assert.match(await t.call('getSpreadsheetInfo', READ(T.OUTSIDE)), /Budget/, '"Elsewhere" matches, case ignored');
+    await refused(t.call('getSpreadsheetInfo', READ(T.IN_ALLOWED)), 'not-allowed');
+  });
+
+  it('supports ? for exactly one character', async () => {
+    rules = { allowedSpreadsheetNames: ['Budge?'] };
+    const t = setup();
+    await t.call('getSpreadsheetInfo', READ(T.IN_ALLOWED));
+    rules = { allowedSpreadsheetNames: ['Budg?'] };
+    await refused(t.call('getSpreadsheetInfo', READ(T.IN_ALLOWED)), 'not-allowed');
+  });
+
+  it('combines with folders: either one lets a spreadsheet through', async () => {
+    rules = { allowedFolders: [T.ALLOWED_FOLDER], allowedSpreadsheetNames: ['Team *'] };
+    const t = setup();
+    await t.call('getSpreadsheetInfo', READ(T.IN_ALLOWED));
+    await t.call('getSpreadsheetInfo', READ(T.IN_SHARED_DRIVE));
+    await refused(t.call('getSpreadsheetInfo', READ(T.OUTSIDE)), 'not-allowed');
+  });
+
+  it('blocks by title even when a folder, an ID or a pattern allows it', async () => {
+    rules = { allowedFolders: [T.ALLOWED_FOLDER], allowedSpreadsheets: [T.IN_BLOCKED], allowedSpreadsheetNames: ['Sal*'], blockedSpreadsheetNames: ['*salar*'] };
+    const t = setup();
+    await assert.rejects(t.call('getSpreadsheetInfo', READ(T.IN_BLOCKED)), /blocked name pattern "\*salar\*"/);
+    await t.call('getSpreadsheetInfo', READ(T.IN_ALLOWED));
+  });
+
+  it('a block list alone leaves every other spreadsheet reachable', async () => {
+    rules = { blockedSpreadsheetNames: ['Budget'] };
+    const t = setup();
+    await refused(t.call('readSpreadsheet', { spreadsheetId: T.IN_ALLOWED, range: 'A1:B2', valueRenderOption: 'FORMATTED_VALUE' }), 'hidden');
+    await t.call('getSpreadsheetInfo', READ(T.OUTSIDE));
+  });
+
+  it('refuses a spreadsheet Drive cannot see, since its title cannot be checked', async () => {
+    const t = setup();
+    rules = { blockedSpreadsheetNames: ['Budget'] };
+    await refused(t.call('getSpreadsheetInfo', READ(T.GHOST)), 'not-allowed');
+    rules = { allowedSpreadsheetNames: ['*e*'] };
+    await refused(t.call('getSpreadsheetInfo', READ(T.GHOST)), 'not-allowed');
+  });
+
+  it('refuses a blocked write before reaching Google', async () => {
+    rules = { blockedSpreadsheetNames: ['Budget'] };
+    const t = setup();
+    await refused(t.call('writeSpreadsheet', { spreadsheetId: T.IN_ALLOWED, range: 'A1', values: [['x']], valueInputOption: 'RAW' }));
+    assert.deepEqual(t.writes(), []);
+  });
+
+  it('creates a spreadsheet whose title matches, and refuses one that does not or is blocked', async () => {
+    rules = { allowedSpreadsheetNames: ['Report *'], blockedSpreadsheetNames: ['*secret*'] };
+    const t = setup();
+    await assert.rejects(t.call('createSpreadsheet', { title: 'Notes' }), /does not match an allowed name pattern/);
+    await assert.rejects(t.call('createSpreadsheet', { title: 'Report secret' }), /blocked name pattern/);
+    assert.deepEqual(t.writes(), []);
+    assert.match(await t.call('createSpreadsheet', { title: 'Report Q1' }), /Successfully created/);
+  });
+
+  it('checks the title exactly as it is sent to Drive, untrimmed', async () => {
+    rules = { allowedSpreadsheetNames: ['Report *'] };
+    const t = setup();
+    await assert.rejects(t.call('createSpreadsheet', { title: ' Report Q1' }), /does not match an allowed name pattern/);
+    rules = { blockedSpreadsheetNames: ['?Report*'] };
+    await assert.rejects(t.call('createSpreadsheet', { title: ' Report Q1' }), /blocked name pattern/);
+    assert.deepEqual(t.writes(), []);
+  });
+
+  it('keeps an allowed ID allowed when name patterns are also set (the allow lists are a union)', async () => {
+    rules = { allowedSpreadsheets: [T.GHOST], allowedSpreadsheetNames: ['Budget*'] };
+    const t = setup();
+    assert.match(await t.call('getSpreadsheetInfo', READ(T.GHOST)), /Budget/, 'named by ID, so no title is needed');
+    rules = { allowedSpreadsheets: [T.GHOST], blockedSpreadsheetNames: ['Budget*'] };
+    await refused(t.call('getSpreadsheetInfo', READ(T.GHOST)), 'not-allowed');
+  });
+
+  it('filters listings by title and counts what it hid', async () => {
+    rules = { allowedSpreadsheetNames: ['*e*'], blockedSpreadsheetNames: ['team*'] };
+    const t = setup([T.IN_ALLOWED, T.OUTSIDE, T.IN_SHARED_DRIVE]);
+    const out = await t.call('listGoogleSheets', { maxResults: 20, searchContent: false, orderBy: 'modifiedTime' });
+    assert.match(out, /Budget/);
+    assert.match(out, /Elsewhere/);
+    assert.doesNotMatch(out, /Team plan/);
+    assert.match(out, /1 result hidden/);
+  });
+});
+
 describe('Sheets rules: read-only', () => {
   const ID = T.IN_ALLOWED;
   const ARGS: Record<string, any> = {

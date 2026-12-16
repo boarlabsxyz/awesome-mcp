@@ -1,7 +1,7 @@
 // src/google-sheets/accessRulesSpec.ts
 // Access-rule fields for the Google Sheets connector: what the dashboard dialog
 // shows and what the save route validates. Enforcement lives next to the tools.
-import { READ_ONLY_FIELD, canonicalDriveId, type ConnectorRulesSpec } from '../accessRules/spec.js';
+import { READ_ONLY_FIELD, canonicalDriveId, canonicalNamePattern, type ConnectorRulesSpec } from '../accessRules/spec.js';
 
 export const sheetsRulesSpec: ConnectorRulesSpec = {
   slug: 'google-sheets',
@@ -12,7 +12,7 @@ export const sheetsRulesSpec: ConnectorRulesSpec = {
       kind: 'list',
       key: 'allowedFolders',
       label: 'Allowed folders',
-      help: 'While set (alone or with allowed spreadsheets), spreadsheets inside these Drive folders, at any depth, can be reached. Paste a folder link or ID.',
+      help: 'While set (alone or with the other allow lists), spreadsheets inside these Drive folders, at any depth, can be reached. Paste a folder link or ID.',
       placeholder: 'https://drive.google.com/drive/folders/…',
       tone: 'allow',
       canonical: canonicalDriveId,
@@ -27,6 +27,24 @@ export const sheetsRulesSpec: ConnectorRulesSpec = {
       tone: 'allow',
       canonical: canonicalDriveId,
       caseSensitive: true,
+    },
+    {
+      kind: 'list',
+      key: 'allowedSpreadsheetNames',
+      label: 'Allowed spreadsheet names',
+      help: 'Spreadsheets whose title matches one of these patterns can be reached wherever they live. * matches any characters, ? exactly one; case is ignored. Examples: Budget 2026*, *report*. A new spreadsheet can be created when its title matches. Renaming a spreadsheet changes whether it matches, so use folders for anything sensitive.',
+      placeholder: 'Budget *',
+      tone: 'allow',
+      canonical: canonicalNamePattern,
+    },
+    {
+      kind: 'list',
+      key: 'blockedSpreadsheetNames',
+      label: 'Blocked spreadsheet names',
+      help: 'Spreadsheets whose title matches one of these patterns are refused even when an allowed folder, spreadsheet or name pattern covers them. Same * and ? patterns.',
+      placeholder: '*salar*',
+      tone: 'block',
+      canonical: canonicalNamePattern,
     },
     READ_ONLY_FIELD('spreadsheets'),
   ],

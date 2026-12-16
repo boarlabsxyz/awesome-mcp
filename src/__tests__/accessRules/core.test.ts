@@ -19,7 +19,8 @@ if (!process.env.GOOGLE_CREDENTIALS) {
 const {
   AccessRuleDenied, requireRules, assertWriteAllowed, missesAllowlist, hitsList, loadAccessRules,
 } = await import('../../accessRules/core.js');
-const { normalizeRules, rulesForDisplay, canonicalDriveId, publicSpec } = await import('../../accessRules/spec.js');
+const { normalizeRules, rulesForDisplay, canonicalDriveId, canonicalNamePattern, publicSpec } = await import('../../accessRules/spec.js');
+const { matchGlob, firstMatchingGlob } = await import('../../accessRules/glob.js');
 const { rulesSpecFor, allPublicRulesSpecs } = await import('../../accessRules/registry.js');
 const { createWebOnlyApp } = await import('../../website/webServer.js');
 const { createSession } = await import('../../website/sessionStore.js');
@@ -94,6 +95,58 @@ describe('canonicalDriveId', () => {
   });
   it('refuses anything else', () => {
     assert.ok('error' in canonicalDriveId('Finance folder'));
+  });
+});
+
+describe('canonicalNamePattern', () => {
+  it('keeps a pattern with text in it, trimmed', () => {
+    assert.deepEqual(canonicalNamePattern('  Budget * '), { value: 'Budget *' });
+    assert.deepEqual(canonicalNamePattern('*salar*'), { value: '*salar*' });
+  });
+  it('refuses a pattern that matches every name', () => {
+    for (const p of ['*', '**', '?*', ' * ']) assert.ok('error' in canonicalNamePattern(p), p);
+  });
+  it('de-duplicates Sheets name patterns without case', () => {
+    const result = normalizeRules(rulesSpecFor('google-sheets')!, { allowedSpreadsheetNames: ['Budget*', 'budget*'], blockedSpreadsheetNames: ['*'] });
+    assert.equal(result.ok, false, 'the match-all block pattern is refused');
+    const ok = normalizeRules(rulesSpecFor('google-sheets')!, { allowedSpreadsheetNames: ['Budget*', 'budget*'] });
+    assert.ok(ok.ok);
+    assert.deepEqual(ok.rules!.allowedSpreadsheetNames, ['Budget*']);
+  });
+});
+
+describe('matchGlob', () => {
+  it('matches * and ? over the whole name, ignoring case', () => {
+    assert.ok(matchGlob('budget *', 'Budget 2026'));
+    assert.ok(matchGlob('Q? report', 'Q1 Report'));
+    assert.ok(!matchGlob('Q? report', 'Q10 Report'));
+    assert.ok(!matchGlob('Budget', 'Budget 2026'), 'anchored at both ends');
+  });
+  it('treats regex characters literally', () => {
+    assert.ok(matchGlob('a.b (1)', 'a.b (1)'));
+    assert.ok(!matchGlob('a.b', 'axb'));
+    assert.ok(!matchGlob('[ab]', 'a'));
+  });
+  it('does bounded work on patterns that make a regex backtrack', () => {
+    const pattern = '*a'.repeat(12) + 'b';
+    const started = Date.now();
+    assert.ok(!matchGlob(pattern, 'a'.repeat(30)));
+    assert.ok(matchGlob(pattern, 'a'.repeat(30) + 'b'));
+    assert.ok(Date.now() - started < 100, 'a regex took seconds on this');
+  });
+  it('lets * span line breaks and ? take one whole character', () => {
+    assert.ok(matchGlob('Secret*', 'Secret\nplan'));
+    assert.ok(matchGlob('a?b', 'a\u{1F600}b'), 'an emoji is one character');
+    assert.ok(!matchGlob('a?b', 'a\u{1F600}\u{1F600}b'));
+  });
+  it('treats * and ? in the name as ordinary characters', () => {
+    assert.ok(matchGlob('a*', 'a*b'));
+    assert.ok(matchGlob('*', ''));
+    assert.ok(!matchGlob('?', ''));
+  });
+  it('names the first pattern that matched', () => {
+    assert.equal(firstMatchingGlob(['x*', '*2026'], 'Budget 2026'), '*2026');
+    assert.equal(firstMatchingGlob([], 'Budget'), undefined);
   });
 });
 
