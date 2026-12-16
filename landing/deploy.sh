@@ -15,7 +15,7 @@ out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 
 cp "$repo/landing/vercel.json" "$repo/landing/robots.txt" "$repo/landing/sitemap.xml" \
-   "$repo/landing/BingSiteAuth.xml" "$out/"
+   "$repo/landing/BingSiteAuth.xml" "$repo/landing/llms.txt" "$out/"
 cp "$repo/public/index.html" "$repo/public/favicon.ico" "$repo/public/favicon.svg" \
    "$repo/public/apple-touch-icon.png" "$repo/public/og-image.png" "$out/"
 
