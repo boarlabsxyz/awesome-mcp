@@ -1,0 +1,106 @@
+/**
+ * One page per connector at /integrations/<slug>, cut from public/integrations.html.
+ *
+ * The comparison table on /integrations is the single source: each page shows
+ * that connector's section with its own title, description, canonical and
+ * breadcrumb, plus how to connect it and sample prompts. A search or an AI
+ * assistant answering "Slack MCP for ChatGPT" can then land on a page about
+ * Slack rather than on an anchor in a sixteen-connector page.
+ */
+
+const SITE = 'https://awesome-mcp.xyz';
+
+/** Section ids on /integrations that get a page, in the page's order. */
+export const INTEGRATION_PAGE_SLUGS = [
+  'gmail', 'google-drive', 'google-docs', 'google-sheets', 'google-calendar', 'google-slides',
+  'slack', 'github', 'hubspot', 'clickup', 'outline', 'peopleforce', 'redmine', 'supabase',
+  'pinecone', 'browserbase',
+] as const;
+
+/** Catalog slugs whose sample prompts belong on a section's page. */
+const CATALOG_SLUGS: Record<string, string[]> = {
+  gmail: ['google-gmail'],
+  slack: ['slack', 'slack-bot'],
+};
+
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const stripTags = (s: string) =>
+  s.replace(/<[^>]+>/g, '').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+
+/** At most `max` characters, cut at a word boundary. */
+function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return text.slice(0, text.lastIndexOf(' ', max - 1)).replace(/[,;:]$/, '') + '…';
+}
+
+/**
+ * The page for one connector, or null if `html` has no section for it.
+ * `html` is public/integrations.html; `samplePrompts` is keyed by catalog slug.
+ */
+export function renderIntegrationPage(
+  html: string,
+  slug: string,
+  samplePrompts: Record<string, string[]>,
+): string | null {
+  if (!(INTEGRATION_PAGE_SLUGS as readonly string[]).includes(slug)) return null;
+  const sectionMatch = html.match(new RegExp(`<section class="cs" id="${slug}"[^>]*>[\\s\\S]*?</section>`));
+  if (!sectionMatch) return null;
+  let section = sectionMatch[0];
+
+  const headingRe = new RegExp(`<h2 id="${slug}-h">(?:<a [^>]*>)?([^<]+)(?:</a>)?</h2>`);
+  const name = section.match(headingRe)?.[1]?.trim();
+  if (!name) return null;
+  section = section.replace(headingRe, `<h2 id="${slug}-h">${name}, feature by feature</h2>`);
+
+  const onlyWith = stripTags(section.match(/<p class="cs-only">([\s\S]*?)<\/p>/)?.[1] ?? '')
+    .replace(/^Only with Awesome MCP:\s*/, '');
+  const firstPoint = onlyWith.split(/(?<=\.)\s/)[0] ?? '';
+  const checked = stripTags(html.match(/Checked against[^<]*?\./)?.[0] ?? '');
+
+  const url = `${SITE}/integrations/${slug}`;
+  const title = `${name} MCP for Claude &amp; ChatGPT · Awesome MCP`;
+  const description = escapeHtml(clip(
+    `${name} connector for Claude and ChatGPT, compared with what they offer built in. ${firstPoint}`, 160));
+
+  const prompts = (CATALOG_SLUGS[slug] ?? [slug]).flatMap((s) => samplePrompts[s] ?? []);
+  const promptsHtml = prompts.length
+    ? `<h2 id="ask-h">Things to ask</h2><ul class="ip-prompts">${prompts.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul>`
+    : '';
+
+  const breadcrumb = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Awesome MCP', item: `${SITE}/` },
+      { '@type': 'ListItem', position: 2, name: 'Integrations', item: `${SITE}/integrations` },
+      { '@type': 'ListItem', position: 3, name, item: url },
+    ],
+  };
+
+  const main =
+    `<main id="main" class="cl-wrap compare-page">\n` +
+    `<header class="cp-head"><p class="eyebrow"><a href="/integrations">Integrations</a></p>\n` +
+    `<h1>${name} for Claude and ChatGPT</h1>\n` +
+    `<p class="cp-lead">The Awesome MCP ${name} connector next to what Claude and ChatGPT offer built in, in the browser (claude.ai and chatgpt.com), feature by feature. It runs in the cloud, so there is nothing to install. ${escapeHtml(checked)}</p>\n` +
+    `<ul class="cp-legend" aria-label="Legend"><li><span class="lv-yes">✓</span> Yes</li><li><span class="lv-part">◐</span> Partly</li><li><span class="lv-no">—</span> No</li><li><span class="lv-unk">?</span> Not documented</li></ul></header>\n` +
+    `${section}\n` +
+    `<section class="cs ip-setup" aria-labelledby="setup-h"><h2 id="setup-h">How to connect ${name}</h2><ol>` +
+    `<li>Sign up at <a href="https://awesome-mcp.xyz/">awesome-mcp.xyz</a> with Google or an email and password.</li>` +
+    `<li>In the dashboard, add ${name} and connect the account you want to use: approve access, or paste an API token where ${name} uses one.</li>` +
+    `<li>Copy the connection's URL into Claude (Settings → Connectors → Add custom connector) or ChatGPT on the web, and ask away.</li>` +
+    `</ol>${promptsHtml}</section>\n` +
+    `<p class="cp-foot"><a href="/integrations">← Every connector, compared</a> · Something wrong or out of date? <a href="https://awesome-mcp.xyz/#ask">Tell us</a> and we'll fix it.</p>\n` +
+    `</main>`;
+
+  let page = html.replace(/<main id="main"[\s\S]*?<\/main>/, () => main);
+  page = page
+    .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
+    .replace(/<meta name="description" content="[^"]*">/, `<meta name="description" content="${description}">`)
+    .replace(/<link rel="canonical" href="[^"]*">/, `<link rel="canonical" href="${url}">`)
+    .replace(/<meta property="og:url" content="[^"]*">/, `<meta property="og:url" content="${url}">`)
+    .replace(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${title}">`)
+    .replace(/<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${description}">`)
+    .replace('</head>', () => `  <script type="application/ld+json">${JSON.stringify(breadcrumb)}</script>\n</head>`);
+  return page;
+}

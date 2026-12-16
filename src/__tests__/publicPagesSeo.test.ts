@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import path from 'node:path';
+import { INTEGRATION_PAGE_SLUGS } from '../website/integrationPages.js';
 
 // awesome-mcp.xyz is the one host search engines should index: the homepage is
 // deployed there by landing/deploy.sh and the other public pages are proxied
@@ -81,16 +82,27 @@ describe('landing deploy: sitemap, proxy and assets', () => {
   const vercel = JSON.parse(read('landing/vercel.json')) as { rewrites: Array<{ source: string }> };
   const deploy = read('landing/deploy.sh');
 
-  it('the sitemap lists exactly the public pages', () => {
+  it('the sitemap lists exactly the public pages and the connector pages', () => {
     const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]).sort();
-    const expected = Object.values(PUBLIC_PAGES).map((p) => `${SITE}${p}`).sort();
+    const expected = [
+      ...Object.values(PUBLIC_PAGES),
+      ...INTEGRATION_PAGE_SLUGS.map((s) => `/integrations/${s}`),
+    ].map((p) => `${SITE}${p}`).sort();
     assert.deepEqual(locs, expected);
   });
 
   it('every public page but the homepage is proxied by the landing', () => {
     const sources = new Set(vercel.rewrites.map((r) => r.source));
-    for (const p of Object.values(PUBLIC_PAGES).filter((p) => p !== '/')) {
+    for (const p of [...Object.values(PUBLIC_PAGES).filter((p) => p !== '/'), '/integrations/:slug']) {
       assert.ok(sources.has(p), `no rewrite for ${p}`);
+    }
+  });
+
+  it('llms.txt links every connector page', () => {
+    const llms = read('landing/llms.txt');
+    for (const s of INTEGRATION_PAGE_SLUGS) assert.ok(llms.includes(`${SITE}/integrations/${s})`), s);
+    for (const f of ['vercel.json', 'robots.txt', 'sitemap.xml', 'llms.txt']) {
+      assert.ok(deploy.includes(`landing/${f}`), `deploy.sh does not copy landing/${f}`);
     }
   });
 

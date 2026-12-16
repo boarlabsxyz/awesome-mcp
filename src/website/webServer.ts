@@ -395,6 +395,7 @@ import { consumeLoginAttempt, resetLoginAttempts, RateLimitVerdict, LOGIN_RATE_L
 import { sendMail, isMailConfigured, MailNotConfiguredError } from './mailer.js';
 import { verificationEmail, alreadyRegisteredEmail, escapeHtml } from './authEmails.js';
 import { parseContactRequest, contactEmail, contactRecipient, contactFormOrigins, CONTACT_ACCEPTED, CONTACT_LIMITS } from './contactForm.js';
+import { renderIntegrationPage } from './integrationPages.js';
 import { createPendingRegistration, consumePendingRegistration, deletePendingRegistration, restorePendingRegistration, PENDING_REGISTRATION } from './pendingRegistrationStore.js';
 import { lookupRestToken, lookupRestTokenRecord } from './restTokenStore.js';
 import { mapSlackErrorToHttpStatus, slackWriteErrorStatus } from './slackErrorMapper.js';
@@ -613,10 +614,111 @@ export function renderAuthCtas(html: string, signedIn: boolean): string {
   });
 }
 
-/**
- * Serve a public page with its header links chosen for this visitor.
- * Falls back to a plain 404 when the file is missing, like sendFile.
- */
+// Sample prompts per integration, surfaced on the /integrations directory.
+// Kept here (not in the DB) so they can be edited without a migration.
+export const SAMPLE_PROMPTS: Record<string, string[]> = {
+  'google-docs': [
+    'Summarize the doc at https://docs.google.com/document/d/…',
+    'Append a "Next steps" section to my planning doc',
+    'Find every "TODO" in this doc and turn them into a checklist',
+  ],
+  'google-sheets': [
+    'Read the "Q3 forecast" sheet and chart revenue by region',
+    'Append a new row with today\'s standup notes',
+    'Clear the scratchpad range A1:D50',
+  ],
+  'google-calendar': [
+    'What\'s on my calendar tomorrow?',
+    'Schedule a 30-min sync with the team for Thursday afternoon',
+    'Move my 4pm meeting to Friday',
+  ],
+  'google-gmail': [
+    'Summarize unread mail from this week',
+    'Draft a reply to the latest message from finance@',
+    'Search for invoices from Stripe and label them "Receipts"',
+  ],
+  'google-slides': [
+    'Add a title slide to the kickoff deck',
+    'Replace "OLD_LOGO" with our new logo in every slide',
+    'Summarize the text on every slide of the kickoff deck',
+  ],
+  'google-drive': [
+    'Find the latest version of the pricing memo',
+    'Move all PDFs from /Inbox to /Archive',
+    'Share this folder with alex@ as commenter',
+  ],
+  'clickup': [
+    'Create a task in the "Backlog" list with today\'s sync notes',
+    'What\'s assigned to me and due this week?',
+    'Find the "Fix login timeout" task and comment with the latest status',
+  ],
+  'slack': [
+    'Summarize what I missed in #eng-platform today',
+    'Send a release note to #announcements',
+    'Find the thread where we agreed on the API shape',
+  ],
+  'slack-bot': [
+    'Post the daily standup template to #standup',
+    'List the last 20 messages from #incidents',
+    'Reply in the latest #oncall thread with a link to the runbook',
+  ],
+  'outline': [
+    'Find the onboarding doc in the Engineering collection',
+    'Create a doc summarizing today\'s incident in the Runbooks collection',
+    'Search the wiki for our deployment checklist',
+  ],
+  'peopleforce': [
+    'Who\'s out on leave next week?',
+    'List everyone in the Engineering department',
+    'Show me the skills on Jane Doe\'s profile',
+  ],
+  'peopleforce-v4': [
+    'Who left the company this quarter, and what reason was recorded?',
+    'List everyone whose probation ends in the next 30 days',
+    'Show the open objectives for the Engineering department with their key results',
+  ],
+  'hubspot': [
+    'Find the Acme Corp company and summarize its recent activity',
+    'Update the lifecycle stage for contact jane@acme.com',
+    'List open tickets modified this week',
+  ],
+  'redmine': [
+    'What issues are assigned to me and still open?',
+    'Log 3 hours against issue #1482 for today',
+    'Show the wiki page "Release Process" in the platform project',
+  ],
+  'supabase': [
+    'List my Supabase projects, then show the tables in the public schema of the production one',
+    'Check the security advisors for my project and list any tables missing row level security',
+    'Show the Postgres error logs from the last hour and tell me what is failing',
+  ],
+  'sandbox': [
+    'Pull every row of my "Leads" spreadsheet in a script, find the duplicates by email, and show me only the counts per domain',
+    'Load all records from my linkedin_people storage collection in Python and chart how many we have per company',
+    'Write a script that reads my last 200 ClickUp tasks over the API and tells me which assignee has the most overdue ones',
+  ],
+  'storage': [
+    'Save the people we just researched into a "linkedin_people" collection keyed by profile URL, and mark records stale after 30 days',
+    'Before you look anyone up on LinkedIn, check my stored people and only re-fetch the ones that are stale',
+    'Add a "company" field to my people collection, show me the dry run first, then apply it',
+  ],
+  'pinecone': [
+    'List my Pinecone indexes and tell me which namespaces each one has and how many records',
+    'Search the company-docs index for records about the vacation policy and show me the top 5',
+    'Upsert these three documents into the company-docs index, namespace hr',
+  ],
+  'browserbase': [
+    'Open the pricing page of https://example.com and give me the plans and prices as a table',
+    'Go to our vendor portal, open the Invoices section and tell me which invoices are unpaid',
+    'Close any browser sessions still running on my account',
+  ],
+  'github': [
+    'Which open pull requests in octocat/hello-world are failing CI, and why?',
+    'Review PR #42 in my-org/api: summarize the changed files and leave a comment review',
+    'Open an issue in my-org/api for the login timeout bug and label it "bug"',
+  ],
+};
+
 /**
  * robots.txt for the app host. Endpoints that are not pages stay out of
  * crawls; the catalog API stays open because /integrations renders from it.
@@ -636,13 +738,30 @@ export const APP_ROBOTS_TXT = [
   '',
 ].join('\n');
 
-async function sendPublicPage(req: Request, res: Response, fileName: string): Promise<void> {
+/**
+ * Serve a public page with its header links chosen for this visitor.
+ * Falls back to a plain 404 when the file is missing, like sendFile.
+ */
+async function sendPublicPage(
+  req: Request,
+  res: Response,
+  fileName: string,
+  transform?: (html: string) => string | null,
+): Promise<void> {
   let html: string;
   try {
     html = await fs.readFile(path.join(publicDir, fileName), 'utf8');
   } catch {
     res.sendStatus(404);
     return;
+  }
+  if (transform) {
+    const out = transform(html);
+    if (out === null) {
+      res.sendStatus(404);
+      return;
+    }
+    html = out;
   }
   const signedIn = Boolean(await signedInUser(req));
   // The header differs by session, so no shared cache may keep one copy.
@@ -1764,6 +1883,12 @@ function registerSharedRoutes(app: express.Express): void {
   // Public integrations directory
   app.get('/integrations', (req, res) => {
     void sendPublicPage(req, res, 'integrations.html');
+  });
+
+  // One page per connector, cut from integrations.html (integrationPages.ts).
+  app.get('/integrations/:slug', (req, res) => {
+    const { slug } = req.params;
+    void sendPublicPage(req, res, 'integrations.html', (html) => renderIntegrationPage(html, slug, SAMPLE_PROMPTS));
   });
 
   // The public pages here are also served on awesome-mcp.xyz, which proxies
@@ -4681,111 +4806,6 @@ function registerSharedRoutes(app: express.Express): void {
   });
 
   // === MCP Catalog API (public endpoints) ===
-
-  // Sample prompts per integration, surfaced on the /integrations directory.
-  // Kept here (not in the DB) so they can be edited without a migration.
-  const SAMPLE_PROMPTS: Record<string, string[]> = {
-    'google-docs': [
-      'Summarize the doc at https://docs.google.com/document/d/…',
-      'Append a "Next steps" section to my planning doc',
-      'Find every "TODO" in this doc and turn them into a checklist',
-    ],
-    'google-sheets': [
-      'Read the "Q3 forecast" sheet and chart revenue by region',
-      'Append a new row with today\'s standup notes',
-      'Clear the scratchpad range A1:D50',
-    ],
-    'google-calendar': [
-      'What\'s on my calendar tomorrow?',
-      'Schedule a 30-min sync with the team for Thursday afternoon',
-      'Move my 4pm meeting to Friday',
-    ],
-    'google-gmail': [
-      'Summarize unread mail from this week',
-      'Draft a reply to the latest message from finance@',
-      'Search for invoices from Stripe and label them "Receipts"',
-    ],
-    'google-slides': [
-      'Add a title slide to the kickoff deck',
-      'Replace "OLD_LOGO" with our new logo in every slide',
-      'Summarize the text on every slide of the kickoff deck',
-    ],
-    'google-drive': [
-      'Find the latest version of the pricing memo',
-      'Move all PDFs from /Inbox to /Archive',
-      'Share this folder with alex@ as commenter',
-    ],
-    'clickup': [
-      'Create a task in the "Backlog" list with today\'s sync notes',
-      'What\'s assigned to me and due this week?',
-      'Find the "Fix login timeout" task and comment with the latest status',
-    ],
-    'slack': [
-      'Summarize what I missed in #eng-platform today',
-      'Send a release note to #announcements',
-      'Find the thread where we agreed on the API shape',
-    ],
-    'slack-bot': [
-      'Post the daily standup template to #standup',
-      'List the last 20 messages from #incidents',
-      'Reply in the latest #oncall thread with a link to the runbook',
-    ],
-    'outline': [
-      'Find the onboarding doc in the Engineering collection',
-      'Create a doc summarizing today\'s incident in the Runbooks collection',
-      'Search the wiki for our deployment checklist',
-    ],
-    'peopleforce': [
-      'Who\'s out on leave next week?',
-      'List everyone in the Engineering department',
-      'Show me the skills on Jane Doe\'s profile',
-    ],
-    'peopleforce-v4': [
-      'Who left the company this quarter, and what reason was recorded?',
-      'List everyone whose probation ends in the next 30 days',
-      'Show the open objectives for the Engineering department with their key results',
-    ],
-    'hubspot': [
-      'Find the Acme Corp company and summarize its recent activity',
-      'Update the lifecycle stage for contact jane@acme.com',
-      'List open tickets modified this week',
-    ],
-    'redmine': [
-      'What issues are assigned to me and still open?',
-      'Log 3 hours against issue #1482 for today',
-      'Show the wiki page "Release Process" in the platform project',
-    ],
-    'supabase': [
-      'List my Supabase projects, then show the tables in the public schema of the production one',
-      'Check the security advisors for my project and list any tables missing row level security',
-      'Show the Postgres error logs from the last hour and tell me what is failing',
-    ],
-    'sandbox': [
-      'Pull every row of my "Leads" spreadsheet in a script, find the duplicates by email, and show me only the counts per domain',
-      'Load all records from my linkedin_people storage collection in Python and chart how many we have per company',
-      'Write a script that reads my last 200 ClickUp tasks over the API and tells me which assignee has the most overdue ones',
-    ],
-    'storage': [
-      'Save the people we just researched into a "linkedin_people" collection keyed by profile URL, and mark records stale after 30 days',
-      'Before you look anyone up on LinkedIn, check my stored people and only re-fetch the ones that are stale',
-      'Add a "company" field to my people collection, show me the dry run first, then apply it',
-    ],
-    'pinecone': [
-      'List my Pinecone indexes and tell me which namespaces each one has and how many records',
-      'Search the company-docs index for records about the vacation policy and show me the top 5',
-      'Upsert these three documents into the company-docs index, namespace hr',
-    ],
-    'browserbase': [
-      'Open the pricing page of https://example.com and give me the plans and prices as a table',
-      'Go to our vendor portal, open the Invoices section and tell me which invoices are unpaid',
-      'Close any browser sessions still running on my account',
-    ],
-    'github': [
-      'Which open pull requests in octocat/hello-world are failing CI, and why?',
-      'Review PR #42 in my-org/api: summarize the changed files and leave a comment review',
-      'Open an issue in my-org/api for the login timeout bug and label it "bug"',
-    ],
-  };
 
   // Catalogs only administrators may see (ADMIN_ONLY_MCPS). is_active is
   // global, so the filter is per request: the dashboard's same-origin fetch
