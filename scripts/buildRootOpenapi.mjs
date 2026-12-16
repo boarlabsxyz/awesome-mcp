@@ -22,7 +22,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(__dirname, '..', 'public');
 const outPath = join(publicDir, 'openapi.json');
 
-const BASE_URL = (process.env.BASE_URL || 'https://awesome-mcp.xyz').replace(/\/+$/, '');
+const BASE_URL = (process.env.BASE_URL || 'https://app.awesome-mcp.xyz').replace(/\/+$/, '');
 
 // Map filename → schema prefix used to namespace colliding component schemas.
 const SERVICE_PREFIX = {

@@ -1,6 +1,6 @@
 # Awesome MCP
 
-> Awesome MCP, by Boar Labs, is a hosted set of MCP (Model Context Protocol) connectors that connect Claude and ChatGPT to the tools a team already uses. You choose which Slack channels, email labels and Google Docs folders the assistant can read, and the service keeps no copy of your data. Free during the public beta; source available under the Elastic License 2.0 and self-hostable. Not to be confused with the community "awesome-mcp" lists of MCP servers on GitHub.
+> Awesome MCP, by Boar Labs, is a hosted set of MCP (Model Context Protocol) connectors that connect Claude and ChatGPT to the tools a team already uses. You choose which Slack channels, email labels and Google Docs folders the assistant can read. The emails, documents and messages it reads pass through without being stored; the service keeps your account, a 30-day log of which tools ran and, if you turn them on, Slack and ClickUp event subscriptions for 90 days. Free during the public beta; source available under the Elastic License 2.0 and self-hostable. Not to be confused with the community "awesome-mcp" lists of MCP servers on GitHub.
 
 Each connector runs in the cloud: you connect an account once at awesome-mcp.xyz, paste the connection's URL into claude.ai (Settings → Connectors → Add custom connector) or ChatGPT on the web; in Claude it also works in the phone app. Connectors are listed in the official MCP Registry as `xyz.awesome-mcp/*`.
 

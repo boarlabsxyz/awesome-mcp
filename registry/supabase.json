@@ -4,7 +4,7 @@
   "title": "Awesome MCP for Supabase",
   "description": "Query and manage Supabase projects: SQL, migrations, logs, advisors, edge functions, branches",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#supabase",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/supabase",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

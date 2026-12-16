@@ -15,7 +15,7 @@ const catalogPath = join(root, 'src', 'restCatalog.ts');
 const outDir = join(root, 'docs');
 const outPath = join(outDir, 'REST_ENDPOINTS.md');
 
-const BASE_URL = (process.env.BASE_URL || 'https://awesome-mcp.xyz').replace(/\/+$/, '');
+const BASE_URL = (process.env.BASE_URL || 'https://app.awesome-mcp.xyz').replace(/\/+$/, '');
 
 // Parse REST_CATALOG entries out of the TS source so this script has no
 // dependency on a build step. The catalog is a flat array of literals — we

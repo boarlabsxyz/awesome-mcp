@@ -11,6 +11,7 @@ PulseMCP and Glama read the registry, so these listings feed them too.
   connector's `mcpUrl` in the live catalog (`/api/v1/catalogs`).
 - **A new connector needs a file here** when it is offered publicly; a hidden
   one (`<NAME>_ENABLED` off) must not be listed.
+- **`websiteUrl` is the connector's own page**, `https://awesome-mcp.xyz/integrations/<slug>`, never an anchor on `/integrations`: directories and agents follow it to learn what the connector does (`integrationPages.test.ts`).
 - **Descriptions are at most 100 characters** and claim only what the
   connector does. Check with `mcp-publisher validate registry/<name>.json`.
 - **Every publish needs a new version** per name; the workflow takes it as

@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.awesome-mcp/outline",
   "title": "Awesome MCP for Outline",
-  "description": "Read, write and manage Outline wiki documents and collections",
+  "description": "Read, write and manage Outline wiki documents; can be limited to chosen collections or read-only",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#outline",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/outline",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.awesome-mcp/google-sheets",
   "title": "Awesome MCP for Google Sheets",
-  "description": "Read, write and manage Google Sheets spreadsheets",
+  "description": "Read, write and manage Google Sheets; can be limited to folders or sheets you allow",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#google-sheets",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/google-sheets",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

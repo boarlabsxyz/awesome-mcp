@@ -395,7 +395,7 @@ import { consumeLoginAttempt, resetLoginAttempts, RateLimitVerdict, LOGIN_RATE_L
 import { sendMail, isMailConfigured, MailNotConfiguredError } from './mailer.js';
 import { verificationEmail, alreadyRegisteredEmail, escapeHtml } from './authEmails.js';
 import { parseContactRequest, contactEmail, contactRecipient, contactFormOrigins, CONTACT_ACCEPTED, CONTACT_LIMITS } from './contactForm.js';
-import { renderIntegrationPage } from './integrationPages.js';
+import { renderIntegrationPage, withIntegrationsItemList } from './integrationPages.js';
 import { createPendingRegistration, consumePendingRegistration, deletePendingRegistration, restorePendingRegistration, PENDING_REGISTRATION } from './pendingRegistrationStore.js';
 import { lookupRestToken, lookupRestTokenRecord } from './restTokenStore.js';
 import { mapSlackErrorToHttpStatus, slackWriteErrorStatus } from './slackErrorMapper.js';
@@ -1882,7 +1882,7 @@ function registerSharedRoutes(app: express.Express): void {
 
   // Public integrations directory
   app.get('/integrations', (req, res) => {
-    void sendPublicPage(req, res, 'integrations.html');
+    void sendPublicPage(req, res, 'integrations.html', withIntegrationsItemList);
   });
 
   // One page per connector, cut from integrations.html (integrationPages.ts).

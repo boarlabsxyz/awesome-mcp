@@ -4,7 +4,7 @@
   "title": "Awesome MCP for Slack",
   "description": "Read and write Slack channels with per-channel access control",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#slack",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/slack",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

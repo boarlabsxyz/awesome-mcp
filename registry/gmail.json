@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.awesome-mcp/gmail",
   "title": "Awesome MCP for Gmail",
-  "description": "Send, read, search and manage Gmail messages and labels",
+  "description": "Send, read, search and manage Gmail; the AI can be limited to the labels you allow",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#gmail",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/gmail",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

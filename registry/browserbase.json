@@ -4,7 +4,7 @@
   "title": "Awesome MCP for Browserbase",
   "description": "Drive a real cloud browser: open pages, click, fill forms and extract data from sites with no API",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#browserbase",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/browserbase",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

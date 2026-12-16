@@ -40,7 +40,10 @@ describe('public pages: indexing tags', () => {
     });
 
     it(`${file} carries a description and a social card`, () => {
-      assert.ok(tag(html, /<meta name="description" content="([^"]+)">/));
+      const description = decode(tag(html, /<meta name="description" content="([^"]+)">/) ?? '');
+      assert.ok(description);
+      // Search results cut a longer one mid-sentence.
+      assert.ok(description.length <= 155, `${file}: description is ${description.length} characters`);
       assert.ok(tag(html, /<meta property="og:title" content="([^"]+)">/));
       assert.ok(tag(html, /<meta property="og:description" content="([^"]+)">/));
       assert.match(tag(html, /<meta property="og:image" content="([^"]+)">/) ?? '', /^https:\/\//);
@@ -126,4 +129,14 @@ describe('landing deploy: sitemap, proxy and assets', () => {
       assert.ok(deploy.includes(`public/${f}`), `deploy.sh does not copy public/${f}`);
     }
   });
+});
+
+// The privacy policy lists what is kept (a 30-day tool log, opt-in event
+// subscriptions for 90 days), so no page may promise that nothing is.
+describe('public pages: no promise the privacy policy contradicts', () => {
+  for (const rel of [...Object.keys(PUBLIC_PAGES).map((f) => `public/${f}`), 'landing/llms.txt']) {
+    it(`${rel} does not claim the service keeps no copy of your data`, () => {
+      assert.doesNotMatch(read(rel), /no copy of your|never stays with us|don't keep it/i);
+    });
+  }
 });

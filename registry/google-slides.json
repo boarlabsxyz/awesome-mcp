@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.awesome-mcp/google-slides",
   "title": "Awesome MCP for Google Slides",
-  "description": "Create, read and manage Google Slides presentations",
+  "description": "Create, read and manage Google Slides; can be limited to decks in folders you allow",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#google-slides",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/google-slides",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"
