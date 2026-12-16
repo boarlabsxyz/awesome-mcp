@@ -6,6 +6,7 @@ import {
   type SlackChannelSharedFlags, type SlackChannelTeamFields,
 } from '../slack/apiHelpers.js';
 import type { SlackAccessRules } from '../mcpConnectionStore.js';
+import { matchGlob } from '../accessRules/glob.js';
 
 // --- Typed denials ---
 
@@ -54,14 +55,9 @@ export class SlackAccessDenied extends UserError {
 
 // --- Glob matching ---
 
-/** Convert a simple glob pattern to a RegExp. Supports * (any chars) and ? (single char). */
-export function matchGlob(pattern: string, name: string): boolean {
-  const regex = new RegExp(
-    '^' + pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$',
-    'i'
-  );
-  return regex.test(name);
-}
+// Supports * (any chars) and ? (single char), case-insensitive. Shared with the
+// Sheets spreadsheet-name rules, so it lives in src/accessRules/glob.ts.
+export { matchGlob };
 
 // --- Channel metadata cache ---
 

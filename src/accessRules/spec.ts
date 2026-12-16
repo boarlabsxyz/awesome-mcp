@@ -150,6 +150,20 @@ export const READ_ONLY_FIELD = (what: string): BoolField => ({
 });
 
 /**
+ * A name pattern (`*` and `?`, src/accessRules/glob.ts). A pattern of only
+ * wildcards would match every name, which on an allowlist reads as a rule but
+ * restricts nothing, and on a blocklist refuses everything: both are refused
+ * so the user picks the intended rule instead (clear the list, or Read-only).
+ */
+export function canonicalNamePattern(value: string): { value: string } | { error: string } {
+  const s = value.trim();
+  if (!s.replace(/[*?\s]/g, '')) {
+    return { error: `"${value}" matches every name. Use a pattern with some text in it, e.g. Budget *.` };
+  }
+  return { value: s };
+}
+
+/**
  * A Google Drive file or folder ID, from the ID itself or any Drive/Docs/
  * Sheets/Slides URL that carries one. Drive IDs are URL-safe base64-ish
  * tokens; anything else is refused rather than stored as a rule that can

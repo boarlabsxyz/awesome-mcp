@@ -14,7 +14,8 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 
-cp "$repo/landing/vercel.json" "$repo/landing/robots.txt" "$repo/landing/sitemap.xml" "$out/"
+cp "$repo/landing/vercel.json" "$repo/landing/robots.txt" "$repo/landing/sitemap.xml" \
+   "$repo/landing/BingSiteAuth.xml" "$out/"
 cp "$repo/public/index.html" "$out/index.html"
 
 scope="${VERCEL_SCOPE:-developers-8090s-projects}"
