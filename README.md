@@ -68,6 +68,13 @@ That's around 530 tools in total. The full, generated list lives in
    token from that tool's settings instead.)
 3. Copy the connection's URL into Claude, ChatGPT or another MCP client, and ask away.
 
+The connectors are also listed in the
+[official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=xyz.awesome-mcp)
+(`xyz.awesome-mcp/*`) and on Glama, where you can browse the tools and check the
+quality score:
+
+[![Awesome MCP on Glama](https://glama.ai/mcp/servers/boarlabsxyz/awesome-mcp/badges/score.svg)](https://glama.ai/mcp/servers/boarlabsxyz/awesome-mcp)
+
 ---
 
 ## Running it yourself
