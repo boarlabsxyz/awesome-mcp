@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "xyz.awesome-mcp/github",
+  "title": "Awesome MCP for GitHub",
+  "description": "Browse repositories, read and commit files, and manage issues and pull requests on GitHub",
+  "version": "0.16.2",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations#github",
+  "repository": {
+    "url": "https://github.com/boarlabsxyz/awesome-mcp",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://awesome-mcp.xyz/favicon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://github.awesome-mcp.xyz/mcp/{connection_id}",
+      "variables": {
+        "connection_id": {
+          "description": "Your GitHub connection ID. Connect GitHub at https://awesome-mcp.xyz, then copy the last part of the connector URL shown on the dashboard.",
+          "isRequired": true
+        }
+      }
+    }
+  ]
+}

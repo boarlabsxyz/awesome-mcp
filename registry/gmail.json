@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "xyz.awesome-mcp/gmail",
+  "title": "Awesome MCP for Gmail",
+  "description": "Send, read, search and manage Gmail messages and labels",
+  "version": "0.16.2",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations#gmail",
+  "repository": {
+    "url": "https://github.com/boarlabsxyz/awesome-mcp",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://awesome-mcp.xyz/favicon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://gmail.awesome-mcp.xyz/mcp/{connection_id}",
+      "variables": {
+        "connection_id": {
+          "description": "Your Gmail connection ID. Connect Gmail at https://awesome-mcp.xyz, then copy the last part of the connector URL shown on the dashboard.",
+          "isRequired": true
+        }
+      }
+    }
+  ]
+}

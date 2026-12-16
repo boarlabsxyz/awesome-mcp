@@ -1,0 +1,69 @@
+name: Publish to MCP Registry
+
+# Lists each hosted connector in the official MCP Registry
+# (registry.modelcontextprotocol.io) as xyz.awesome-mcp/<name>, one
+# registry/<name>.json per connector. Run it by hand when a listing changes.
+# Every publish needs a version the registry has not seen for that name.
+#
+# Auth is DNS: the apex TXT record "v=MCPv1; k=ed25519; p=<public key>" on
+# awesome-mcp.xyz proves the namespace, and the matching private key (hex) is
+# the MCP_PRIVATE_KEY secret of the mcp-registry environment. Rotating it means
+# a new TXT record, the old one removed, and the secret replaced.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Listing version, new for every publish (e.g. 0.16.2, or 0.16.2-1 for a metadata-only fix)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: mcp-registry
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.28
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Set the listing version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          for f in registry/*.json; do
+            jq --arg v "$VERSION" '.version = $v' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+          done
+
+      - name: Validate every listing before publishing any
+        run: for f in registry/*.json; do ./mcp-publisher validate "$f"; done
+
+      - name: Authenticate to MCP Registry
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+        run: ./mcp-publisher login dns --domain awesome-mcp.xyz
+
+      - name: Publish
+        run: for f in registry/*.json; do echo "::group::$f"; ./mcp-publisher publish "$f"; echo "::endgroup::"; done

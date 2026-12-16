@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "xyz.awesome-mcp/google-sheets",
+  "title": "Awesome MCP for Google Sheets",
+  "description": "Read, write and manage Google Sheets spreadsheets",
+  "version": "0.16.2",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations#google-sheets",
+  "repository": {
+    "url": "https://github.com/boarlabsxyz/awesome-mcp",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://awesome-mcp.xyz/favicon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://google-sheets.awesome-mcp.xyz/mcp/{connection_id}",
+      "variables": {
+        "connection_id": {
+          "description": "Your Google Sheets connection ID. Connect Google Sheets at https://awesome-mcp.xyz, then copy the last part of the connector URL shown on the dashboard.",
+          "isRequired": true
+        }
+      }
+    }
+  ]
+}
