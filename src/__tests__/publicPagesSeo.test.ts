@@ -73,7 +73,17 @@ describe('public pages: indexing tags', () => {
     assert.ok(json, 'no JSON-LD block');
     const data = JSON.parse(json);
     const types = (data['@graph'] as Array<{ '@type': string }>).map((n) => n['@type']);
-    assert.deepEqual(types.sort(), ['Organization', 'SoftwareApplication', 'WebSite']);
+    assert.deepEqual(types.sort(), ['FAQPage', 'Organization', 'SoftwareApplication', 'WebSite']);
+  });
+
+  it('the FAQ structured data matches the questions on the page', () => {
+    const html = read('public/index.html');
+    const data = JSON.parse(tag(html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/) ?? '{}');
+    const faq = (data['@graph'] as Array<{ '@type': string; mainEntity?: Array<{ name: string }> }>)
+      .find((n) => n['@type'] === 'FAQPage');
+    const onPage = [...html.matchAll(/<details><summary>([^<]+)<\/summary>/g)].map((m) => m[1]);
+    assert.ok(onPage.length > 0);
+    assert.deepEqual(faq?.mainEntity?.map((q) => q.name), onPage);
   });
 });
 
