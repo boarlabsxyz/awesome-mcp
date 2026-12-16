@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import path from 'node:path';
+
+// awesome-mcp.xyz is the one host search engines should index: the homepage is
+// deployed there by landing/deploy.sh and the other public pages are proxied
+// from the app (landing/vercel.json). These checks keep the pieces in step.
+
+const root = process.cwd();
+const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
+const SITE = 'https://awesome-mcp.xyz';
+
+const PUBLIC_PAGES: Record<string, string> = {
+  'index.html': '/',
+  'integrations.html': '/integrations',
+  'updates.html': '/updates',
+  'privacy.html': '/privacy',
+  'terms.html': '/terms',
+};
+const APP_ONLY_PAGES = ['login.html', 'verify.html', 'dashboard.html', 'admin.html'];
+
+function head(html: string): string {
+  return html.slice(0, html.indexOf('</head>'));
+}
+function tag(html: string, re: RegExp): string | undefined {
+  return head(html).match(re)?.[1];
+}
+const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+
+describe('public pages: indexing tags', () => {
+  for (const [file, urlPath] of Object.entries(PUBLIC_PAGES)) {
+    const html = read(`public/${file}`);
+    const canonical = tag(html, /<link rel="canonical" href="([^"]+)">/);
+
+    it(`${file} names ${SITE}${urlPath} as canonical, and og:url matches`, () => {
+      assert.equal(canonical, `${SITE}${urlPath}`);
+      assert.equal(tag(html, /<meta property="og:url" content="([^"]+)">/), canonical);
+    });
+
+    it(`${file} carries a description and a social card`, () => {
+      assert.ok(tag(html, /<meta name="description" content="([^"]+)">/));
+      assert.ok(tag(html, /<meta property="og:title" content="([^"]+)">/));
+      assert.ok(tag(html, /<meta property="og:description" content="([^"]+)">/));
+      assert.match(tag(html, /<meta property="og:image" content="([^"]+)">/) ?? '', /^https:\/\//);
+      assert.equal(tag(html, /<meta name="twitter:card" content="([^"]+)">/), 'summary_large_image');
+      assert.doesNotMatch(head(html), /<meta name="robots" content="[^"]*noindex/);
+    });
+  }
+
+  for (const file of [...Object.keys(PUBLIC_PAGES), ...APP_ONLY_PAGES]) {
+    it(`${file} links a favicon file, not an inline data URI`, () => {
+      const html = read(`public/${file}`);
+      assert.match(head(html), /<link rel="icon" href="\/favicon\.ico"/);
+      assert.doesNotMatch(head(html), /<link rel="icon" href="data:/);
+    });
+  }
+
+  for (const file of APP_ONLY_PAGES) {
+    it(`${file} is noindex`, () => {
+      assert.match(head(read(`public/${file}`)), /<meta name="robots" content="noindex">/);
+    });
+  }
+
+  it('the homepage title fits a results page', () => {
+    const title = decode(tag(read('public/index.html'), /<title>([^<]+)<\/title>/) ?? '');
+    assert.ok(title.length <= 60, `${title.length} chars: ${title}`);
+  });
+
+  it('the homepage structured data parses and describes the product', () => {
+    const json = tag(read('public/index.html'), /<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+    assert.ok(json, 'no JSON-LD block');
+    const data = JSON.parse(json);
+    const types = (data['@graph'] as Array<{ '@type': string }>).map((n) => n['@type']);
+    assert.deepEqual(types.sort(), ['Organization', 'SoftwareApplication', 'WebSite']);
+  });
+});
+
+describe('landing deploy: sitemap, proxy and assets', () => {
+  const sitemap = read('landing/sitemap.xml');
+  const vercel = JSON.parse(read('landing/vercel.json')) as { rewrites: Array<{ source: string }> };
+  const deploy = read('landing/deploy.sh');
+
+  it('the sitemap lists exactly the public pages', () => {
+    const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]).sort();
+    const expected = Object.values(PUBLIC_PAGES).map((p) => `${SITE}${p}`).sort();
+    assert.deepEqual(locs, expected);
+  });
+
+  it('every public page but the homepage is proxied by the landing', () => {
+    const sources = new Set(vercel.rewrites.map((r) => r.source));
+    for (const p of Object.values(PUBLIC_PAGES).filter((p) => p !== '/')) {
+      assert.ok(sources.has(p), `no rewrite for ${p}`);
+    }
+  });
+
+  it('deploy.sh ships every file the homepage loads from its own host', () => {
+    const html = read('public/index.html');
+    const ownFiles = new Set(
+      [...html.matchAll(/(?:href|src)="\/([\w.-]+\.[a-z]+)"/g)].map((m) => m[1]),
+    );
+    assert.ok(ownFiles.size > 0);
+    for (const f of ownFiles) {
+      assert.ok(deploy.includes(`public/${f}`), `deploy.sh does not copy public/${f}`);
+    }
+  });
+});

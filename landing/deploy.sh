@@ -16,7 +16,8 @@ trap 'rm -rf "$out"' EXIT
 
 cp "$repo/landing/vercel.json" "$repo/landing/robots.txt" "$repo/landing/sitemap.xml" \
    "$repo/landing/BingSiteAuth.xml" "$out/"
-cp "$repo/public/index.html" "$out/index.html"
+cp "$repo/public/index.html" "$repo/public/favicon.ico" "$repo/public/favicon.svg" \
+   "$repo/public/apple-touch-icon.png" "$repo/public/og-image.png" "$out/"
 
 scope="${VERCEL_SCOPE:-developers-8090s-projects}"
 vercel link --yes --cwd "$out" --scope "$scope" --project awesome-mcp-landing >/dev/null

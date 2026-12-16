@@ -8,7 +8,7 @@ The accent is now **Forest `#244C3E`**. Its low saturation and depth make the pa
 
 Every public page uses this design at its production path: `public/index.html` (landing, hosted on awesome-mcp.xyz), `integrations.html`, `login.html`, `verify.html`, `updates.html`, `privacy.html` and `terms.html`, plus the signed-in dashboard (`dashboard.html`) and the inline Account Not Found page in `webServer.ts`. Shared assets stay in `public/v2/` (`public.css`, `public.js`, `logo.svg`, `video-poster.svg`). The admin pages (`admin.html`) still use the older dark design.
 
-The app's `/` redirects to `/dashboard`, so pages served by the app link to the landing as `https://awesome-mcp.xyz/...`, and the landing links to the app, its assets and `/api/contact` as `https://app.awesome-mcp.xyz/...`.
+The app's `/` redirects to `/dashboard`, so pages served by the app link to the landing as `https://awesome-mcp.xyz/...`. The landing links to its own pages relatively (awesome-mcp.xyz proxies `/integrations`, `/updates`, `/privacy` and `/terms` from the app, `landing/vercel.json`) and to sign-in, its assets and `/api/contact` as `https://app.awesome-mcp.xyz/...`. The favicon files (`favicon.ico`, `favicon.svg`, `apple-touch-icon.png`) and the 1200×630 share card (`og-image.png`) sit in `public/` and are copied to the landing by `landing/deploy.sh`; the card keeps the identity's paper, Forest and serif headline.
 
 ## Palette and roles
 
