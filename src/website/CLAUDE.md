@@ -22,7 +22,7 @@
 
 ### Public pages and search (awesome-mcp.xyz)
 
-- **awesome-mcp.xyz is the one indexable host.** It is a manual Vercel deploy (`landing/deploy.sh --prod`, project `awesome-mcp-landing`) of `public/index.html` plus `landing/`; its `vercel.json` proxies `/integrations`, `/updates`, `/privacy`, `/terms` and their assets from this app and redirects `/login` and `/dashboard` here, because search engines treat `app.` as a separate site. A new public page needs a rewrite there, a `landing/sitemap.xml` entry and a canonical naming `https://awesome-mcp.xyz/<path>`; app-only pages carry `<meta name="robots" content="noindex">`, not a `robots.txt` Disallow, which would hide the tag. Nothing deploys the homepage on release, so redeploy it after a release that changes `public/index.html`.
+- **awesome-mcp.xyz is the one indexable host.** It is a manual Vercel deploy (`landing/deploy.sh --prod`, project `awesome-mcp-landing`) of `public/index.html` plus `landing/`; its `vercel.json` proxies `/integrations`, `/updates`, `/privacy`, `/terms` and their assets from this app and redirects `/login` and `/dashboard` here, because search engines treat `app.` as a separate site. A new public page needs a rewrite there, a `landing/sitemap.xml` entry, a canonical naming `https://awesome-mcp.xyz/<path>` and the `og:` tags with `og:url` equal to it (`src/__tests__/publicPagesSeo.test.ts`); a new file the homepage loads from its own host needs a `cp` in `deploy.sh`; app-only pages carry `<meta name="robots" content="noindex">`, not a `robots.txt` Disallow, which would hide the tag. Nothing deploys the homepage on release, so redeploy it after a release that changes `public/index.html`.
 
 ### "Ask a question" form (`POST /api/contact`, `contactForm.ts`)
 
