@@ -1,0 +1,33 @@
+# Awesome MCP
+
+> Awesome MCP, by Boar Labs, is a hosted set of MCP (Model Context Protocol) connectors that connect Claude and ChatGPT to the tools a team already uses. You choose which Slack channels, email labels and Google Docs folders the assistant can read, and the service keeps no copy of your data. Free during the public beta; source available under the Elastic License 2.0 and self-hostable. Not to be confused with the community "awesome-mcp" lists of MCP servers on GitHub.
+
+Each connector runs in the cloud: you connect an account once at awesome-mcp.xyz, paste the connection's URL into claude.ai (Settings → Connectors → Add custom connector) or ChatGPT on the web; in Claude it also works in the phone app. Connectors are listed in the official MCP Registry as `xyz.awesome-mcp/*`.
+
+## Pages
+
+- [Home](https://awesome-mcp.xyz/): what it does, access rules, bulk data, how to connect
+- [Every connector, compared](https://awesome-mcp.xyz/integrations): each connector next to what Claude and ChatGPT offer built in, feature by feature
+- [Updates](https://awesome-mcp.xyz/updates): release notes
+- [Privacy Policy](https://awesome-mcp.xyz/privacy): what is collected and what is not
+- [Terms of Use](https://awesome-mcp.xyz/terms)
+- [Source code](https://github.com/boarlabsxyz/awesome-mcp)
+
+## Connectors
+
+- [Gmail](https://awesome-mcp.xyz/integrations/gmail)
+- [Google Drive](https://awesome-mcp.xyz/integrations/google-drive)
+- [Google Docs](https://awesome-mcp.xyz/integrations/google-docs)
+- [Google Sheets](https://awesome-mcp.xyz/integrations/google-sheets)
+- [Google Calendar](https://awesome-mcp.xyz/integrations/google-calendar)
+- [Google Slides](https://awesome-mcp.xyz/integrations/google-slides)
+- [Slack](https://awesome-mcp.xyz/integrations/slack)
+- [GitHub](https://awesome-mcp.xyz/integrations/github)
+- [HubSpot](https://awesome-mcp.xyz/integrations/hubspot)
+- [ClickUp](https://awesome-mcp.xyz/integrations/clickup)
+- [Outline](https://awesome-mcp.xyz/integrations/outline)
+- [PeopleForce](https://awesome-mcp.xyz/integrations/peopleforce)
+- [Redmine](https://awesome-mcp.xyz/integrations/redmine)
+- [Supabase](https://awesome-mcp.xyz/integrations/supabase)
+- [Pinecone](https://awesome-mcp.xyz/integrations/pinecone)
+- [Browserbase](https://awesome-mcp.xyz/integrations/browserbase)

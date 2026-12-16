@@ -71,6 +71,76 @@
       "publisher": {
         "@id": "https://awesome-mcp.xyz/#organization"
       }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://awesome-mcp.xyz/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is Awesome MCP?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A hosted set of MCP connectors that connect Claude and ChatGPT to Gmail, Slack, Google Docs, Sheets, Drive, Calendar and Slides, HubSpot, GitHub and more, and let you choose what the assistant can read in each tool. It is built by Boar Labs. It is not one of the “awesome-mcp” lists of MCP servers on GitHub."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How is it different from the connectors built into Claude and ChatGPT?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "You choose what the AI can read: Slack channels, Gmail labels, Drive folders, calendars, CRM pipelines. The assistant can pull a whole dataset to a file and work through it with code instead of the chat. And it covers tools with no built-in connector, such as Redmine, Pinecone and Browserbase. Every connector, compared."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do you keep my emails, documents or messages?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. That content passes from the tool to your assistant through Awesome MCP and isn’t written to our database. We keep your account, the credentials to reach the tools you connect, and a 30-day log of which tools ran, never message or document content. Slack and ClickUp event subscriptions, if you turn them on, keep the events they collect for 90 days. Privacy Policy."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which assistants does it work with?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Claude and ChatGPT in the browser, and any other MCP client. Every connector runs in the cloud, so there is nothing to install, and in Claude it works in the phone app too."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do I connect a tool?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Create an account, click Add Tool in the dashboard and sign in to the tool, choose what the AI can read, then paste the connection’s link into Claude (Settings → Connectors → Add custom connector) or ChatGPT."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How much does it cost?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Nothing while it is in public beta. It is provided as is, and things may change. Terms of Use."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I take an assistant’s access away?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Remove a connection in your dashboard and its credentials are deleted. Sign an assistant out and its access stops at once."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can I run it myself?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. The source is on GitHub under the Elastic License 2.0, and on your own servers none of your data involves us."
+          }
+        }
+      ]
     }
   ]
 }
@@ -223,6 +293,13 @@
     #video-status { margin-top:10px; font-size:.875rem; color:var(--muted); }
     .faq-layout { display:grid; grid-template-columns:1fr 2fr; gap:64px; }
     .faq-list { border-top:1px solid var(--green); }
+    .faq-list details { border-bottom:1px solid var(--rule); }
+    .faq-list summary { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:23px 3px; min-height:76px; font-weight:600; line-height:1.5; list-style:none; cursor:pointer; }
+    .faq-list summary::-webkit-details-marker { display:none; }
+    .faq-list summary::after { content:'+'; flex-shrink:0; font-size:1.5rem; color:var(--green); font-weight:400; }
+    .faq-list details[open] summary::after { content:'−'; }
+    .faq-list details p { padding:0 32px 24px 3px; color:var(--muted); }
+    .faq-list details a { color:var(--green); }
     details { border-bottom:1px solid var(--rule); }
     summary { display:flex; align-items:center; justify-content:space-between; gap:24px; padding:23px 3px; min-height:76px; font-weight:600; line-height:1.5; list-style:none; cursor:pointer; }
     summary::-webkit-details-marker { display:none; }
@@ -276,6 +353,8 @@
       .video-layout { grid-template-columns:1fr; gap:32px; }
       .video-layout h2 { max-width:25ch; }
       .faq-layout { grid-template-columns:1fr; gap:32px; }
+      .faq-list summary { font-size:.9375rem; gap:16px; }
+      .faq-list details p { font-size:.9375rem; padding-right:16px; }
       .footer-top { align-items:flex-start; }
       .footer-links { max-width:340px; justify-content:flex-end; }
       .closing-inner { gap:32px; }
@@ -824,6 +903,7 @@ img,svg { max-width:100%; }
 </div>
 <figure class="tour" aria-roledescription="carousel" aria-label="Walkthrough in three steps: connect Slack, set its access rules, add the link to Claude"><div class="tour-head" aria-live="off"><span class="tour-num">1</span><div><p class="tour-title">Connect a tool</p><p class="tour-desc">Click Add Tool, pick Slack and sign in.</p></div></div><div class="tour-win"><div class="tour-bar" aria-hidden="true"><span class="tour-lights"><i></i><i></i><i></i></span><span class="tour-url">awesome-mcp.xyz/dashboard</span></div><div class="tour-view"><section class="tour-slide" data-dur="7.5" data-title="Connect a tool" data-desc="Click Add Tool, pick Slack and sign in." data-urls="0|awesome-mcp.xyz/dashboard"><div class="tour-canvas"><div class="tour-cam" data-cam="0,1,400,250" data-cam-m="0,1.4,@wB-add;1.4,1.4,@wB-add;1.9,1.6,@wB-slack;2.9,1.6,@wB-slack;3.3,1.2,400,300"><div class="am"><div class="am-top"><span class="am-brand"><svg viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg>Awesome MCP</span><span class="am-user">alex@company.com</span></div><p class="am-h1">Your connections</p><p class="am-sub">Choose which accounts your assistant can reach.</p><div class="am-sec"><p class="am-h2">Your Connected Tools</p><span class="am-btn" id="wB-add" data-press="1.1">+ Add Tool</span></div><div class="am-list"><div class="am-row" data-t="3.1" style="background:#E4EBDD"><span class="am-ico" style="background:#4A154B">S</span><span class="am-name">Slack <em>· Sales workspace</em></span><span class="am-acts"><span class="am-btn" id="wB-slack-copy">Copy URL</span><span class="am-btn ghost" id="wB-rules">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#C5221F">M</span><span class="am-name">Gmail <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#1E8E3E">D</span><span class="am-name">Google Drive <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div></div></div><div class="am-ov" data-keep data-t="1.4" data-until="3"></div><div class="am-modal pop" data-keep data-t="1.4" data-until="3"><div class="am-mhead"><p class="am-mtitle">Add Tool</p><span class="am-msub">16 tools</span></div><div class="am-grid"><span class="am-card" id="wB-slack" data-press="2.3"><span class="am-ico" style="background:#4A154B">S</span><span><b>Slack</b><span class="d">Read and post in the channels you allow</span></span><i class="am-hov" data-t="1.95" data-until="2.9"></i></span><span class="am-card"><span class="am-ico" style="background:#C5221F">M</span><span><b>Gmail</b><span class="d">Search, read and draft email</span></span></span><span class="am-card"><span class="am-ico" style="background:#1E8E3E">D</span><span><b>Google Drive</b><span class="d">Find and read files and folders</span></span></span><span class="am-card"><span class="am-ico" style="background:#24292F">G</span><span><b>GitHub</b><span class="d">Repositories, issues and pull requests</span></span></span><span class="am-card"><span class="am-ico" style="background:#E8664A">H</span><span><b>HubSpot</b><span class="d">Contacts, companies and deals</span></span></span><span class="am-card"><span class="am-ico" style="background:#7B68EE">C</span><span><b>ClickUp</b><span class="d">Tasks, docs and time tracking</span></span></span></div></div><p class="am-toast" data-t="3.3">✓ Slack connected. Next: choose what Claude can read.</p><span class="tour-cursor" data-path="0,700,470;0.4,700,470;1.1,@wB-add,c;1.5,@wB-add;2.3,@wB-slack,c;3,@wB-slack;3.8,720,470" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6.2 1.6L10 19z" fill="#302723" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><i class="ring"></i></span></div></div><p class="m-cap" data-t="1.6" data-until="3.1">Add Tool → Slack</p><p class="m-cap" data-t="3.3">Slack connected. Next: choose what Claude can read.</p></section><section class="tour-slide" hidden data-dur="9.5" data-title="Choose what the AI can read" data-desc="Open Access Rules, block what stays private, save." data-urls="0|awesome-mcp.xyz/dashboard"><div class="tour-canvas"><div class="tour-cam" data-cam="0,1,400,250;2.50,1,400,250;3.00,1.3,400,280;6.30,1.3,400,280;6.90,1,400,250" data-cam-m="0,1.4,@wC-rules;1.90,1.4,@wC-rules;2.60,1.8,@wC-in,-130,0;4.30,1.8,@wC-in,-130,0;4.75,1.8,@wC-addb;5.20,1.8,@wC-addb;5.75,1.6,@wC-save;6.50,1.6,@wC-save;7.10,1.2,400,330"><div class="am"><div class="am-top"><span class="am-brand"><svg viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg>Awesome MCP</span><span class="am-user">alex@company.com</span></div><p class="am-h1">Your connections</p><p class="am-sub">Choose which accounts your assistant can reach.</p><div class="am-sec"><p class="am-h2">Your Connected Tools</p><span class="am-btn" id="wC-add">+ Add Tool</span></div><div class="am-list"><div class="am-row"><span class="am-ico" style="background:#4A154B">S</span><span class="am-name">Slack <em>· Sales workspace</em></span><span class="am-acts"><span class="am-btn" id="wC-slack-copy">Copy URL</span><span class="am-btn ghost" id="wC-rules" data-press="1.5">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#C5221F">M</span><span class="am-name">Gmail <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#1E8E3E">D</span><span class="am-name">Google Drive <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div></div></div><div class="am-ov" data-keep data-t="1.9" data-until="6.6"></div><div class="am-modal pop" data-keep data-t="1.9" data-until="6.6"><div class="am-mhead"><p class="am-mtitle">Access Rules</p><span class="am-msub">Slack · Sales workspace</span></div><p class="am-lab">Allowed organisations</p><p class="am-check on"><i></i>Sales workspace <em>(current)</em></p><p class="am-lab">Whitelist channel patterns</p><div class="am-chips"><span class="am-chip">* ×</span></div><p class="am-lab bl">Blacklist channel patterns</p><div class="am-inrow"><span class="am-input" id="wC-in"><span class="ph" data-t="0" data-until="3.3">e.g. secret-*</span><span class="typed" data-t="3.3" data-until="4.85" data-type=".8">hr-*</span><span class="caret" data-t="3.15" data-until="4.85"></span><span class="focus" data-t="3.15" data-until="4.85"></span><span class="ph" data-t="4.85">e.g. secret-*</span></span><span class="am-btn sage" id="wC-addb" data-press="4.75">Add</span></div><div class="am-chips"><span class="am-chip bl" data-keep data-t="4.85">hr-* ×</span></div><p class="am-check"><i></i>Allow only public channels</p><span class="am-btn wide" id="wC-save" data-press="5.75"><span data-t="0" data-until="5.85">Save Rules</span><span data-t="5.85">Saved ✓</span></span></div><p class="am-toast" data-t="6.80">✓ Rules saved. Claude can't read channels that start with hr-.</p><span class="tour-cursor" data-path="0,700,470;0.5,700,470;1.5,@wC-rules,c;2.50,@wC-rules;3.10,@wC-in,c;4.25,@wC-in;4.75,@wC-addb,c;5.15,@wC-addb;5.75,@wC-save,c;6.60,@wC-save;7.30,730,470" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6.2 1.6L10 19z" fill="#302723" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><i class="ring"></i></span></div></div><p class="m-cap" data-t="4.8" data-until="6.6">Blocked channels: hr-*</p><p class="m-cap" data-t="6.800000000000001">Rules saved. Claude can&#39;t read channels that start with hr-.</p></section><section class="tour-slide" hidden data-dur="9" data-title="Paste one link into Claude" data-desc="Copy the link and add it in Claude as a custom connector." data-urls="0|awesome-mcp.xyz/dashboard;2.1|claude.ai/settings/connectors"><div class="tour-canvas"><div class="tour-cam" data-cam="0,1,400,250;2.6,1,400,250;3.1,1.1,400,250;5,1.1,400,250;5.5,1,400,250" data-cam-m="0,1.4,@wD-slack-copy;2,1.4,@wD-slack-copy;2.6,1.3,400,250;3.1,1.7,470,240;4.4,1.7,560,300;5.4,1.7,560,300;5.6,1.2,400,300"><div class="am"><div class="am-top"><span class="am-brand"><svg viewBox="0 0 40 42" fill="none" aria-hidden="true"><path d="M7 35V18a13 13 0 0 1 26 0v17M7 22h26M20 22v13" stroke="currentColor" stroke-width="5"/><circle cx="7" cy="35" r="4" fill="currentColor"/><circle cx="20" cy="35" r="4" fill="currentColor"/><circle cx="33" cy="35" r="4" fill="currentColor"/></svg>Awesome MCP</span><span class="am-user">alex@company.com</span></div><p class="am-h1">Your connections</p><p class="am-sub">Choose which accounts your assistant can reach.</p><div class="am-sec"><p class="am-h2">Your Connected Tools</p><span class="am-btn" id="wD-add">+ Add Tool</span></div><div class="am-list"><div class="am-row"><span class="am-ico" style="background:#4A154B">S</span><span class="am-name">Slack <em>· Sales workspace</em></span><span class="am-acts"><span class="am-btn" id="wD-slack-copy" data-press="1.0"><span data-t="0" data-until="1.10">Copy URL</span><span data-t="1.10">Copied ✓</span></span><span class="am-btn ghost" id="wD-rules">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#C5221F">M</span><span class="am-name">Gmail <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div><div class="am-row"><span class="am-ico" style="background:#1E8E3E">D</span><span class="am-name">Google Drive <em>· Work</em></span><span class="am-acts"><span class="am-btn">Copy URL</span><span class="am-btn ghost">Access Rules</span></span></div></div></div><div class="cs" data-keep data-t="2.1"><div class="cs-side"><i></i><i></i><i></i><i></i><i></i></div><div class="cs-main"><p class="cs-h">Settings</p><p class="cs-sub">Connectors <span>Add custom connector</span></p><p class="cs-row"><i></i><b></b></p><p class="cs-row"><i></i><b></b></p><p class="cs-row"><i></i><b></b></p><p class="cs-row"><i></i><b></b></p></div><div class="cs-ov" data-t="2.4" data-until="5.5"></div><div class="cs-dlg pop" data-t="2.5" data-until="5.5"><img src="https://app.awesome-mcp.xyz/media/flow-3-claude-connector.jpg" width="720" height="331" alt="claude.ai, Add custom connector: the Server URL field holds the connection&#39;s awesome-mcp.xyz link." loading="eager" decoding="async"><i class="cs-field" data-off="3.6"></i><i class="cs-press" data-t="4.8" data-until="5.05"></i></div><span class="keycap" style="left:455px;top:196px" data-t="3.35" data-until="4.2">⌘V</span><p class="am-toast" data-t="5.7">✓ Done. Claude can now use Slack, within your rules.</p></div><span class="tour-cursor" data-path="0,700,470;0.3,700,470;1,@wD-slack-copy,c;2.3,@wD-slack-copy;3.2,430,238,c;4,430,238;4.8,697,377,c;5.5,697,377;6.2,740,470" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6.2 1.6L10 19z" fill="#302723" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><i class="ring"></i></span></div></div><p class="m-cap" data-t="1.1" data-until="2.3">Copy URL in Awesome MCP</p><p class="m-cap" data-t="3.4" data-until="5.6">claude.ai → Add custom connector → paste the link → Continue</p><p class="m-cap" data-t="5.7">Done. Claude can now use Slack, within your rules.</p></section></div></div><div class="tour-nav"><button class="tour-arrow tour-prev" type="button" aria-label="Previous step"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button><div class="tour-dots"></div><button class="tour-arrow tour-next" type="button" aria-label="Next step"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div><figcaption class="demo-caption">The Awesome MCP dashboard and a real claude.ai dialog.</figcaption></figure>
 </div></section>
+<section class="section faq" id="faq" aria-labelledby="faq-title"><div class="wrap faq-layout"><div><p class="eyebrow">Questions</p><h2 id="faq-title">Before you connect anything.</h2><p class="faq-followup">Not answered here? <a href="#ask">Ask us</a>.</p></div><div class="faq-list"><details><summary>What is Awesome MCP?</summary><p>A hosted set of MCP connectors that connect Claude and ChatGPT to Gmail, Slack, Google Docs, Sheets, Drive, Calendar and Slides, HubSpot, GitHub and more, and let you choose what the assistant can read in each tool. It is built by Boar Labs. It is not one of the “awesome-mcp” lists of MCP servers on GitHub.</p></details><details><summary>How is it different from the connectors built into Claude and ChatGPT?</summary><p>You choose what the AI can read: Slack channels, Gmail labels, Drive folders, calendars, CRM pipelines. The assistant can pull a whole dataset to a file and work through it with code instead of the chat. And it covers tools with no built-in connector, such as Redmine, Pinecone and Browserbase. <a href="/integrations">Every connector, compared</a>.</p></details><details><summary>Do you keep my emails, documents or messages?</summary><p>No. That content passes from the tool to your assistant through Awesome MCP and isn’t written to our database. We keep your account, the credentials to reach the tools you connect, and a 30-day log of which tools ran, never message or document content. Slack and ClickUp event subscriptions, if you turn them on, keep the events they collect for 90 days. <a href="/privacy">Privacy Policy</a>.</p></details><details><summary>Which assistants does it work with?</summary><p>Claude and ChatGPT in the browser, and any other MCP client. Every connector runs in the cloud, so there is nothing to install, and in Claude it works in the phone app too.</p></details><details><summary>How do I connect a tool?</summary><p>Create an account, click Add Tool in the dashboard and sign in to the tool, choose what the AI can read, then paste the connection’s link into Claude (Settings → Connectors → Add custom connector) or ChatGPT.</p></details><details><summary>How much does it cost?</summary><p>Nothing while it is in public beta. It is provided as is, and things may change. <a href="/terms">Terms of Use</a>.</p></details><details><summary>Can I take an assistant’s access away?</summary><p>Yes. Remove a connection in your dashboard and its credentials are deleted. Sign an assistant out and its access stops at once.</p></details><details><summary>Can I run it myself?</summary><p>Yes. The source is on <a href="https://github.com/boarlabsxyz/awesome-mcp">GitHub</a> under the Elastic License 2.0, and on your own servers none of your data involves us.</p></details></div></div></section>
 <section class="section ask-section" id="ask" aria-labelledby="ask-title"><div class="wrap ask-layout"><div><p class="eyebrow">Ask us</p><h2 id="ask-title">Would this help you? Tell us what you'd connect first.</h2><p>Pick your tools, tell us what stops you, or just ask. We reply by email.</p></div><form class="ask-form" id="ask-form" novalidate>
           <div class="field-row">
             <div class="field">

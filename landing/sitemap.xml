@@ -2,6 +2,22 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://awesome-mcp.xyz/</loc></url>
   <url><loc>https://awesome-mcp.xyz/integrations</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/gmail</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/google-drive</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/google-docs</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/google-sheets</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/google-calendar</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/google-slides</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/slack</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/github</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/hubspot</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/clickup</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/outline</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/peopleforce</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/redmine</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/supabase</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/pinecone</loc></url>
+  <url><loc>https://awesome-mcp.xyz/integrations/browserbase</loc></url>
   <url><loc>https://awesome-mcp.xyz/updates</loc></url>
   <url><loc>https://awesome-mcp.xyz/privacy</loc></url>
   <url><loc>https://awesome-mcp.xyz/terms</loc></url>
