@@ -130,7 +130,7 @@ export function renderIntegrationPage(
     `<main id="main" class="cl-wrap compare-page">\n` +
     `<header class="cp-head"><p class="eyebrow"><a href="/integrations">Integrations</a></p>\n` +
     `<h1>${name} for Claude and ChatGPT</h1>\n` +
-    `<p class="cp-lead">Awesome MCP, by Boar Labs, is a hosted MCP server that connects Claude and ChatGPT to your work tools. Here is its ${name} connector next to what Claude and ChatGPT offer built in, in the browser (claude.ai and chatgpt.com), feature by feature. It runs in the cloud, so there is nothing to install. ${escapeHtml(checked)}</p>\n` +
+    `<p class="cp-lead">Awesome MCP, by Boar Labs, is an MCP server that connects Claude and ChatGPT to your work tools, hosted for you or self-hosted on your own servers. Here is its ${name} connector next to what Claude and ChatGPT offer built in, in the browser (claude.ai and chatgpt.com), feature by feature. It runs in the cloud, so there is nothing to install. ${escapeHtml(checked)}</p>\n` +
     `<ul class="cp-legend" aria-label="Legend"><li><span class="lv-yes">✓</span> Yes</li><li><span class="lv-part">◐</span> Partly</li><li><span class="lv-no">—</span> No</li><li><span class="lv-unk">?</span> Not documented</li></ul></header>\n` +
     `${section}\n` +
     `<section class="cs ip-setup" aria-labelledby="setup-h"><h2 id="setup-h">How to connect ${name}</h2><ol>` +

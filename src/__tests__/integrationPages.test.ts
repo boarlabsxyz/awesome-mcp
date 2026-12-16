@@ -59,7 +59,7 @@ describe('connector pages (/integrations/<slug>)', () => {
       assert.equal(software.publisher['@id'], 'https://awesome-mcp.xyz/#organization');
 
       // The lead says what the product is, not only what the page compares.
-      assert.match(page, /<p class="cp-lead">Awesome MCP, by Boar Labs, is a hosted MCP server/);
+      assert.match(page, /<p class="cp-lead">Awesome MCP, by Boar Labs, is an MCP server that connects Claude and ChatGPT to your work tools, hosted for you or self-hosted/);
     });
   }
 
