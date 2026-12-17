@@ -185,6 +185,7 @@ async function generateFromAI() {
     '  - New pages, UI, or design changes on the website',
     '  - Bug fixes that USERS actually notice (a feature that was broken now works)',
     '  - REST API changes: new or changed /api/v1 endpoints (commits scoped rest, or naming endpoints, routes or the REST plane)',
+    '  - Anything they must DO after this release: sign in again, reconnect connections, re-enter a token, or copy a connector URL or API key again',
     'They do NOT care about:',
     '  - Internal refactors, dependency bumps, CI, tests, build tooling, lint fixes',
     '  - Backend plumbing, code cleanup, log-line tweaks, type-safety changes',
@@ -223,6 +224,7 @@ async function generateFromAI() {
     'Rules:',
     '- If nothing in the commit list is user-facing, set hasUserFacingChanges to false, primaryTag to "improvement", and sections to an empty array.',
     '- Filter aggressively. Prefer omitting a bullet to including a technical one. REST API changes are the exception: never drop them.',
+    '- Never drop a change that makes users act: being signed out, API keys replaced, connections that must be reconnected or tokens re-entered. A release with such a change always has hasUserFacingChanges true. Put it first, in a section headed "Sign in again", with connector "All connectors" when it affects every connection, and say plainly what to do (sign in again, press Reconnect on each connection in the dashboard, copy connector URLs again). Describe it as a security measure only; never describe the weakness it fixes or how it could be used.',
     '- Put REST API changes in their own section headed "REST API", one bullet per connector, saying what can now be done over the API. A REST endpoint for an existing tool is NOT a new tool: do not list it under What\'s New as if the capability were new.',
     '- Omit every admin-side change, including new features and bug fixes, and treat commits scoped to admin, admin-mcp, or usage as admin-side. If a commit mixes admin-side and user-facing work, describe only the user-facing part.',
     '- "Admin" here means platform admins only. Keep changes that affect regular users, even if the word appears (e.g. "Fixed Redmine time entries not loading for non-admin accounts").',
@@ -232,7 +234,7 @@ async function generateFromAI() {
     '- The connector is shown as a label before the text, so do not start the text with the connector name (write "Reply drafts stay in the original thread", not "Gmail: reply drafts...").',
     '- Group related items for the same connector under one bullet where sensible (e.g. "Added PDF export and page-break support" rather than two bullets).',
     '- Keep bullets short — one line each, no trailing period required.',
-    '- Do not write reconnect instructions or name permission scopes. An "Action needed" section telling people to reconnect the connectors listed above is added after your output. A feature bullet may end with "(reconnect to use it)" when it depends on one of those connectors.',
+    '- Except for the rule above, do not write reconnect instructions or name permission scopes. An "Action needed" section telling people to reconnect the connectors listed above is added after your output. A feature bullet may end with "(reconnect to use it)" when it depends on one of those connectors.',
   ].join('\n');
 
   console.log(`Calling ${OPENROUTER_MODEL} via OpenRouter to summarize ${commits.length} commit(s)...`);
