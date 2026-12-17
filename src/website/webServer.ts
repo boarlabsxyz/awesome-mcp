@@ -408,6 +408,7 @@ import { selectTabContent, extractDocBodyText, truncateJsonByLength } from './do
 import { clearSessionCache, createUserSession, createUserSessionFromConnection, UserSession } from '../userSession.js';
 import { listMcpCatalogs, getMcpCatalog } from '../mcpCatalogStore.js';
 import { isMcpDisabled, disabledMcpSlugs, mcpDisabledBody, requireMcpEnabled } from '../mcpAvailability.js';
+import { reconnectRequiredMessage } from '../credentialReset.js';
 import { exchangeOutlineOauthCode, buildOutlineInstanceName } from '../outline/oauthCallback.js';
 import { exchangeHubSpotOauthCode, buildHubSpotOauthInstanceName, fetchHubSpotGrantedScopes, HUBSPOT_TOKEN_URL } from '../hubspot/oauthCallback.js';
 import { exchangeRedmineOauthCode, redmineOauthUrls, redmineBaseFromTokenUrl } from '../redmine/oauthCallback.js';
@@ -1345,6 +1346,7 @@ async function persistPasteConnectionFor(
     }
     await updateMcpInstanceProviderTokens(existing.instanceId, opts.providerTokens as any, {
       keepIfAbsent: PRESERVED_ON_PASTE,
+      reconnected: true,
     });
 
     // Drop the cached session, or the replaced credential changes nothing that
@@ -2740,6 +2742,7 @@ function registerSharedRoutes(app: express.Express): void {
         const merged = mergeProviderReconnectTokens(freshTokens, existing.providerTokens as any);
         await updateMcpInstanceProviderTokens(existing.instanceId, freshTokens, {
           keepIfAbsent: PRESERVED_ON_RECONNECT,
+          reconnected: true,
         });
         // Credentials changed, so any cached health verdict is stale — drop it
         // or the Reconnect button lingers for the rest of the TTL and reads as
@@ -2823,7 +2826,7 @@ function registerSharedRoutes(app: express.Express): void {
           if (existingRules) {
             providerTokens.accessRules = existingRules;
           }
-          await updateMcpInstanceProviderTokens(existing.instanceId, providerTokens);
+          await updateMcpInstanceProviderTokens(existing.instanceId, providerTokens, { reconnected: true });
           // Credentials changed, so any cached health verdict is stale — drop it
           // or the Reconnect button lingers for the rest of the TTL and reads as
           // "reconnecting did nothing".
@@ -3293,7 +3296,7 @@ function registerSharedRoutes(app: express.Express): void {
           // Preserve existing refresh_token if Google didn't send a new one
           const mergedTokens = mergeReconnectTokens(googleTokens, existing.googleTokens.refresh_token);
           Object.assign(googleTokens, mergedTokens);
-          await updateMcpInstanceTokens(existing.instanceId, googleTokens);
+          await updateMcpInstanceTokens(existing.instanceId, googleTokens, { reconnected: true });
           // Credentials changed, so any cached health verdict is stale — drop it
           // or the Reconnect button lingers for the rest of the TTL and reads as
           // "reconnecting did nothing".
@@ -4383,6 +4386,8 @@ function registerSharedRoutes(app: express.Express): void {
           googleEmail: c.googleEmail || c.providerEmail,
           connectedAt: c.connectedAt,
           provider: c.provider || 'google',
+          // A credential reset deleted its credential; refused until reconnected.
+          reconnectRequired: c.reconnectRequired === true,
           // Outline stores its real (possibly expiring) OAuth token in
           // providerTokens, not googleTokens — feed the right object so the
           // dashboard reflects OAuth expiry/refresh state.
@@ -4450,6 +4455,11 @@ function registerSharedRoutes(app: express.Express): void {
       const connection = await getMcpConnectionByInstanceId(instanceId);
       if (!connection || connection.userId !== user.id) {
         res.status(404).json({ error: 'Instance not found' });
+        return;
+      }
+      // Its credential was deleted by a credential reset: nothing to probe.
+      if (connection.reconnectRequired) {
+        res.json({ state: 'reauth', reconnectRequired: true });
         return;
       }
 
@@ -5171,6 +5181,14 @@ function registerRestApiRoutes(app: express.Express): void {
         // the connector actually serving the call too.
         if (connection && connection.mcpSlug !== primarySlug && (await isMcpDisabled(connection.mcpSlug))) {
           res.status(403).json(mcpDisabledBody(connection.mcpSlug));
+          return;
+        }
+        // A credential reset emptied this connection: refused until reconnected.
+        if (connection?.reconnectRequired) {
+          res.status(403).json({
+            error: 'reconnect_required',
+            message: reconnectRequiredMessage(connection.instanceName || connection.mcpSlug),
+          });
           return;
         }
 

@@ -501,6 +501,19 @@ ALTER TABLE mcp_catalog ALTER COLUMN google_client_secret TYPE TEXT;
 ALTER TABLE clickup_webhook_subscriptions ALTER COLUMN shared_secret TYPE TEXT;
 `;
 
+// A one-time credential reset (src/credentialReset.ts) marks every connection
+// it emptied; a reconnect clears the flag. credential_resets records each
+// applied reset id, so a reset runs once however many services boot with it.
+const ALTER_FOR_CREDENTIAL_RESET = `
+ALTER TABLE mcp_connections ADD COLUMN IF NOT EXISTS reconnect_required BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS credential_resets (
+  id                TEXT PRIMARY KEY,
+  applied_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  users_rotated     INTEGER,
+  connections_reset INTEGER
+);
+`;
+
 /**
  * Wraps a failure after the database connected that must stop the process.
  * initDatabase's catch otherwise falls back to file storage, which for a
@@ -651,6 +664,27 @@ export async function initDatabase(): Promise<void> {
       await pool.query(ALTER_FOR_SEALED_SECRETS);
       const { backfillStoredSecrets } = await import('./secretsBackfill.js');
       await backfillStoredSecrets(pool, redis);
+    } catch (err) {
+      throw new FatalDatabaseInitError(err);
+    }
+
+    // The flag column exists before any store reads it, and a requested
+    // credential reset happens before this process serves a request. Fatal on
+    // failure: a reset that silently did not happen leaves stolen credentials
+    // working (credentialReset.ts).
+    try {
+      await withSchemaLock(pool, (c) => c.query(ALTER_FOR_CREDENTIAL_RESET));
+      const { runCredentialResetIfRequested } = await import('./credentialReset.js');
+      const report = await runCredentialResetIfRequested(pool, redis);
+      if (report?.applied) {
+        console.error(
+          `[credential-reset] ${report.id} applied: ${report.usersRotated} API keys replaced, `
+          + `${report.oauthTokensRevoked} OAuth tokens revoked, ${report.connectionsReset} connections must reconnect, `
+          + `${report.redisKeysDeleted} Redis keys deleted`,
+        );
+      } else if (report) {
+        console.error(`[credential-reset] ${report.id} already applied; nothing to do`);
+      }
     } catch (err) {
       throw new FatalDatabaseInitError(err);
     }

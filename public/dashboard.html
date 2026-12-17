@@ -1197,6 +1197,12 @@ html { scroll-padding-top:7rem; }
       <div class="app-intro"><h1>Your connections</h1><p>Choose which accounts your assistant can reach. Manage each connection and connected app on its own.</p></div>
       <div id="loading" class="loading" aria-live="polite">Loading…</div>
       <div id="error" class="error hidden" role="alert" aria-live="polite"></div>
+      <div id="reconnectNotice" class="error hidden" role="status" aria-live="polite">
+        For security, every connection was signed out. Each one below marked
+        "Reconnect required" stays off for Claude and ChatGPT until you press its
+        Reconnect (or Re-enter token) button. Your API key changed too: sign in to
+        your connectors in Claude or ChatGPT again, and copy any URL you pasted before.
+      </div>
       <div id="successAlert" class="alert alert-success hidden" role="status" aria-live="polite"></div>
       <span id="copyStatus" class="sr-only" aria-live="polite" role="status"></span>
 
@@ -1696,6 +1702,10 @@ html { scroll-padding-top:7rem; }
       if (instance.disabledByAdmin) {
         return '<span class="token-status expired" title="Your administrator has turned this MCP off on this server. The connection is kept and works again when it is turned back on.">Turned off by admin</span>';
       }
+      // A credential reset deleted the stored credential: refused until reconnected.
+      if (instance.reconnectRequired) {
+        return '<span class="token-status expired" title="Signed out for security. Claude and ChatGPT cannot use this connection until you reconnect it; its settings and access rules are kept.">Reconnect required</span>';
+      }
       const ts = instance.tokenStatus;
       if (!ts) return '';
       // Non-Google providers (e.g. ClickUp) use long-lived tokens — no refresh needed
@@ -1818,7 +1828,8 @@ html { scroll-padding-top:7rem; }
     // the live probe rejected the credential, or the stored Google token is
     // expired/refresh-less, which is conclusive without a probe.
     function reauthNeedsAttention(instance) {
-      return healthSaysReauth(instance)
+      return !!instance.reconnectRequired
+        || healthSaysReauth(instance)
         || needsReconnect(instance)
         || scopeGapFor(instance).length > 0;
     }
@@ -1995,6 +2006,8 @@ html { scroll-padding-top:7rem; }
     }
 
     function renderInstances() {
+      document.getElementById('reconnectNotice').classList.toggle(
+        'hidden', !(instances || []).some(i => i.reconnectRequired));
       const list = document.getElementById('instanceList');
       const emptyState = document.getElementById('emptyState');
 

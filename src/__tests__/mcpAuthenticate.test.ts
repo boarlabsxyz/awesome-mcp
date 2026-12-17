@@ -154,14 +154,38 @@ describe('authenticateRequest', () => {
     }
   });
 
-  it('allows access to instance owned by different user (instanceId is the secret)', async () => {
+  it('refuses a connection a credential reset emptied, on the instance path, until it is reconnected', async () => {
+    const deps = makeDeps({
+      getMcpConnectionByInstanceId: mock.fn(async () => ({ ...fakeConnection, instanceName: 'Docs (S&F)', reconnectRequired: true })),
+    });
+    await assert.rejects(
+      authenticateRequest(makeRequest({ authorization: 'Bearer validkey.inst1' }), 'google-docs', deps),
+      (e: any) => e.status === 403 && /Docs \(S&F\)".*reconnected/.test(e.statusText),
+    );
+    assert.equal((deps.createUserSessionFromConnection as any).mock.calls.length, 0);
+  });
+
+  it('refuses a connection a credential reset emptied, on the legacy slug path too', async () => {
+    const deps = makeDeps({
+      getMcpConnection: mock.fn(async () => ({ ...fakeConnection, provider: 'hubspot', reconnectRequired: true })),
+    });
+    await assert.rejects(
+      authenticateRequest(makeRequest({ authorization: 'Bearer validkey' }), 'hubspot', deps),
+      (e: any) => e.status === 403 && /reconnected/.test(e.statusText),
+    );
+    assert.equal((deps.createHubSpotSession as any).mock.calls.length, 0);
+  });
+
+  it("refuses another account's instance exactly like a missing one", async () => {
     const deps = makeDeps({
       getUserByApiKey: mock.fn(async (key: string) => key === 'validkey' ? fakeUser : null),
       getMcpConnectionByInstanceId: mock.fn(async () => ({ ...fakeConnection, userId: 'other-user' })),
     });
-    // Should succeed — instanceId proves access, not userId ownership
-    const session = await authenticateRequest(makeRequest({ authorization: 'Bearer validkey.inst1' }), 'google-docs', deps);
-    assert.ok(session);
+    await assert.rejects(
+      authenticateRequest(makeRequest({ authorization: 'Bearer validkey.inst1' }), 'google-docs', deps),
+      (e: any) => e.status === 404 && /Instance not found/.test(e.statusText),
+    );
+    assert.equal((deps.createUserSessionFromConnection as any).mock.calls.length, 0);
   });
 
   it('uses catalog credentials when available for instance flow', async () => {
@@ -372,7 +396,9 @@ describe('Admin MCP (slug "admin")', () => {
   });
 
   it('refuses an admin instance id replayed against another server', async () => {
-    const deps = makeDeps({ getMcpConnectionByInstanceId: mock.fn(async () => adminConnection) });
+    // The caller's own instance: someone else's is already a 404 (ownership).
+    const own = { ...adminConnection, userId: fakeUser.id };
+    const deps = makeDeps({ getMcpConnectionByInstanceId: mock.fn(async () => own) });
     try {
       await authenticateRequest(makeRequest({ authorization: 'Bearer validkey.adm1' }), 'google-docs', deps);
       assert.fail('should have thrown');
@@ -441,7 +467,8 @@ describe('Storage MCP (slug "storage")', () => {
   });
 
   it('refuses a storage instance id replayed against another server', async () => {
-    const deps = makeDeps({ getMcpConnectionByInstanceId: mock.fn(async () => storageConnection) });
+    const own = { ...storageConnection, userId: fakeUser.id };
+    const deps = makeDeps({ getMcpConnectionByInstanceId: mock.fn(async () => own) });
     try {
       await authenticateRequest(makeRequest({ authorization: 'Bearer validkey.sto1' }), 'google-docs', deps);
       assert.fail('should have thrown');
@@ -479,7 +506,8 @@ describe('Sandbox MCP (slug "sandbox")', () => {
   });
 
   it('refuses a sandbox instance id replayed against another server', async () => {
-    const deps = makeDeps({ getMcpConnectionByInstanceId: mock.fn(async () => sandboxConnection) });
+    const own = { ...sandboxConnection, userId: fakeUser.id };
+    const deps = makeDeps({ getMcpConnectionByInstanceId: mock.fn(async () => own) });
     await assert.rejects(
       authenticateRequest(makeRequest({ authorization: 'Bearer validkey.sbx1' }), 'google-docs', deps),
       (e: any) => e.status === 400 && /Sandbox MCP only/.test(e.statusText),

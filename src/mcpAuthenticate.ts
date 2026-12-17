@@ -6,6 +6,7 @@ import { loadUsers, getUserByApiKey, getUserById } from './userStore.js';
 import { isOAuthAccessToken, lookupAccessToken } from './website/oauthTokenStore.js';
 import { loadClientCredentials } from './auth.js';
 import { getMcpConnection, getMcpConnectionByInstanceId } from './mcpConnectionStore.js';
+import { reconnectRequiredMessage } from './credentialReset.js';
 import { getMcpCatalog } from './mcpCatalogStore.js';
 import { ADMIN_ONLY_MCPS, isAdminEmail } from './auth/admin.js';
 
@@ -91,6 +92,11 @@ async function sessionFromConnection(user: any, connection: any, deps: AuthDeps)
   if (perUser) {
     throw new Response(null, { status: 400, statusText: `This connection is for the ${PER_USER_MCPS[perUser]} MCP only.` } as any);
   }
+  // A credential reset deleted this connection's credential: refused until
+  // the user reconnects it, whoever is calling (credentialReset.ts).
+  if (connection.reconnectRequired) {
+    throw new Response(null, { status: 403, statusText: reconnectRequiredMessage(connection.instanceName || connection.mcpSlug) } as any);
+  }
   if (connection.provider === 'clickup') {
     return deps.createClickUpSession(user, connection);
   }
@@ -167,12 +173,13 @@ async function resolveSession(user: any, mcpSlug: string, instanceId: string | u
 
   if (instanceId) {
     const connection = await deps.getMcpConnectionByInstanceId(instanceId);
-    if (!connection) {
+    // Only the account that owns a connection may use it, and someone else's
+    // instance answers exactly like a missing one. (Auth0 identities link to
+    // the dashboard account by verified email, src/auth/userMapping.ts, so
+    // they arrive here as the owner.)
+    if (!connection || String(connection.userId) !== String(user.id)) {
       throw new Response(null, { status: 404, statusText: `Instance not found: ${instanceId}` } as any);
     }
-    // instanceId is a random secret (nanoid) — knowing it proves access to
-    // this connection. Skip userId ownership check to support multi-account
-    // setups where Auth0 identity differs from the dashboard account.
     return sessionFromConnection(user, connection, deps);
   }
 
