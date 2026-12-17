@@ -6,8 +6,8 @@ name: Release Notifications
 # create-tag.yml writes the release block into main BEFORE the tag exists, and
 # the tag push triggers deploy-prod.yml on its own. Here we just regenerate the
 # Slack/email artifacts from the same commit range (using the tag's commit date
-# so output matches what create-tag wrote) and wait for human approval before
-# blasting them out.
+# so output matches what create-tag wrote) and send them straight away: no
+# approval step, so a release is announced as soon as its tag is pushed.
 
 on:
   push:
@@ -30,7 +30,6 @@ permissions:
 jobs:
   notify:
     runs-on: ubuntu-latest
-    environment: release-approval
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
