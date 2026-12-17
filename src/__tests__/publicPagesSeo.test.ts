@@ -138,5 +138,13 @@ describe('public pages: no promise the privacy policy contradicts', () => {
     it(`${rel} does not claim the service keeps no copy of your data`, () => {
       assert.doesNotMatch(read(rel), /no copy of your|never stays with us|don't keep it/i);
     });
+
+    // Opt-in event subscriptions keep message text the assistant can read
+    // later, so a "not stored" claim names them in the same sentence.
+    it(`${rel} qualifies every "without being stored" with the event subscriptions`, () => {
+      for (const m of read(rel).matchAll(/without being stored[^.]*/g)) {
+        assert.match(m[0], /event subscriptions/, m[0]);
+      }
+    });
   }
 });
