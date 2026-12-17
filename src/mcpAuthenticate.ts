@@ -173,12 +173,13 @@ async function resolveSession(user: any, mcpSlug: string, instanceId: string | u
 
   if (instanceId) {
     const connection = await deps.getMcpConnectionByInstanceId(instanceId);
-    if (!connection) {
+    // Only the account that owns a connection may use it, and someone else's
+    // instance answers exactly like a missing one. (Auth0 identities link to
+    // the dashboard account by verified email, src/auth/userMapping.ts, so
+    // they arrive here as the owner.)
+    if (!connection || String(connection.userId) !== String(user.id)) {
       throw new Response(null, { status: 404, statusText: `Instance not found: ${instanceId}` } as any);
     }
-    // instanceId is a random secret (nanoid) — knowing it proves access to
-    // this connection. Skip userId ownership check to support multi-account
-    // setups where Auth0 identity differs from the dashboard account.
     return sessionFromConnection(user, connection, deps);
   }
 
