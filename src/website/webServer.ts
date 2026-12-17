@@ -4759,16 +4759,25 @@ function registerSharedRoutes(app: express.Express): void {
     try {
       // Find an admin user with a Gmail connection to send from
       const allUsers = await getAllUsers();
-      const adminUser = allUsers.find(u => isAdminEmail(u.email));
-      if (!adminUser || !adminUser.id) {
+      const admins = allUsers.filter(u => isAdminEmail(u.email) && u.id);
+      if (admins.length === 0) {
         res.status(503).json({ error: 'No admin user found for sending emails' });
         return;
       }
 
-      const adminConnections = await getUserConnectedMcps(adminUser.id);
-      const gmailConnection = adminConnections.find(c => c.mcpSlug === 'google-gmail');
-      if (!gmailConnection) {
-        res.status(503).json({ error: 'Admin user has no Gmail connection' });
+      // Any admin with a usable Gmail connection, not just the first admin:
+      // one without Gmail (or with one waiting to be reconnected) used to
+      // stop every release email.
+      let adminUser: UserRecord | undefined;
+      let gmailConnection: Awaited<ReturnType<typeof getUserConnectedMcps>>[number] | undefined;
+      for (const admin of admins) {
+        const found = (await getUserConnectedMcps(admin.id!))
+          .find(c => c.mcpSlug === 'google-gmail' && !c.reconnectRequired);
+        if (found) { adminUser = admin as UserRecord; gmailConnection = found; break; }
+      }
+      if (!adminUser || !gmailConnection) {
+        console.error('[release-notify] No admin has a usable Gmail connection; no email sent');
+        res.status(503).json({ error: 'No admin account has a usable Gmail connection' });
         return;
       }
 

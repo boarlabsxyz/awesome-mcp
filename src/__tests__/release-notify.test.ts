@@ -148,7 +148,7 @@ describe('POST /api/internal/release-notify', () => {
         .send({ subject: 'Release v1.0', body: '<p>Notes</p>' });
 
       assert.equal(res.status, 503);
-      assert.equal(res.body.error, 'Admin user has no Gmail connection');
+      assert.equal(res.body.error, 'No admin account has a usable Gmail connection');
 
       if (saved !== undefined) process.env.ADMIN_EMAILS = saved;
       else delete process.env.ADMIN_EMAILS;
