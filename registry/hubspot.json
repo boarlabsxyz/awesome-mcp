@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.awesome-mcp/hubspot",
   "title": "Awesome MCP for HubSpot",
-  "description": "Read, search and manage HubSpot CRM contacts, companies, deals, properties and activities",
+  "description": "Search and manage HubSpot CRM records; can be limited to chosen objects, pipelines and owners",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#hubspot",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/hubspot",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

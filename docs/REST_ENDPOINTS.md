@@ -25,10 +25,10 @@ The same endpoints also accept the permanent dashboard API key (for ChatGPT Cust
 ## Base URL
 
 ```text
-https://awesome-mcp.xyz/api/v1
+https://app.awesome-mcp.xyz/api/v1
 ```
 
-OpenAPI spec: `https://awesome-mcp.xyz/openapi.json`
+OpenAPI spec: `https://app.awesome-mcp.xyz/openapi.json`
 
 ## Endpoints by service
 

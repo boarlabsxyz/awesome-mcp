@@ -4,7 +4,7 @@
   "title": "Awesome MCP for GitHub",
   "description": "Browse repositories, read and commit files, and manage issues and pull requests on GitHub",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#github",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/github",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.awesome-mcp/redmine",
   "title": "Awesome MCP for Redmine",
-  "description": "Read and manage Redmine issues, projects, time entries, wiki pages and versions",
+  "description": "Read and manage Redmine issues, projects, time and wiki; can be limited to chosen projects",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#redmine",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/redmine",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

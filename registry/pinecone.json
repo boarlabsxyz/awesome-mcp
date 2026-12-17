@@ -4,7 +4,7 @@
   "title": "Awesome MCP for Pinecone",
   "description": "Search, read and write records in your Pinecone vector indexes",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#pinecone",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/pinecone",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

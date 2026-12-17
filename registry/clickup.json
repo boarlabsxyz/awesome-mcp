@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.awesome-mcp/clickup",
   "title": "Awesome MCP for ClickUp",
-  "description": "Manage tasks, lists, docs and time tracking in ClickUp",
+  "description": "Manage ClickUp tasks, lists, docs and time; can be limited to chosen spaces, folders and lists",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#clickup",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/clickup",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

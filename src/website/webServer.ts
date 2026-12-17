@@ -395,7 +395,8 @@ import { consumeLoginAttempt, resetLoginAttempts, RateLimitVerdict, LOGIN_RATE_L
 import { sendMail, isMailConfigured, MailNotConfiguredError } from './mailer.js';
 import { verificationEmail, alreadyRegisteredEmail, escapeHtml } from './authEmails.js';
 import { parseContactRequest, contactEmail, contactRecipient, contactFormOrigins, CONTACT_ACCEPTED, CONTACT_LIMITS } from './contactForm.js';
-import { renderIntegrationPage } from './integrationPages.js';
+import { renderIntegrationPage, withIntegrationsItemList } from './integrationPages.js';
+import { OPENAPI_SPEC_ROUTE, openapiSpecHandler } from './openapiSpecs.js';
 import { createPendingRegistration, consumePendingRegistration, deletePendingRegistration, restorePendingRegistration, PENDING_REGISTRATION } from './pendingRegistrationStore.js';
 import { lookupRestToken, lookupRestTokenRecord } from './restTokenStore.js';
 import { mapSlackErrorToHttpStatus, slackWriteErrorStatus } from './slackErrorMapper.js';
@@ -1884,7 +1885,7 @@ function registerSharedRoutes(app: express.Express): void {
 
   // Public integrations directory
   app.get('/integrations', (req, res) => {
-    void sendPublicPage(req, res, 'integrations.html');
+    void sendPublicPage(req, res, 'integrations.html', withIntegrationsItemList);
   });
 
   // One page per connector, cut from integrations.html (integrationPages.ts).
@@ -1908,6 +1909,10 @@ function registerSharedRoutes(app: express.Express): void {
   app.get('/terms', (req, res) => {
     void sendPublicPage(req, res, 'terms.html');
   });
+
+  // OpenAPI specs, ahead of the static files: the served copy names this
+  // deployment's BASE_URL as its server (openapiSpecs.ts).
+  app.get(OPENAPI_SPEC_ROUTE, openapiSpecHandler(publicDir, BASE_URL));
 
   // Serve static files
   app.use(express.static(publicDir));
@@ -5319,15 +5324,12 @@ function registerRestApiRoutes(app: express.Express): void {
 
   // JSON body parser already added above for auth routes
 
-  // Serve OpenAPI specs.
-  // `openapi.json` is the combined REST data-plane spec (built by
-  // scripts/buildRootOpenapi.mjs). `openapi-docs.json` and the per-service
-  // siblings remain available for ChatGPT Custom Actions backward compat.
-  for (const spec of ['openapi', 'openapi-docs', 'openapi-calendar', 'openapi-sheets', 'openapi-drive', 'openapi-gmail', 'openapi-slides', 'openapi-clickup']) {
-    app.get(`/${spec}.json`, (_req, res) => {
-      res.sendFile(path.join(publicDir, `${spec}.json`));
-    });
-  }
+  // Serve OpenAPI specs, also on the per-service MCP hosts, which mount these
+  // routes without registerSharedRoutes. `openapi.json` is the combined REST
+  // data-plane spec (built by scripts/buildRootOpenapi.mjs); the per-service
+  // siblings remain available for ChatGPT Custom Actions backward compat. The
+  // served copy names this deployment's BASE_URL as its server (openapiSpecs.ts).
+  app.get(OPENAPI_SPEC_ROUTE, openapiSpecHandler(publicDir, BASE_URL));
 
   // === Google Docs access rules ===
   // Every /api/v1/docs handler runs the same checks as the MCP tool it mirrors

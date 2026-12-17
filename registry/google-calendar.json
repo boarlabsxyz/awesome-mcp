@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.awesome-mcp/google-calendar",
   "title": "Awesome MCP for Google Calendar",
-  "description": "Manage Google Calendar events and schedules",
+  "description": "Manage Google Calendar events; can be limited to chosen calendars or free/busy only",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#google-calendar",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/google-calendar",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

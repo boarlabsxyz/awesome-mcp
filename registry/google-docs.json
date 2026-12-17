@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.awesome-mcp/google-docs",
   "title": "Awesome MCP for Google Docs",
-  "description": "Read, write and manage Google Docs",
+  "description": "Read, write and manage Google Docs; can be limited to folders you allow, or read-only",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#google-docs",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/google-docs",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

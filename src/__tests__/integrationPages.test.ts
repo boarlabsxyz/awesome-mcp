@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import request from 'supertest';
-import { INTEGRATION_PAGE_SLUGS, renderIntegrationPage } from '../website/integrationPages.js';
+import {
+  INTEGRATION_PAGE_SLUGS, MAX_DESCRIPTION, renderIntegrationPage, withIntegrationsItemList,
+} from '../website/integrationPages.js';
 import { createWebOnlyApp, SAMPLE_PROMPTS } from '../website/webServer.js';
 
 const html = readFileSync(path.join(process.cwd(), 'public/integrations.html'), 'utf8');
@@ -37,7 +39,9 @@ describe('connector pages (/integrations/<slug>)', () => {
       const title = meta(page, /<title>([^<]+)<\/title>/) ?? '';
       const description = meta(page, /<meta name="description" content="([^"]+)">/) ?? '';
       assert.ok(title.replace(/&amp;/g, '&').length <= 60, title);
-      assert.ok(description.length <= 160, description);
+      // Search results cut a longer one mid-sentence; a clipped "…" reads as broken.
+      assert.ok(description.replace(/&amp;/g, '&').length <= MAX_DESCRIPTION, description);
+      assert.ok(!description.includes('…') && description.endsWith('.'), description);
       assert.ok(!titles.has(title) && !descriptions.has(description), `${slug} repeats another page's title or description`);
       titles.add(title);
       descriptions.add(description);
@@ -49,8 +53,36 @@ describe('connector pages (/integrations/<slug>)', () => {
 
       const breadcrumb = JSON.parse(meta(page, /<script type="application\/ld\+json">(\{"@context[^<]*"BreadcrumbList"[^<]*)<\/script>/) ?? 'null');
       assert.equal(breadcrumb.itemListElement[2].item, url);
+
+      const software = JSON.parse(meta(page, /<script type="application\/ld\+json">(\{"@context[^<]*"SoftwareApplication"[^<]*)<\/script>/) ?? 'null');
+      assert.equal(software.url, url);
+      assert.equal(software.publisher['@id'], 'https://awesome-mcp.xyz/#organization');
+
+      // The lead says what the product is, not only what the page compares.
+      assert.match(page, /<p class="cp-lead">Awesome MCP, by Boar Labs, is an MCP server that connects Claude and ChatGPT to your work tools, hosted for you or self-hosted/);
     });
   }
+
+  it('/integrations carries an ItemList naming every connector page', () => {
+    const hub = withIntegrationsItemList(html);
+    const list = JSON.parse(meta(hub, /<script type="application\/ld\+json">(\{"@context[^<]*"ItemList"[^<]*)<\/script>/) ?? 'null');
+    assert.deepEqual(
+      list.itemListElement.map((i: { url: string }) => i.url),
+      INTEGRATION_PAGE_SLUGS.map((slug) => `https://awesome-mcp.xyz/integrations/${slug}`),
+    );
+    // A connector page is cut from the raw hub, so it must not inherit the list.
+    assert.ok(!renderIntegrationPage(html, 'gmail', SAMPLE_PROMPTS)?.includes('"ItemList"'));
+  });
+
+  it('every MCP Registry listing links to its connector page, not an anchor on /integrations', () => {
+    const dir = path.join(process.cwd(), 'registry');
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.json'))) {
+      const listing = JSON.parse(readFileSync(path.join(dir, file), 'utf8'));
+      const slug = listing.websiteUrl.match(/^https:\/\/awesome-mcp\.xyz\/integrations\/([a-z-]+)$/)?.[1];
+      assert.ok(slug && (INTEGRATION_PAGE_SLUGS as readonly string[]).includes(slug), `${file}: ${listing.websiteUrl}`);
+      assert.ok(listing.description.length <= 100, `${file}: description over the registry's 100 characters`);
+    }
+  });
 
   it('an unknown slug renders nothing', () => {
     assert.equal(renderIntegrationPage(html, 'notion', SAMPLE_PROMPTS), null);

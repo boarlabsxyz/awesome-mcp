@@ -28,10 +28,46 @@ const escapeHtml = (s: string) =>
 const stripTags = (s: string) =>
   s.replace(/<[^>]+>/g, '').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 
-/** At most `max` characters, cut at a word boundary. */
-function clip(text: string, max: number): string {
-  if (text.length <= max) return text;
-  return text.slice(0, text.lastIndexOf(' ', max - 1)).replace(/[,;:]$/, '') + '…';
+/** Longest meta description we write: search results cut longer ones mid-sentence. */
+export const MAX_DESCRIPTION = 155;
+
+/**
+ * The page's meta description: "<Name> MCP for Claude and ChatGPT." plus the
+ * section's first "Only with Awesome MCP" point when the whole fits, else a
+ * generic second sentence. Never cut, so it never ends in "…".
+ */
+function describe(name: string, firstPoint: string): string {
+  const lead = `${name} MCP for Claude and ChatGPT.`;
+  const withPoint = `${lead} ${firstPoint}`;
+  if (firstPoint && withPoint.length <= MAX_DESCRIPTION) return withPoint;
+  return `${lead} Compared feature by feature with what they offer built in.`;
+}
+
+/** Each connector's display name, from its linked heading on /integrations. */
+function connectorNames(html: string): Array<{ slug: string; name: string }> {
+  return INTEGRATION_PAGE_SLUGS.flatMap((slug) => {
+    const name = html.match(new RegExp(`<h2 id="${slug}-h">(?:<a [^>]*>)?([^<]+)(?:</a>)?</h2>`))?.[1]?.trim();
+    return name ? [{ slug, name }] : [];
+  });
+}
+
+const jsonLd = (data: unknown) =>
+  `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
+
+/** /integrations with an ItemList of the connector pages, so crawlers see the hub's children. */
+export function withIntegrationsItemList(html: string): string {
+  const itemList = {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: 'Awesome MCP connectors',
+    itemListElement: connectorNames(html).map(({ slug, name }, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name,
+      url: `${SITE}/integrations/${slug}`,
+    })),
+  };
+  return html.replace('</head>', () => `  ${jsonLd(itemList)}\n</head>`);
 }
 
 /**
@@ -60,8 +96,8 @@ export function renderIntegrationPage(
 
   const url = `${SITE}/integrations/${slug}`;
   const title = `${name} MCP for Claude &amp; ChatGPT · Awesome MCP`;
-  const description = escapeHtml(clip(
-    `${name} connector for Claude and ChatGPT, compared with what they offer built in. ${firstPoint}`, 160));
+  const plainDescription = describe(name, firstPoint);
+  const description = escapeHtml(plainDescription);
 
   const prompts = (CATALOG_SLUGS[slug] ?? [slug]).flatMap((s) => samplePrompts[s] ?? []);
   const promptsHtml = prompts.length
@@ -77,12 +113,24 @@ export function renderIntegrationPage(
       { '@type': 'ListItem', position: 3, name, item: url },
     ],
   };
+  const software = {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: `Awesome MCP for ${name}`,
+    url,
+    description: plainDescription,
+    applicationCategory: 'BusinessApplication',
+    operatingSystem: 'Web',
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD', description: 'Free during the public beta' },
+    publisher: { '@type': 'Organization', '@id': `${SITE}/#organization`, name: 'Boar Labs', url: `${SITE}/` },
+  };
 
   const main =
     `<main id="main" class="cl-wrap compare-page">\n` +
     `<header class="cp-head"><p class="eyebrow"><a href="/integrations">Integrations</a></p>\n` +
     `<h1>${name} for Claude and ChatGPT</h1>\n` +
-    `<p class="cp-lead">The Awesome MCP ${name} connector next to what Claude and ChatGPT offer built in, in the browser (claude.ai and chatgpt.com), feature by feature. It runs in the cloud, so there is nothing to install. ${escapeHtml(checked)}</p>\n` +
+    `<p class="cp-lead">Awesome MCP, by Boar Labs, is an MCP server that connects Claude and ChatGPT to your work tools, hosted for you or self-hosted on your own servers. Here is its ${name} connector next to what Claude and ChatGPT offer built in, in the browser (claude.ai and chatgpt.com), feature by feature. It runs in the cloud, so there is nothing to install. ${escapeHtml(checked)}</p>\n` +
     `<ul class="cp-legend" aria-label="Legend"><li><span class="lv-yes">✓</span> Yes</li><li><span class="lv-part">◐</span> Partly</li><li><span class="lv-no">—</span> No</li><li><span class="lv-unk">?</span> Not documented</li></ul></header>\n` +
     `${section}\n` +
     `<section class="cs ip-setup" aria-labelledby="setup-h"><h2 id="setup-h">How to connect ${name}</h2><ol>` +
@@ -101,6 +149,6 @@ export function renderIntegrationPage(
     .replace(/<meta property="og:url" content="[^"]*">/, `<meta property="og:url" content="${url}">`)
     .replace(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${title}">`)
     .replace(/<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${description}">`)
-    .replace('</head>', () => `  <script type="application/ld+json">${JSON.stringify(breadcrumb)}</script>\n</head>`);
+    .replace('</head>', () => `  ${jsonLd(breadcrumb)}\n  ${jsonLd(software)}\n</head>`);
   return page;
 }

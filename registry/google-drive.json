@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.awesome-mcp/google-drive",
   "title": "Awesome MCP for Google Drive",
-  "description": "Browse, search, share and manage files in Google Drive",
+  "description": "Browse, search, share and manage Google Drive files; can be limited to folders you allow",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#google-drive",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/google-drive",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

@@ -7,7 +7,7 @@
   },
   "servers": [
     {
-      "url": "https://awesome-mcp.xyz",
+      "url": "https://app.awesome-mcp.xyz",
       "description": "Production server"
     }
   ],

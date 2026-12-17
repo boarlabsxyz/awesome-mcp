@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.awesome-mcp/peopleforce",
   "title": "Awesome MCP for PeopleForce",
-  "description": "Read and manage HR data (employees, departments, leave requests) via the PeopleForce API",
+  "description": "Read and manage PeopleForce HR data; can hide salaries or limit employee data to chosen departments",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#peopleforce",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/peopleforce",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"

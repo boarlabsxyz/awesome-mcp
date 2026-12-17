@@ -4,7 +4,7 @@
   "title": "Awesome MCP for Slack Bot",
   "description": "Read channels and post messages in Slack workspaces via a bot token",
   "version": "0.16.2",
-  "websiteUrl": "https://awesome-mcp.xyz/integrations#slack",
+  "websiteUrl": "https://awesome-mcp.xyz/integrations/slack",
   "repository": {
     "url": "https://github.com/boarlabsxyz/awesome-mcp",
     "source": "github"
