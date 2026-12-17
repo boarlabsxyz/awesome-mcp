@@ -8,7 +8,7 @@ name: Create Tag (CI-gated)
 #
 # When the tag push triggers deploy-prod.yml it ships main HEAD, which already
 # contains the updates entry — so /updates on prod is never one version behind.
-# Slack + email notifications are handled separately by release-notes.yml on tag push.
+# The Slack announcement is handled separately by release-notes.yml on tag push.
 
 on:
   workflow_dispatch:
