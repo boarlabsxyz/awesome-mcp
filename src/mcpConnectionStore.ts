@@ -75,6 +75,12 @@ export interface McpConnection {
   provider?: string;              // 'google' | 'clickup', defaults to 'google'
   providerTokens?: ProviderTokens;
   providerEmail?: string | null;
+  /**
+   * Set by a credential reset (src/credentialReset.ts): the stored credential
+   * was deleted, and the connection is refused until the user reconnects it.
+   * Cleared only by a reconnect (`reconnected: true` on the token writers).
+   */
+  reconnectRequired?: boolean;
 }
 
 // ---------- File-based storage (fallback) ----------
@@ -338,6 +344,7 @@ function mapDbRowToConnection(row: any): McpConnection {
     provider: row.provider || 'google',
     providerTokens,
     providerEmail: row.provider_email || null,
+    reconnectRequired: row.reconnect_required === true,
   };
 }
 
@@ -365,9 +372,9 @@ async function dbConnectMcp(
       // Update existing legacy instance
       const { rows } = await pool.query(
         `UPDATE mcp_connections
-         SET google_tokens = $1, google_email = COALESCE($2, google_email), updated_at = NOW()
+         SET google_tokens = $1, google_email = COALESCE($2, google_email), reconnect_required = FALSE, updated_at = NOW()
          WHERE id = $3
-         RETURNING id, user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at`,
+         RETURNING id, user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at, reconnect_required`,
         [tokensParam(tokens), googleEmail, existing[0].id]
       );
       const row = rows[0];
@@ -390,7 +397,7 @@ async function dbConnectMcp(
   const { rows } = await pool.query(
     `INSERT INTO mcp_connections (user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at)
      VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
-     RETURNING id, user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at`,
+     RETURNING id, user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at, reconnect_required`,
     [userId, mcpSlug, instanceId, finalInstanceName, googleEmail || null, tokensParam(tokens)]
   );
 
@@ -415,7 +422,7 @@ async function dbGetMcpConnection(
 
   // Fall back to database - get first connection for this mcp_slug (legacy behavior)
   const { rows } = await pool.query(
-    `SELECT id, user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at, provider, provider_tokens, provider_email
+    `SELECT id, user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at, provider, provider_tokens, provider_email, reconnect_required
      FROM mcp_connections
      WHERE user_id = $1 AND mcp_slug = $2
      ORDER BY connected_at ASC
@@ -431,7 +438,7 @@ async function dbGetUserConnectedMcps(userId: number): Promise<McpConnection[]> 
   const pool = getPool();
 
   const { rows } = await pool.query(
-    `SELECT id, user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at, provider, provider_tokens, provider_email
+    `SELECT id, user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at, provider, provider_tokens, provider_email, reconnect_required
      FROM mcp_connections
      WHERE user_id = $1
      ORDER BY connected_at DESC`,
@@ -498,7 +505,7 @@ async function dbGetMcpConnectionByInstanceId(
   const cached = await redis.get(`mcp_tokens:instance:${instanceId}`);
   if (cached) {
     const { rows } = await pool.query(
-      `SELECT id, user_id, mcp_slug, instance_id, instance_name, google_email, connected_at, updated_at, provider, provider_tokens, provider_email
+      `SELECT id, user_id, mcp_slug, instance_id, instance_name, google_email, connected_at, updated_at, provider, provider_tokens, provider_email, reconnect_required
        FROM mcp_connections
        WHERE instance_id = $1`,
       [instanceId]
@@ -515,7 +522,7 @@ async function dbGetMcpConnectionByInstanceId(
 
   // Fall back to database
   const { rows } = await pool.query(
-    `SELECT id, user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at, provider, provider_tokens, provider_email
+    `SELECT id, user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at, provider, provider_tokens, provider_email, reconnect_required
      FROM mcp_connections
      WHERE instance_id = $1`,
     [instanceId]
@@ -554,7 +561,7 @@ async function dbCreateMcpInstance(
   const { rows } = await pool.query(
     `INSERT INTO mcp_connections (user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at, provider, provider_tokens, provider_email)
      VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW(), $7, $8, $9)
-     RETURNING id, user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at, provider, provider_tokens, provider_email`,
+     RETURNING id, user_id, mcp_slug, instance_id, instance_name, google_email, google_tokens, connected_at, updated_at, provider, provider_tokens, provider_email, reconnect_required`,
     [userId, mcpSlug, instanceId, instanceName, googleEmail, tokensParam(tokens), provider || 'google', providerTokens ? tokensParam(providerTokens) : null, providerEmail || null]
   );
 
@@ -620,7 +627,8 @@ async function dbDisconnectMcpInstance(instanceId: string): Promise<boolean> {
 
 async function dbUpdateMcpInstanceTokens(
   instanceId: string,
-  tokens: Partial<GoogleTokens>
+  tokens: Partial<GoogleTokens>,
+  reconnected = false,
 ): Promise<void> {
   const pool = getPool();
   const redis = getRedis();
@@ -633,9 +641,10 @@ async function dbUpdateMcpInstanceTokens(
 
   await pool.query(
     `UPDATE mcp_connections
-     SET google_tokens = $1, updated_at = NOW()
+     SET google_tokens = $1, updated_at = NOW(),
+         reconnect_required = CASE WHEN $3 THEN FALSE ELSE reconnect_required END
      WHERE instance_id = $2`,
-    [tokensParam(mergedTokens), instanceId]
+    [tokensParam(mergedTokens), instanceId, reconnected]
   );
 
   // Update cache
@@ -771,12 +780,19 @@ export async function disconnectMcpInstance(instanceId: string): Promise<boolean
   return fileDisconnectMcpInstance(instanceId);
 }
 
+/**
+ * Merges Google tokens into a connection. `reconnected` marks a write that
+ * comes from the user re-consenting (the Reconnect flow), the only kind that
+ * clears `reconnect_required`; a token refresh must not, or it would undo a
+ * credential reset with whatever an old process still held in memory.
+ */
 export async function updateMcpInstanceTokens(
   instanceId: string,
-  tokens: Partial<GoogleTokens>
+  tokens: Partial<GoogleTokens>,
+  opts: { reconnected?: boolean } = {}
 ): Promise<void> {
   if (isDatabaseAvailable()) {
-    return dbUpdateMcpInstanceTokens(instanceId, tokens);
+    return dbUpdateMcpInstanceTokens(instanceId, tokens, opts.reconnected === true);
   }
   // File-based: find and update by instanceId
   const connection = await fileGetMcpConnectionByInstanceId(instanceId);
@@ -830,6 +846,7 @@ function applyProviderTokensPatch(
 async function withLockedProviderTokens(
   instanceId: string,
   merge: (current: Record<string, unknown>) => Record<string, unknown> | null,
+  clearReconnect = false,
 ): Promise<boolean> {
   const client = await getPool().connect();
   try {
@@ -849,10 +866,12 @@ async function withLockedProviderTokens(
       return false;
     }
     await client.query(
-      'UPDATE mcp_connections SET provider_tokens = $1, updated_at = NOW() WHERE instance_id = $2',
+      `UPDATE mcp_connections SET provider_tokens = $1, updated_at = NOW(),
+              reconnect_required = CASE WHEN $3 THEN FALSE ELSE reconnect_required END
+        WHERE instance_id = $2`,
       // Round-trip through JSON so the stored value matches what the old
       // jsonb merge stored (undefined dropped, Dates as strings).
-      [tokensParam(JSON.parse(JSON.stringify(next))), instanceId],
+      [tokensParam(JSON.parse(JSON.stringify(next))), instanceId, clearReconnect],
     );
     await client.query('COMMIT');
     return true;
@@ -875,7 +894,9 @@ async function withLockedProviderTokens(
 export async function updateMcpInstanceProviderTokens(
   instanceId: string,
   providerTokens: ProviderTokens,
-  opts: { keepIfAbsent?: readonly string[] } = {}
+  // `reconnected`: this write is the user reconnecting (OAuth re-consent or a
+  // re-entered token), the only kind that clears `reconnect_required`.
+  opts: { keepIfAbsent?: readonly string[]; reconnected?: boolean } = {}
 ): Promise<void> {
   const keep = opts.keepIfAbsent ?? [];
   const fresh: Record<string, unknown> = { ...providerTokens };
@@ -883,7 +904,7 @@ export async function updateMcpInstanceProviderTokens(
     if (fresh[key] === undefined || fresh[key] === null || fresh[key] === '') delete fresh[key];
   }
   if (isDatabaseAvailable()) {
-    await withLockedProviderTokens(instanceId, current => mergeKeepingAbsent(current, fresh, keep));
+    await withLockedProviderTokens(instanceId, current => mergeKeepingAbsent(current, fresh, keep), opts.reconnected === true);
   } else {
     // File-based: find and update by instanceId
     await fileLoadConnections();
