@@ -54,6 +54,14 @@ Forest identifies interactive boundaries on light surfaces; Pencil identifies of
 - Keep the arch, crossbar, three stems and three terminals together. Do not stretch, rotate, add shadows or place it in an app tile.
 - The favicon uses Forest on Paper.
 
+## Connector icons
+
+Connector icons are self-hosted in `public/v2/connectors/` and referenced from each catalog seed's `iconUrl` (`src/mcpCatalogStore.ts`) as a relative `/v2/connectors/<slug>.<ext>` path. Never hot-link a third-party URL: those drift and break (Redmine's favicon URL had already gone 404).
+
+- Third-party logos keep their official colours, since brand guidelines (Google's and Slack's among them) forbid recolouring. Use SVG when the brand publishes one, otherwise a 96 × 96 PNG trimmed to the mark on a transparent background.
+- Our own MCPs (Storage, Sandbox, Admin) use Forest line icons on a 48 × 48 grid: 4-unit strokes, square ends and solid terminal dots, echoing the logo mark.
+- The dashboard shows every icon at 24 px on a 40 px Chalk tile with a 1 px Rule border and square corners (`.instance-icon`, `.mcp-type-icon`), so full-bleed brand tiles (HubSpot, Browserbase) and bare marks read as one set.
+
 ## Typography and layout
 
 Georgia Regular is the display face; Georgia Bold is reserved for the wordmark. Public Sans is the reading and control face, loaded with `display=swap` and Arial/system fallbacks. There is no display-font download.
