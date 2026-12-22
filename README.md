@@ -151,6 +151,7 @@ service, under `src/<service>/server.ts`.
 | `CONTACT_FORM_ORIGINS` | Sites allowed to post that form from another domain (CORS), comma-separated. Unset, it allows `https://awesome-mcp.xyz`, this project's own landing; empty allows none. |
 | `ADMIN_EMAILS` | Comma-separated emails that see the admin pages and usage analytics. |
 | `TOKEN_ENCRYPTION_KEYS` + `TOKEN_ENCRYPTION_SEAL` | Encrypts stored credentials at rest (AES-256-GCM). Turn them on in stages, as [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) explains, and keep a backup of the keys. |
+| `LDAP_URL` + `LDAP_SEARCH_BASE` (+ `LDAP_BIND_DN`/`LDAP_BIND_PASSWORD`) | Sign-in with the company directory (LDAP or Active Directory). `LDAP_ONLY=true` makes it the only way in. See [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md), step 7. |
 
 Each connector has its own client id/secret or token settings; the deploy guide lists them. The common variables are in [`.env.example`](.env.example), each with a line on what it does; connector-specific ones are in each connector's `CLAUDE.md` under `src/`.
 

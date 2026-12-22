@@ -9,6 +9,7 @@ import { getMcpConnection, getMcpConnectionByInstanceId } from './mcpConnectionS
 import { reconnectRequiredMessage } from './credentialReset.js';
 import { getMcpCatalog } from './mcpCatalogStore.js';
 import { ADMIN_ONLY_MCPS, isAdminEmail } from './auth/admin.js';
+import { isAccountAllowed, SUSPENDED_MESSAGE } from './auth/ldap/access.js';
 
 /** Dependencies injected for testability. */
 export interface AuthDeps {
@@ -38,6 +39,8 @@ export interface AuthDeps {
   createAdminSession: (user: any) => UserSession;
   createStorageSession: (user: any, instanceId?: string) => UserSession;
   createSandboxSession: (user: any, instanceId?: string) => UserSession;
+  /** False for an account the company directory no longer vouches for. Optional so test doubles need not set it. */
+  isAccountAllowed?: (user: any) => Promise<boolean>;
 }
 
 /** Default dependencies wired to real implementations. */
@@ -67,6 +70,7 @@ const defaultDeps: AuthDeps = {
   createAdminSession,
   createStorageSession,
   createSandboxSession,
+  isAccountAllowed,
 };
 
 /**
@@ -142,6 +146,11 @@ async function sessionFromConnection(user: any, connection: any, deps: AuthDeps)
 
 /** Resolve a user + optional instanceId/slug to a session. */
 async function resolveSession(user: any, mcpSlug: string, instanceId: string | undefined, deps: AuthDeps): Promise<UserSession> {
+  // Every path above ends here, so one check covers the API key, the OAuth
+  // token and the proxy-identified user (src/auth/ldap/access.ts).
+  if (deps.isAccountAllowed && !(await deps.isAccountAllowed(user))) {
+    throw new Response(null, { status: 403, statusText: SUSPENDED_MESSAGE } as any);
+  }
   // The admin-only MCPs (Admin, Storage, Sandbox) are decided by WHO is
   // calling, before any other path: the instanceId path skips ownership, and
   // the global-Google-token fallback below would hand any Google-connected
