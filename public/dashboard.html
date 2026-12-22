@@ -1172,6 +1172,24 @@ input::placeholder,textarea::placeholder { color:var(--muted); opacity:1; }
 @media(max-width:768px) { .page-container { padding-inline:1.25rem; } .header { position:relative; } .instance-row-actions { max-width:100%; padding-left:0; margin-top:.25rem; } .instance-info { flex:1; } .header-right { width:100%; justify-content:space-between; } .user-info { max-width:100%; overflow-wrap:anywhere; } .modal { padding:1.25rem; } .access-rules-content { max-height:60dvh; } }
 html { scroll-padding-top:7rem; }
 @media(max-width:768px) { html { scroll-padding-top:1.5rem; } }
+/* Instance actions stay on one line on phones: compact buttons and an
+   icon-only Delete (its label stays for screen readers). A row with more
+   buttons than fit (Browserbase has five) scrolls sideways, never wraps. */
+.btn-delete .btn-icon { display:none; }
+@media(max-width:768px) {
+  .page-container { padding-inline:1rem; }
+  .instance-row { padding-inline:.5rem; }
+  .instance-row-actions { flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-x:contain; gap:.25rem; }
+  .instance-row-actions button { flex:0 0 auto; white-space:nowrap; font-size:.8125rem; padding:.375rem .4375rem; }
+  .instance-row-actions .btn-delete { width:40px; padding:0; display:inline-flex; align-items:center; justify-content:center; }
+  .btn-delete .btn-icon { display:block; }
+  .btn-delete .btn-label { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); clip-path:inset(50%); white-space:nowrap; border:0; }
+}
+@media(max-width:400px) {
+  .page-container { padding-inline:.75rem; }
+  .instance-row-actions button { font-size:.75rem; padding-inline:.375rem; }
+  .instance-row-actions .btn-delete { width:36px; }
+}
 .copy-domain.copied { color:var(--green); background:var(--sage); border-color:var(--green); }
 .help-badge:focus-visible { outline:3px solid var(--green)!important; outline-offset:3px; }
 </style>
@@ -2001,7 +2019,7 @@ html { scroll-padding-top:7rem; }
             ${instance.provider === 'browserbase' ? `<button class="btn-rename" type="button" data-action="domain-rules" title="Limit which sites this browser may navigate to. A guardrail, not a security boundary \u2014 see the note in the dialog.">Domain Rules</button>` : ''}
             ${instance.provider === 'pinecone' ? `<button class="btn-rename" type="button" data-action="pinecone-rules" title="Limit which indexes and namespaces this connection may use, and switch it to read-only.">Access Rules</button>` : ''}
             ${connectorRulesSpecs[instance.mcpSlug] ? `<button class="btn-rename" type="button" data-action="connector-rules" title="Limit what this connection can reach, or make it read-only.">Access Rules</button>` : ''}
-            <button class="btn-delete" type="button" data-action="delete">Delete</button>
+            <button class="btn-delete" type="button" data-action="delete" title="Delete"><svg class="btn-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M10 3h4M6 7l1 14h10l1-14M10 11v6M14 11v6"/></svg><span class="btn-label">Delete</span></button>
           </div>
         </div>
       `;
