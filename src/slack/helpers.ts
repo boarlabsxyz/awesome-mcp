@@ -93,11 +93,6 @@ export async function getWorkspaceUrl(client: SlackClient, token: string): Promi
   return (await getAuthInfo(client, token)).url;
 }
 
-/** The workspace (team) ID. Empty string when auth.test fails. */
-export async function getTeamId(client: SlackClient, token: string): Promise<string> {
-  return (await getAuthInfo(client, token)).teamId;
-}
-
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return 'unknown size';
   if (bytes < 1024) return `${bytes} B`;

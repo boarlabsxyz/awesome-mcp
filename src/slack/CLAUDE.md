@@ -54,16 +54,6 @@ Access rules, search and org discovery (user-token server): see `src/slack-user/
 - **`POST /dms` (openDm) joins `SLACK_WRITE_ROUTES`**, minted bearer only like every Slack write, but NOT behind `SLACK_WRITES_ENABLED` (it posts nothing; the tool never was). 200, since Slack returns an already-open DM. `resolveDmUsers` refuses with `refusal(400)`.
 - **`GET /canvases/{id}/sections` and `GET /files/{id}/download?channelId=` map errors with `slackWriteErrorStatus`**, not the read mapper: their refusals carry a status and an upstream 401 must be 502. The download streams raw bytes (20 MB cap) after `resolveSharedFile`'s share check, the same one the tool runs; the tool's `url`/`inline` formats are MCP-only (`mcpOnly` in the catalog). Not-shared and missing `files:read` are 403, external or over-cap 422, no download URL 404.
 
-### Channel events (slack-user tools, shared code)
-- **A store you poll, not a push** (`subscribeToChannelEvents` & co.). No per-user Slack subscription API: delivery is app-wide (Request URL + `SLACK_SIGNING_SECRET`), so subscribing only inserts a local filter.
-- **One delivery fans out to N rows** — `findSubscriptionsForChannel` looks up by `(team, channel)` and returns an array.
-- **Dedup is mandatory** — Slack retries non-prompt-2xx (`X-Slack-Retry-Num`); `UNIQUE(subscription_id, event_id)` + `ON CONFLICT DO NOTHING`.
-- **Answer 200 to everything except signature failures (401)** — a non-2xx disables the whole workspace's Request URL. Signature: `v0=` HMAC over `v0:{ts}:{body}`, ±5-min replay window, checked before echoing `url_verification`.
-- **Parsing:** `reaction_added` carries channel/ts under `event.item`. `event.type` is `message` for all of `message.channels/groups/im/mpim`, which are separate app toggles — `requiredMessageEventSubscription()` names the one a channel needs (`is_im`/`is_mpim`/`is_private`, ID-prefix fallback; `C` ≠ public). Join/leave/topic subtypes dropped; `bot_message` kept.
-- **`matchPattern` is a literal case-insensitive substring, never a regex.** `[slack-ingest]` logs never include message text.
-- **`enforceAccess` on subscribe and every history read** — rules re-read per call, so history goes unreadable if the channel is later denied.
-- **`slack_ingest_health` holds one row per outcome branch** (`recordIngestDelivery`/`readIngestHealth`) — bounded (~13 rows) because the ingest URL is public. `debugChannelEventSubscription` reads it (never-POSTed / handshake-only / rejected / unmatched). Writes are best-effort and never change the status Slack sees.
-
 ## Source Files
 
 | File | Contains |
@@ -72,5 +62,3 @@ Access rules, search and org discovery (user-token server): see `src/slack-user/
 | `src/slack/helpers.ts` | Shared handlers/rendering, shared params and write field groups, `resolveMessageBody`, `renderNote`, `performPostMessage`/`performEditMessage`, `projectMessage`/`projectWriteOutcome` |
 | `src/slack/apiHelpers.ts` | `SlackClient`, `fileShareTargets`, `channelTeamIds`, `formatScopeDetail` |
 | `src/slack/fileDownload.ts` | `url_private_download` fetch: per-hop SSRF, Slack-only bearer, login-page detection |
-| `src/slack/eventStore.ts` | Postgres: `slack_event_subscriptions`, `slack_channel_events`, `slack_ingest_health` |
-| `src/slack/eventHelpers.ts` | `verifySlackSignature`, `handleSlackEventIngest`, subscribe/query/debug flows |

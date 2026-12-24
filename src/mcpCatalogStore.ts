@@ -745,9 +745,9 @@ export async function seedDefaultCatalogs(): Promise<void> {
     // reads — without it Slack returns file stubs with file_access:
     // 'check_file_info'. search:read powers searchMessages/searchFiles; it is
     // user-token-only, which is why those tools exist on this connector and not
-    // on slack-bot. reactions:read lets the channel-event subscriptions capture
-    // reaction_added (message events ride on channels:history/groups:history,
-    // already above). Every addition here costs every already-connected user a
+    // on slack-bot. reactions:read was added for the channel-event
+    // subscriptions, since removed; nothing reads with it now, and dropping it
+    // from the consent screen is a separate change. Every addition here costs every already-connected user a
     // reconnect to re-consent, so batch them rather than shipping one at a time.
     // The second line is one such batch (src/slack/workspaceTools.ts):
     // createChannel, addReaction, uploadFile, getUserProfile (custom fields and

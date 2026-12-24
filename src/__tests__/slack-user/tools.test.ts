@@ -35,13 +35,6 @@ const toolMap = new Map<string, any>(registrations.map(t => [t.name, t]));
 
 const SEARCH_TOOLS = ['searchMessages', 'searchFiles'];
 const READ_STATE_TOOLS = ['listUnreadConversations', 'getFirstUnreadMessage', 'markConversationRead', 'markUnreadFrom'];
-const EVENT_TOOLS = [
-  'subscribeToChannelEvents',
-  'listChannelEventSubscriptions',
-  'getChannelEventHistory',
-  'debugChannelEventSubscription',
-  'unsubscribeFromChannelEvents',
-];
 
 describe('slack-user tool registry', () => {
   it('registers every tool name exactly once', () => {
@@ -50,7 +43,7 @@ describe('slack-user tool registry', () => {
     assert.equal(registrations.length, toolMap.size, 'duplicate tool name registered');
   });
 
-  it('registers the 8 original tools, editMessage, diagnoseChannelAccess, 2 search tools, 4 read-state tools, 5 event tools, the workspace tools and 2 shared tools', () => {
+  it('registers the 8 original tools, editMessage, diagnoseChannelAccess, 2 search tools, 4 read-state tools, the workspace tools and 2 shared tools', () => {
     const expected = [
       'listChannels', 'readChannelHistory', 'readThreadReplies', 'downloadFile',
       'postMessage', 'replyInThread', 'editMessage', 'listUsers', 'openDm',
@@ -60,17 +53,15 @@ describe('slack-user tool registry', () => {
       'diagnoseChannelAccess',
       ...SEARCH_TOOLS,
       ...READ_STATE_TOOLS,
-      ...EVENT_TOOLS,
       'mintRestBearerForCurl', 'listRestEndpoints',
     ];
     assert.deepEqual([...toolMap.keys()].sort(), expected.sort());
   });
 
   it('marks reads read-only and writes not', () => {
-    for (const name of ['searchMessages', 'searchFiles', 'listUnreadConversations', 'getFirstUnreadMessage', 'listChannelEventSubscriptions', 'getChannelEventHistory', 'debugChannelEventSubscription', 'diagnoseChannelAccess']) {
+    for (const name of ['searchMessages', 'searchFiles', 'listUnreadConversations', 'getFirstUnreadMessage', 'diagnoseChannelAccess']) {
       assert.equal(toolMap.get(name).annotations.readOnlyHint, true, `${name} should be read-only`);
     }
-    assert.equal(toolMap.get('subscribeToChannelEvents').annotations.readOnlyHint, false);
     // Marking moves the user's real Slack cursor, but nothing is lost: each is
     // undone by the other, so neither is destructive.
     for (const name of ['markConversationRead', 'markUnreadFrom']) {
@@ -148,16 +139,10 @@ describe('slack-user tool registry', () => {
     assert.throws(() => blocks.parse('[{"type":"rich_text"}]'));
   });
 
-  it('marks unsubscribe destructive, because it discards captured history', () => {
-    const annotations = toolMap.get('unsubscribeFromChannelEvents').annotations;
-    assert.equal(annotations.readOnlyHint, false);
-    assert.equal(annotations.destructiveHint, true);
-  });
-
   it('describes every parameter of every new tool', () => {
     // The LLM fills arguments from these descriptions; a missing one silently
     // degrades tool-call quality.
-    for (const name of [...SEARCH_TOOLS, ...READ_STATE_TOOLS, ...EVENT_TOOLS]) {
+    for (const name of [...SEARCH_TOOLS, ...READ_STATE_TOOLS]) {
       const shape = toolMap.get(name).parameters.shape;
       for (const [param, schema] of Object.entries<any>(shape)) {
         assert.ok(schema.description, `${name}.${param} has no .describe()`);
@@ -223,13 +208,6 @@ const UNGATED_BY_DESIGN: Record<string, string> = {
   // throwing. Gating it would make the diagnostic unusable exactly when the
   // user needs it.
   diagnoseChannelAccess: 'reports the verdict instead of enforcing it',
-  // Lists only rows this user created, and no channel content -- the channel
-  // ID in the output is one they supplied when subscribing.
-  listChannelEventSubscriptions: 'lists only the caller\'s own subscription rows',
-  // Explicitly ungated in server.ts, and gating it would be actively harmful:
-  // a user whose channel access was revoked after subscribing could never
-  // clean the subscription up.
-  unsubscribeFromChannelEvents: 'deleting your own subscription reads no channel content',
 };
 
 describe('slack-user access gating', () => {
@@ -331,58 +309,8 @@ describe('slack-user read-state tool schemas', () => {
   });
 });
 
-describe('slack-user event tool schemas', () => {
-  it('requires a channelId to subscribe and leaves events optional', () => {
-    const parameters = toolMap.get('subscribeToChannelEvents').parameters;
-    assert.throws(() => parameters.parse({}), /channelId/i);
-    const parsed = parameters.parse({ channelId: 'C1' });
-    assert.equal(parsed.events, undefined, 'omitted events means "capture the default bundle"');
-    assert.equal(parsed.matchPattern, undefined);
-  });
-
-  it('accepts only the event names the store actually records', () => {
-    const parameters = toolMap.get('subscribeToChannelEvents').parameters;
-    assert.deepEqual(parameters.parse({ channelId: 'C1', events: ['message', 'reaction_added'] }).events, ['message', 'reaction_added']);
-    // Subscription names (message.channels) are not event names — accepting
-    // them would store rows nothing could ever match.
-    assert.throws(() => parameters.parse({ channelId: 'C1', events: ['message.channels'] }));
-    // app_mention is bot-token territory and deliberately unavailable here.
-    assert.throws(() => parameters.parse({ channelId: 'C1', events: ['app_mention'] }));
-  });
-
-  it('bounds the history limit to the store\'s cap', () => {
-    const parameters = toolMap.get('getChannelEventHistory').parameters;
-    assert.equal(parameters.parse({ channelId: 'C1', limit: 2000 }).limit, 2000);
-    assert.throws(() => parameters.parse({ channelId: 'C1', limit: 2001 }));
-    assert.throws(() => parameters.parse({ channelId: 'C1', limit: 0 }));
-    assert.throws(() => parameters.parse({ channelId: 'C1', limit: 1.5 }));
-  });
-
-  it('takes since/until as strings so ISO and Unix-ms both work', () => {
-    const parameters = toolMap.get('getChannelEventHistory').parameters;
-    assert.equal(parameters.parse({ channelId: 'C1', since: '1760000000000' }).since, '1760000000000');
-    assert.equal(parameters.parse({ channelId: 'C1', since: '2026-08-01T00:00:00Z' }).since, '2026-08-01T00:00:00Z');
-  });
-
-  it('makes the subscription-narrowing channelId optional when listing', () => {
-    assert.deepEqual(toolMap.get('listChannelEventSubscriptions').parameters.parse({}), {});
-  });
-});
-
-describe('slack-user event tools require a logged-in user', () => {
-  // Every event tool keys on session.userId (subscriptions are per user), so
-  // each must fail clearly rather than writing a row owned by nobody.
+describe('slack-user tools without a session', () => {
   const noSession = { session: undefined, log: { info: () => {}, error: () => {}, warn: () => {} } };
-
-  for (const name of EVENT_TOOLS) {
-    it(`${name} rejects a call with no user context`, async () => {
-      await assert.rejects(
-        () => toolMap.get(name).execute({ channelId: 'C1' }, noSession),
-        /requires a logged-in user context/,
-        `${name} should refuse to act without session.userId`,
-      );
-    });
-  }
 
   it('search tools surface the not-connected error instead', async () => {
     for (const name of SEARCH_TOOLS) {

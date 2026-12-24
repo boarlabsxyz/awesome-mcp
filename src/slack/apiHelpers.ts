@@ -617,11 +617,7 @@ export class SlackClient {
       is_shared: boolean; is_ext_shared: boolean; is_org_shared: boolean;
       is_pending_ext_shared?: boolean;
       is_im: boolean; is_mpim: boolean;
-      /**
-       * Whether this installation is in the channel. Slack does not deliver
-       * message events for channels it isn't in, so debugChannelEventSubscription
-       * reads this to explain an event store that stays empty.
-       */
+      /** Whether this installation is in the channel. */
       is_member?: boolean;
       user?: string;
       topic?: { value: string }; purpose?: { value: string };

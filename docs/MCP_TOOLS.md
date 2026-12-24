@@ -15,7 +15,7 @@ Every tool the LLM can call via MCP, grouped by service. The **REST** column sho
 - [Google Slides](#google-slides) (6)
 - [ClickUp](#clickup) (49)
 - [Slack (bot)](#slack-bot-) (25)
-- [Slack (user)](#slack-user-) (37)
+- [Slack (user)](#slack-user-) (32)
 - [Outline](#outline) (43)
 - [PeopleForce](#peopleforce) (50)
 - [PeopleForce v4](#peopleforce-v4) (46)
@@ -279,7 +279,7 @@ Source: `src/slack/server.ts`, `src/slack/workspaceTools.ts` — 25 tools.
 
 ## Slack (user)
 
-Source: `src/slack-user/server.ts`, `src/slack/workspaceTools.ts` — 37 tools.
+Source: `src/slack-user/server.ts`, `src/slack/workspaceTools.ts` — 32 tools.
 
 | Tool | Description | REST |
 |---|---|---|
@@ -298,11 +298,6 @@ Source: `src/slack-user/server.ts`, `src/slack/workspaceTools.ts` — 37 tools.
 | `getFirstUnreadMessage` | Show the first unread message (or first few) in a Slack channel or DM, after your read cursor. Your own messages never count as unread (as in Slack), so a DM with yourself always shows none. Thread replies are not covered. Access rules are enforced. | — |
 | `markConversationRead` | Mark a Slack channel or DM read, up to a given message or (by default) its newest. Moves your real Slack read cursor; never moves it backwards. | — |
 | `markUnreadFrom` | Mark a Slack message and everything after it unread (like Slack's "Mark unread"). Channel-level: pass a top-level message ts. Your own messages stay read even when after the cursor, so marking unread in a conversation of only your own messages shows no unread. | — |
-| `subscribeToChannelEvents` | Record interest in a Slack channel's events so they accrue in a durable store you can query later with getChannelEventHistory, instead of re-reading the channel and tracking your own watermark. IDEMPOTENT: re-calling for the same channel returns the existing subscription. Events are "message" (new messages and thread replies in public channels, private channels, DMs, and group DMs; join/leave noise is excluded) and "reaction_added". Slack delivers each of those channel types through a SEPARATE app-level toggle (message.channels / message.groups / message.im / message.mpim), so a workspace with only message.channels enabled records nothing for a DM — this tool names the one your channel needs. Optionally set matchPattern to record only messages whose text contains it (case-insensitive substring). History accrues from this moment forward — for anything earlier use readChannelHistory. Requires the operator to have configured the Slack app's Event Subscriptions Request URL and SLACK_SIGNING_SECRET; run debugChannelEventSubscription if events do not arrive. Access rules are enforced. | — |
-| `listChannelEventSubscriptions` | List the Slack channel-event subscriptions you own, with their event types, match patterns and fail counts. Optionally narrow to one channel. | — |
-| `getChannelEventHistory` | Read the Slack events captured for a channel since you subscribed to it — the exact record of what happened, instead of re-reading the channel and filtering client-side. IMPORTANT: history only accrues from the moment subscribeToChannelEvents was called; the response reports that boundary, and for earlier windows you should fall back to readChannelHistory. If no subscription exists this reports that as a warning rather than an error, so a routine can fall back cleanly. Access rules are enforced on every call, so a channel that has since been denied stops returning history. | — |
-| `debugChannelEventSubscription` | Diagnose a channel-event subscription that reports success but is not accruing events. Reports the local record, whether SLACK_SIGNING_SECRET is configured, the Request URL the Slack app must be pointed at, which per-channel-type event subscription (message.channels / message.groups / message.im / message.mpim) this channel needs enabled on the Slack app, whether you are a member of the channel, event-store counts, and — decisively — whether Slack has ever POSTed to this deployment at all and how those deliveries ended. That last part separates "the Request URL is not configured" from "deliveries arrive but nothing matched". Use when getChannelEventHistory stays empty. | — |
-| `unsubscribeFromChannelEvents` | Delete your channel-event subscription for a Slack channel. This also deletes the events captured for it, so history cannot be recovered by re-subscribing — a fresh subscription starts accruing from that moment. Nothing changes on Slack's side: event delivery is configured on the app, so other subscribers keep receiving events. | — |
 | `diagnoseChannelAccess` | Explain why a Slack channel is or is not readable under your access rules. Use this when a channel you expect is missing from listChannels, or when a read is denied and you want to know which rule caused it and how to fix it. Pass channelId when you have it (fastest); otherwise pass name. Returns the deciding rule and your current configuration — never message content. | — |
 | `createChannel` | Creates a public or private Slack channel. Returns its ID. | — |
 | `addReaction` | Adds an emoji reaction to a message. | — |
@@ -738,4 +733,4 @@ Source: `src/sandbox/server.ts` — 6 tools.
 
 ---
 
-**Grand total: 553 tools across 22 sections.**
+**Grand total: 548 tools across 22 sections.**

@@ -1,6 +1,6 @@
 # Slack user server (slack-user) — notes for Claude
 
-Shared Slack code (files, posting/editing, channel events, `SlackClient`): see `src/slack/CLAUDE.md`.
+Shared Slack code (files, posting/editing, `SlackClient`): see `src/slack/CLAUDE.md`.
 
 ## Rules and limitations
 
