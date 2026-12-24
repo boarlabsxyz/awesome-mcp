@@ -83,15 +83,14 @@ describe('ClickUp server tools', () => {
     globalThis.fetch = originalFetch;
   });
 
-  it('should have registered all 51 tools', () => {
-    // 49 ClickUp-specific tools (incl. tag-management + filterTeamTasks +
-    // subscribeToTaskEvents + getTaskEventHistory + listTaskEventSubscriptions
-    // + debugTaskEventSubscription + unsubscribeFromTaskEvents + listTaskTypes
-    // + doc-image tools insertImageIntoPage + uploadClickUpDocImage
-    // + Tasks-in-Multiple-Lists addTaskToList + removeTaskFromList
-    // + getAttachmentInfo) + 2 shared (mintRestBearerForCurl,
-    // listRestEndpoints) registered on every FastMCP server.
-    assert.equal(toolMap.size, 51);
+  it('should have registered all 46 tools', () => {
+    // 44 ClickUp-specific tools (incl. tag-management + filterTeamTasks
+    // + listTaskTypes + doc-image tools insertImageIntoPage +
+    // uploadClickUpDocImage + Tasks-in-Multiple-Lists addTaskToList +
+    // removeTaskFromList + getAttachmentInfo) + 2 shared
+    // (mintRestBearerForCurl, listRestEndpoints) registered on every FastMCP
+    // server.
+    assert.equal(toolMap.size, 46);
   });
 
   // === getAttachmentInfo ===
@@ -2760,26 +2759,5 @@ describe('ClickUp server tools', () => {
       );
       assert.equal(calls.filter((q) => /INSERT/.test(q)).length, 0);
     });
-  });
-});
-
-describe('subscribeToTaskEvents tool (shares performSubscribeToTaskEvents with REST)', () => {
-  const tool = () => toolMap.get('subscribeToTaskEvents')!;
-
-  it('refuses a session with no user', async () => {
-    await assert.rejects(tool().execute({ workspaceId: 'W1' }, { session: { clickUpAccessToken: 't' } }), /logged-in user context/);
-  });
-
-  it('turns a missing BASE_URL into a UserError naming it', async () => {
-    const saved = process.env.BASE_URL;
-    delete process.env.BASE_URL;
-    try {
-      await assert.rejects(
-        tool().execute({ workspaceId: 'W1' }, { session: { userId: 5, clickUpAccessToken: 't' } }),
-        (err: any) => err.name === 'UserError' && /BASE_URL/.test(err.message),
-      );
-    } finally {
-      if (saved !== undefined) process.env.BASE_URL = saved;
-    }
   });
 });

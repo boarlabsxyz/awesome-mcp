@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { z } from 'zod';
 import {
   taskUpdateFields, listUpdateFields, createDocFields,
-  createPageFields, editPageFields, insertImageFields, subscribeToTaskEventsFields,
+  createPageFields, editPageFields, insertImageFields,
 } from '../clickup/restWrites.js';
 import {
   createDocumentFields, updateDocumentFields, moveDocumentFields,
@@ -75,7 +75,6 @@ const GROUPS: Record<string, [Record<string, z.ZodTypeAny>, string[]]> = {
   editMessageFields: [editMessageFields as any, ['text', 'markdownText', 'blocks']],
   openDmFields: [openDmFields as any, ['userId', 'userIds']],
   findCanvasSectionsFields: [findCanvasSectionsFields as any, ['containsText', 'sectionTypes']],
-  subscribeToTaskEventsFields: [subscribeToTaskEventsFields as any, ['events']],
   // HubSpot search: one builder per object type (only the copy differs), so the
   // companies variant stands for all three.
   searchObjectFields: [searchObjectFields('companies') as any, ['query', 'filters', 'properties', 'limit']],
@@ -157,7 +156,6 @@ describe('REST write schema sharing', () => {
       editMessageFields: ['channelId', 'ts'],
       openDmFields: [],
       findCanvasSectionsFields: ['canvasId'],
-      subscribeToTaskEventsFields: ['workspaceId'],
       searchObjectFields: [],
     };
     assert.deepEqual(

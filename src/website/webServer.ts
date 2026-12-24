@@ -944,63 +944,11 @@ export function mergeReconnectTokens(
 }
 
 /**
- * Mount the ClickUp task-event webhook ingestion endpoint on any Express app.
- *
- * Called from every app factory (createWebApp, createWebOnlyApp,
- * createMcpOnlyApp) so subscribeToTaskEvents can safely construct
- * `${BASE_URL}/webhooks/clickup/inbound` regardless of which pod BASE_URL
- * points at. Before this helper existed, MCP-only pods (createMcpOnlyApp)
- * had no /webhooks route and returned Express's default 404 for every
- * delivery — the exact production symptom that motivated PR5.
- *
- * Design notes:
- * - Registered with express.raw() so we consume the exact bytes ClickUp
- *   signed. Must be registered BEFORE any global express.json() on the
- *   same app; each caller is responsible for that ordering.
- * - Auth is signature-only. The URL is public because ClickUp POSTs to it.
- *   Trust is anchored in the X-Signature header vs the shared_secret we
- *   stored at subscribe time.
- * - Emits one structured JSON log line per delivery, greppable via
- *   [clickup-ingest]. Never logs the shared_secret itself (see
- *   IngestionLogContext).
- * - Outer catch returns 500 on infra crashes (import failure, DB down)
- *   so ClickUp counts them — the previous 200-swallow hid a 30-delivery
- *   failure behind a green counter.
- */
-export function registerClickUpWebhookIngest(app: express.Express): void {
-  app.post(
-    '/webhooks/clickup/inbound',
-    express.raw({ type: '*/*', limit: '1mb' }),
-    async (req, res) => {
-      try {
-        const store = await import('../clickup/taskEventStore.js');
-        const { handleClickUpWebhookIngest } = await import('../clickup/webhookHelpers.js');
-        const rawBody: Buffer = req.body instanceof Buffer ? req.body : Buffer.from(req.body as any);
-        const result = await handleClickUpWebhookIngest(
-          rawBody,
-          req.headers['x-signature'] as string | undefined,
-          store,
-        );
-        console.error(`[clickup-ingest] ${JSON.stringify({
-          status: result.status,
-          ...result.logContext,
-        })}`);
-        res.status(result.status).json(result.body);
-      } catch (err: any) {
-        console.error(`[clickup-ingest] handler crash: ${err?.message || err}`);
-        res.status(500).json({ error: 'Internal error' });
-      }
-    },
-  );
-}
-
-/**
  * Serves re-hosted ClickUp Doc images. The insertImageIntoPage /
  * uploadClickUpDocImage tools store image bytes in Postgres and embed a
  * markdown link pointing here; ClickUp's renderer fetches this URL, so the
  * route is intentionally public (unauthenticated). Ids are unguessable UUIDs.
- * Registered on every pod that can receive public traffic, mirroring
- * registerClickUpWebhookIngest.
+ * Registered on every pod that can receive public traffic.
  */
 export function registerClickUpDocImageRoutes(app: express.Express): void {
   app.get('/images/clickup-doc/:id', async (req, res) => {
@@ -2330,11 +2278,6 @@ function registerSharedRoutes(app: express.Express): void {
     req.session = session;
     next();
   }
-
-  // === ClickUp task-event webhook ingestion (public, HMAC-verified) ===
-  // Mounted here (before the global express.json()) so we can consume the raw
-  // body. See registerClickUpWebhookIngest for the full design note.
-  registerClickUpWebhookIngest(app);
 
   // Public serve route for re-hosted ClickUp Doc images (unauthenticated).
   registerClickUpDocImageRoutes(app);
@@ -7530,124 +7473,6 @@ function registerRestApiRoutes(app: express.Express): void {
     }
   });
 
-  // GET /api/v1/clickup/workspaces/:workspaceId/events - Task-event history from the store
-  // Mirrors the getTaskEventHistory MCP tool 1:1. Query params: since/until
-  // (ISO or Unix ms), eventTypes (repeatable), toStatus, taskId, limit.
-  // If no subscription exists for (user, workspace), returns 200 with
-  // { kind: 'no-subscription', warning, events: [] } — not 404 — so the
-  // caller can fall back to filterTeamTasks without inspecting a status code.
-  app.get('/api/v1/clickup/workspaces/:workspaceId/events', requireClickUpApiKey, async (req: ApiAuthenticatedRequest, res) => {
-    try {
-      const userId = req.userSession?.userId;
-      if (!userId) { res.status(401).json({ error: 'Missing user context' }); return; }
-
-      const { parseTimestampInput } = await import('../clickup/apiHelpers.js');
-      const { queryTaskEventsFlow } = await import('../clickup/webhookHelpers.js');
-      const store = await import('../clickup/taskEventStore.js');
-
-      const toArr = (v: any): string[] | undefined => {
-        if (v === undefined) return undefined;
-        return Array.isArray(v) ? (v as string[]) : [v as string];
-      };
-      const parseTs = (v: any, field: string): number | undefined => {
-        if (v === undefined) return undefined;
-        const ts = parseTimestampInput(v as string);
-        if (Number.isNaN(ts)) throw new Error(`Invalid ${field}: ${v}`);
-        return ts;
-      };
-
-      let since: number | undefined, until: number | undefined;
-      try {
-        since = parseTs(req.query.since, 'since');
-        until = parseTs(req.query.until, 'until');
-      } catch (e: any) {
-        res.status(400).json({ error: e.message });
-        return;
-      }
-
-      const result = await queryTaskEventsFlow(
-        { findSubscription: store.findSubscription, queryTaskEvents: store.queryTaskEvents },
-        {
-          userId,
-          workspaceId: req.params.workspaceId as string,
-          since, until,
-          eventTypes: toArr(req.query.eventTypes),
-          toStatus: req.query.toStatus as string | undefined,
-          taskId: req.query.taskId as string | undefined,
-          limit: req.query.limit !== undefined ? parseInt(req.query.limit as string) : undefined,
-        },
-      );
-      // Each event's task is read to place it; a deleted task cannot be placed, so its events are hidden.
-      const rules = clickUpRulesOf(res);
-      const { items: events, hidden, unchecked } = await rules.filterTaskEvents(result.events);
-      // The webhook's shared secret never leaves the process.
-      const subscription = result.subscription ? (({ sharedSecret: _s, ...rest }) => rest)(result.subscription) : undefined;
-      res.json({
-        ...result,
-        subscription,
-        events,
-        ...clickUpHiddenField(rules, hidden),
-        ...(rules.restricted ? { uncheckedByRules: unchecked } : {}),
-      });
-    } catch (err: any) {
-      if (sendClickUpAccessDenied(res, err)) return;
-      res.status(500).json({ error: err.message || 'Failed to query task events' });
-    }
-  });
-
-  // GET /api/v1/clickup/subscriptions - List task-event subscriptions owned by
-  // the caller. Optional ?workspaceId to narrow.
-  app.get('/api/v1/clickup/subscriptions', requireClickUpApiKey, async (req: ApiAuthenticatedRequest, res) => {
-    try {
-      const userId = req.userSession?.userId;
-      if (!userId) { res.status(401).json({ error: 'Missing user context' }); return; }
-      const { listSubscriptionsForUser } = await import('../clickup/taskEventStore.js');
-      const subs = await listSubscriptionsForUser(userId, req.query.workspaceId as string | undefined);
-      // Redact shared_secret before returning — it's for HMAC verification
-      // server-side only and must never leave the process.
-      const rules = clickUpRulesOf(res);
-      const visible: typeof subs = [];
-      for (const s of subs) if (await rules.workspaceNavigable(s.workspaceId)) visible.push(s);
-      const safe = visible.map(({ sharedSecret: _s, ...rest }) => rest);
-      res.json({ subscriptions: safe, ...clickUpHiddenField(rules, subs.length - visible.length) });
-    } catch (err: any) {
-      if (sendClickUpAccessDenied(res, err)) return;
-      res.status(500).json({ error: err.message || 'Failed to list subscriptions' });
-    }
-  });
-
-  // GET /api/v1/clickup/workspaces/:workspaceId/subscription/debug -
-  // Structured diagnostic report cross-referencing local subscription vs
-  // ClickUp's own view vs the event store. Mirrors debugTaskEventSubscription
-  // MCP tool 1:1. Returns 200 with the report even when things are broken —
-  // this is a diagnostic tool, not a health check.
-  app.get('/api/v1/clickup/workspaces/:workspaceId/subscription/debug', requireClickUpApiKey, async (req: ApiAuthenticatedRequest, res) => {
-    try {
-      const userId = req.userSession?.userId;
-      if (!userId) { res.status(401).json({ error: 'Missing user context' }); return; }
-      const { ClickUpClient } = await import('../clickup/apiHelpers.js');
-      const { debugTaskEventSubscriptionFlow } = await import('../clickup/webhookHelpers.js');
-      const store = await import('../clickup/taskEventStore.js');
-      const client = new ClickUpClient(req.userSession!.clickUpAccessToken!);
-
-      const baseUrl = (process.env.BASE_URL || '').replace(/\/+$/, '');
-      const expectedEndpoint = baseUrl ? `${baseUrl}/webhooks/clickup/inbound` : '';
-
-      const report = await debugTaskEventSubscriptionFlow(
-        {
-          findSubscription: store.findSubscription,
-          listWebhooks: (workspaceId) => client.listWebhooks(workspaceId),
-          countTaskEventsForSubscription: store.countTaskEventsForSubscription,
-          queryTaskEvents: store.queryTaskEvents,
-        },
-        { userId, workspaceId: req.params.workspaceId as string, expectedEndpoint },
-      );
-      res.json(report);
-    } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to build debug report' });
-    }
-  });
-
   // GET /api/v1/clickup/tasks/:taskId/comments - Get comments.
   //
   // Pages to the end of the history by default. ClickUp hands back the 25
@@ -10026,18 +9851,6 @@ function registerRestApiRoutes(app: express.Express): void {
       fallback: 'Failed to create page',
       schema: (m) => m.createPageRestSchema,
       run: (m, client, args, p) => m.performCreatePage(client, p.workspaceId, p.docId, args),
-    },
-    {
-      // subscribeToTaskEvents. Idempotent per (user, workspace): 201 when a
-      // webhook was created, 200 when the caller already had one. The webhook's
-      // shared secret is stored, never returned (performSubscribeToTaskEvents).
-      path: '/api/v1/clickup/workspaces/:workspaceId/subscription',
-      status: (r) => (r?.kind === 'created' ? 201 : 200),
-      notFound: 'Workspace not found',
-      fallback: 'Failed to subscribe to task events',
-      schema: (m) => m.subscribeToTaskEventsRestSchema,
-      run: (m, client, args, p, req) =>
-        m.performSubscribeToTaskEvents(client, req.userSession!.userId as number, p.workspaceId, args),
     },
   ];
 
@@ -12660,14 +12473,6 @@ export function createMcpOnlyApp(internalMcpPort: number): express.Express {
   app.get('/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
   });
-
-  // ClickUp task-event webhook ingestion. Mounted here so an MCP-only pod
-  // whose BASE_URL was used at subscribeToTaskEvents time (very common in
-  // multi-service Railway deploys where each MCP has its own domain) can
-  // still receive deliveries — previously this returned Express's default
-  // 404 and ClickUp fail_count climbed to 30 while nothing landed. Must be
-  // registered BEFORE any express.json() on this app.
-  registerClickUpWebhookIngest(app);
 
   // Public serve route for re-hosted ClickUp Doc images (unauthenticated).
   registerClickUpDocImageRoutes(app);

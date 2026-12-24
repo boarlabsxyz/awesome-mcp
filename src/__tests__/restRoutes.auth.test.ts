@@ -480,7 +480,6 @@ const NEW_REST_WRITE_ENDPOINTS: ReadonlyArray<string> = [
   '/api/v1/sheets/sheet-123/sheets',
   '/api/v1/sheets/sheet-123/cells/update-by-field',
   '/api/v1/drive/documents',
-  '/api/v1/clickup/workspaces/ws-123/subscription',
   '/api/v1/slack/dms',
   '/api/v1/hubspot/companies/search',
   '/api/v1/hubspot/contacts/search',

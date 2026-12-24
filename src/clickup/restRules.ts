@@ -231,25 +231,6 @@ export const CLICKUP_REST_RULES: Readonly<Record<string, ClickUpRestRule>> = {
     check: (r, req) => r.assertStopTimeEntry(param(req, 'workspaceId'), 'stopTimeEntry'),
   },
 
-  // --- task events ---
-  [`GET ${P}/workspaces/:workspaceId/events`]: {
-    access: 'read', tool: 'getTaskEventHistory', filtersListing: true,
-    check: async (r, req) => {
-      await r.assertWorkspace(param(req, 'workspaceId'), 'getTaskEventHistory');
-      const taskId = queryString(req, 'taskId');
-      if (taskId) await r.assertTaskId(taskId, 'getTaskEventHistory');
-    },
-  },
-  [`GET ${P}/subscriptions`]: { access: 'read', tool: 'listTaskEventSubscriptions', filtersListing: true },
-  [`GET ${P}/workspaces/:workspaceId/subscription/debug`]: {
-    access: 'read', tool: 'debugTaskEventSubscription',
-    check: (r, req) => r.assertWorkspace(param(req, 'workspaceId'), 'debugTaskEventSubscription'),
-  },
-  [`POST ${P}/workspaces/:workspaceId/subscription`]: {
-    access: 'write', tool: 'subscribeToTaskEvents',
-    check: (r, req) => r.assertWorkspace(param(req, 'workspaceId'), 'subscribeToTaskEvents'),
-  },
-
   // --- docs ---
   [`GET ${P}/workspaces/:workspaceId/docs`]: { access: 'read', tool: 'listDocs', filtersListing: true },
   [`GET ${P}/workspaces/:workspaceId/docs/search`]: { access: 'read', tool: 'searchDocs', filtersListing: true },

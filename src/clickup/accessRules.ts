@@ -67,9 +67,6 @@ export const CLICKUP_TOOL_ACCESS: Readonly<Record<string, ClickUpToolAccess>> = 
   getAccessibleCustomFields: 'read',
   listSpaceTags: 'read',
   getTaskMembers: 'read',
-  getTaskEventHistory: 'read',
-  listTaskEventSubscriptions: 'read',
-  debugTaskEventSubscription: 'read',
   listDocs: 'read',
   getDoc: 'read',
   searchDocs: 'read',
@@ -89,8 +86,6 @@ export const CLICKUP_TOOL_ACCESS: Readonly<Record<string, ClickUpToolAccess>> = 
   removeCustomFieldValue: 'write',
   addTagToTask: 'write',
   removeTagFromTask: 'write',
-  subscribeToTaskEvents: 'write',
-  unsubscribeFromTaskEvents: 'write',
   createList: 'write',
   createFolder: 'write',
   createSpace: 'write',
@@ -826,15 +821,6 @@ export class ClickUpRules {
       if (ok === true) kept.push(e);
     });
     return { items: kept, hidden: entries.length - kept.length, unchecked };
-  }
-
-  /** Stored task events carry only a task ID: each distinct task is read to place it. */
-  async filterTaskEvents<T extends { taskId: string }>(events: readonly T[]): Promise<Filtered<T>> {
-    if (!this.restricted) return { items: [...events], hidden: 0, unchecked: 0 };
-    const looked = await this.taskIdsVisible(events.map((e) => String(e.taskId)));
-    const kept = events.filter((e) => looked.get(String(e.taskId)) === true);
-    const unchecked = events.filter((e) => looked.get(String(e.taskId)) === 'unchecked').length;
-    return { items: kept, hidden: events.length - kept.length, unchecked };
   }
 
   /**

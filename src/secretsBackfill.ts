@@ -181,7 +181,6 @@ export async function backfillStoredSecrets(db: Queryable, redis?: Redis): Promi
     await backfillUsers(db),
     await backfillConnections(db),
     await backfillStringColumn(db, 'mcp_catalog', 'google_client_secret'),
-    await backfillStringColumn(db, 'clickup_webhook_subscriptions', 'shared_secret'),
     ...(redis ? [await backfillRedis(redis)] : []),
   ];
   for (const r of reports) {

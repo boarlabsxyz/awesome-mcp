@@ -55,9 +55,6 @@ const MCP_ONLY: Partial<Record<RestService, Record<string, string>>> = {
   gmail: {
     deleteFilter: DESTRUCTIVE,
   },
-  clickup: {
-    unsubscribeFromTaskEvents: DESTRUCTIVE,
-  },
   outline: {
     deleteCollection: DESTRUCTIVE,
     deleteComment: DESTRUCTIVE,

@@ -352,7 +352,7 @@ describe('ClickUp access rules: tool handlers', () => {
   it('refuses every write tool on a read-only connection before any upstream call', async () => {
     useRules({ readOnly: true });
     const writes = Object.entries(CLICKUP_TOOL_ACCESS).filter(([, a]) => a === 'write').map(([n]) => n);
-    assert.ok(writes.length >= 25);
+    assert.ok(writes.length >= 23);
     for (const name of writes) {
       calls = [];
       await assert.rejects(call(name, { taskId: 't1', listId: 'l1', workspaceId: 'ws1', name: 'x' }), isDenied('read-only'), name);

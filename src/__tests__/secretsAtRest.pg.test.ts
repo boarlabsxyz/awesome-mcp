@@ -26,7 +26,6 @@ describe('secrets at rest against Postgres and Redis', { skip }, () => {
   let users: typeof import('../userStore.js');
   let conns: typeof import('../mcpConnectionStore.js');
   let catalog: typeof import('../mcpCatalogStore.js');
-  let clickup: typeof import('../clickup/taskEventStore.js');
   const saved = {
     db: process.env.DATABASE_URL, redis: process.env.REDIS_URL,
     keys: process.env.TOKEN_ENCRYPTION_KEYS, seal: process.env.TOKEN_ENCRYPTION_SEAL,
@@ -57,7 +56,6 @@ describe('secrets at rest against Postgres and Redis', { skip }, () => {
     users = await import('../userStore.js');
     conns = await import('../mcpConnectionStore.js');
     catalog = await import('../mcpCatalogStore.js');
-    clickup = await import('../clickup/taskEventStore.js');
     K1 = box.generateKeyEntry('k1');
     K2 = box.generateKeyEntry('k2');
 
@@ -72,7 +70,6 @@ describe('secrets at rest against Postgres and Redis', { skip }, () => {
       { access_token: 'xoxp-PLAIN', accessRules: { allowedOrgs: ['T1'] } } as any);
     await catalog.createMcpCatalog({ slug: 'it', name: 'n', description: '', iconUrl: null, mcpUrl: 'u', scopes: [],
       googleClientId: 'c', googleClientSecret: 'GOCSPX-PLAIN', oauthScopes: [], isLocal: true, isActive: true });
-    await clickup.createSubscription({ userId: g.id, workspaceId: 'w', clickupWebhookId: 'wh1', sharedSecret: 'SHARED-PLAIN', events: [] });
   });
 
   after(async () => {
@@ -108,9 +105,8 @@ describe('secrets at rest against Postgres and Redis', { skip }, () => {
       (await q('SELECT api_key FROM users')).rows,
       (await q('SELECT google_tokens, provider_tokens FROM mcp_connections')).rows,
       (await q('SELECT google_client_secret FROM mcp_catalog')).rows,
-      (await q('SELECT shared_secret FROM clickup_webhook_subscriptions')).rows,
     ]);
-    for (const s of ['ya29.PLAIN', '1//PLAIN', 'xoxp-PLAIN', 'allowedOrgs', 'GOCSPX-PLAIN', 'SHARED-PLAIN', g.apiKey, p.apiKey]) {
+    for (const s of ['ya29.PLAIN', '1//PLAIN', 'xoxp-PLAIN', 'allowedOrgs', 'GOCSPX-PLAIN', g.apiKey, p.apiKey]) {
       assert.ok(!dump.includes(s), `left in plaintext: ${s}`);
     }
     assert.ok(box.isSealed(await db.getRedis().get('tokens:gid1')));
@@ -119,7 +115,6 @@ describe('secrets at rest against Postgres and Redis', { skip }, () => {
     const conn = await conns.getMcpConnectionByInstanceId(c.instanceId);
     assert.equal((conn?.providerTokens as any).access_token, 'xoxp-PLAIN');
     assert.equal((await catalog.getMcpCatalog('it'))?.googleClientSecret, 'GOCSPX-PLAIN');
-    assert.equal((await clickup.getSubscriptionByWebhookId('wh1'))?.sharedSecret, 'SHARED-PLAIN');
   });
 
   it('recovers a sealed row that older code merged into in SQL, and re-seals it on the next boot', async () => {
