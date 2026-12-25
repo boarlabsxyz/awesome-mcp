@@ -34,7 +34,7 @@ const enable = (exemptTools: string[] = []) => setSetting('sensitiveScan', { ena
  * throws). `hooked` runs calls through the real tools/call hook, so the
  * elicitation goes via `extra.sendRequest` like it does live.
  */
-function harness(opts: { caps?: any; answer?: () => any; hooked?: boolean } = {}) {
+function harness(opts: { caps?: any; answer?: () => any; hooked?: boolean; signal?: AbortSignal } = {}) {
   const sent: Array<{ via: string; params: any; options: any }> = [];
   const answer = opts.answer ?? (() => ({ action: 'accept', content: { choice: 'redacted' } }));
   const sdk = {
@@ -53,7 +53,7 @@ function harness(opts: { caps?: any; answer?: () => any; hooked?: boolean } = {}
     assert.equal(hookSession({ server: sdk }), true);
     const extra = {
       requestId: 7,
-      signal: new AbortController().signal,
+      signal: opts.signal ?? new AbortController().signal,
       sendRequest: async (request: any, schema: any, options: any) => {
         sent.push({ via: 'sendRequest', params: request.params, options });
         return schema.parse(await answer());
@@ -127,6 +127,18 @@ describe('sensitive scan: on', () => {
       assert.ok(!text.includes('Deploy notes'));
     });
   }
+
+  it('a client that gives up on the call while the dialog is open counts as deny, not a failure', async () => {
+    const abort = new AbortController();
+    const { run } = harness({
+      hooked: true,
+      signal: abort.signal,
+      answer: () => { abort.abort(new Error('client timeout')); throw new Error('client timeout'); },
+    });
+    const text = textOf(await run({ name: 'readGoogleDoc', execute: async () => DOC }));
+    assert.match(text, /The user declined to release this result/);
+    assert.ok(!text.includes(GH));
+  });
 
   it('a client without elicitation gets the masked content, never the value', async () => {
     const { run, sent } = harness({ caps: {} });

@@ -217,7 +217,9 @@ With the scan on, every tool result is checked before the assistant sees it:
   values. The user picks one of three: send **nothing**, send the content **with
   the secrets masked** (`[REDACTED API_KEY #1]`), or send the **full** content.
   The assistant cannot answer the dialog for them. Closing the dialog, or not
-  answering for 10 minutes, counts as "nothing".
+  answering in time, counts as "nothing". "In time" means within 10 minutes, or
+  within the client's own limit for a tool call if that is shorter (often a
+  minute).
 - **Clients that cannot show such a dialog** (MCP elicitation) always get the
   masked version, with a note saying why.
 

@@ -74,6 +74,18 @@ describe('scanText', () => {
     assert.equal(scan.llm, 'complete');
   });
 
+  it('ignores LLM values that would blank out content: whitespace, or too long', async () => {
+    const sentence = 'the launch date is the fifth of May';
+    const long = 'k'.repeat(600);
+    reply = () => ({
+      content: JSON.stringify({ secrets: [{ type: 'password', value: sentence }, { type: 'token', value: long }, { type: 'token', value: 'tok_ABCDEF123456' }] }),
+    });
+    const text = `${sentence}. ${long} tok_ABCDEF123456`;
+    const scan = await scanText(text, config());
+    assert.deepEqual(scan.findings, [{ type: 'token', value: 'tok_ABCDEF123456' }]);
+    assert.equal(makeMasker(scan.findings).mask(text).includes(sentence), true);
+  });
+
   it('wraps the text as untrusted data for the model', async () => {
     seen.length = 0;
     reply = () => ({ content: '{"secrets":[]}' });

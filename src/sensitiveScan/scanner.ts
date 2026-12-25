@@ -44,9 +44,15 @@ const EXTRA_SHAPES: ReadonlyArray<{ type: string; pattern: RegExp }> = [
 
 const PATTERNS = [...SECRET_SHAPES, ...EXTRA_SHAPES];
 
-/** LLM values shorter than this are ignored: masking every "secret1" in a document helps nobody. */
+/**
+ * Bounds on a value the LLM reports. Every occurrence of a kept value is
+ * masked, so a common word ("password") or a whole paragraph would blank out
+ * content — and the scanned text is untrusted, so a document could steer the
+ * model into that on purpose. Credentials are short and contain no
+ * whitespace; the multi-line kind (PEM private keys) is the pattern pass's job.
+ */
 const MIN_LLM_VALUE_CHARS = 6;
-const MAX_VALUE_CHARS = 20_000;
+const MAX_LLM_VALUE_CHARS = 512;
 
 export const CHUNK_CHARS = 6_000;
 export const CHUNK_OVERLAP = 200;
@@ -198,7 +204,7 @@ export async function scanText(text: string, config: LlmConfig | null = llmConfi
     }
     scanned += chunks[i].length - (i > 0 ? CHUNK_OVERLAP : 0);
     for (const { type, value } of answer) {
-      if (value.length < MIN_LLM_VALUE_CHARS || value.length > MAX_VALUE_CHARS) continue;
+      if (value.length < MIN_LLM_VALUE_CHARS || value.length > MAX_LLM_VALUE_CHARS || /\s/.test(value)) continue;
       // Verbatim, or it is not a secret of THIS text.
       if (!text.includes(value)) continue;
       findings.push({ type, value });

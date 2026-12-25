@@ -163,8 +163,10 @@ export async function askUser(toolName: string, slug: string, masker: Masker, se
     const choice = answer.content?.choice;
     return choice === 'redacted' || choice === 'full' || choice === 'deny' ? choice : 'deny';
   } catch (err: any) {
-    // -32001 is the SDK's request timeout: the user saw the dialog and did not answer.
-    if (err?.code === -32001) return 'deny';
+    // -32001 is the SDK's request timeout: the user saw the dialog and did not
+    // answer. An aborted call is the client giving up on tools/call first (its
+    // own request timeout, often 60 s): the same thing, from the other end.
+    if (err?.code === -32001 || call?.extra?.signal?.aborted) return 'deny';
     console.error(`[sensitive-scan] confirmation dialog failed for ${toolName}:`, err?.message ?? err);
     return 'failed';
   }
