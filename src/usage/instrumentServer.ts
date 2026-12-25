@@ -10,9 +10,16 @@
 //
 // Instrumentation can never change a call's outcome: the result is returned
 // and the error rethrown untouched, and recording runs in its own try/catch.
+//
+// The same chokepoint applies the sensitive-info scan of tool results
+// (src/sensitiveScan/guard.ts), INSIDE the recording wrapper so analytics see
+// what Claude actually got. The scan is its own module and, while the
+// `sensitiveScan` setting is off, a pure pass-through.
 import type { FastMCP } from 'fastmcp';
 import { summarizeArgs, summarizeError } from './argSummary.js';
 import { recordToolCall } from './usageStore.js';
+import { wrapWithSensitiveScan } from '../sensitiveScan/guard.js';
+import { captureCallContext } from '../sensitiveScan/requestContext.js';
 
 type AnyTool = { name: string; execute: (args: any, context: any) => Promise<any> };
 
@@ -71,7 +78,9 @@ export function wrapTool<T extends AnyTool>(tool: T, slug: string): T {
 export function instrumentServer<S extends FastMCP<any>>(server: S, slug: string): S {
   const addTool = server.addTool.bind(server);
   const addTools = server.addTools.bind(server);
-  (server as any).addTool = (tool: AnyTool) => addTool(wrapTool(tool, slug) as any);
-  (server as any).addTools = (tools: AnyTool[]) => addTools(tools.map((t) => wrapTool(t, slug)) as any);
+  const wrap = (tool: AnyTool) => wrapTool(wrapWithSensitiveScan(tool, slug, server), slug);
+  (server as any).addTool = (tool: AnyTool) => addTool(wrap(tool) as any);
+  (server as any).addTools = (tools: AnyTool[]) => addTools(tools.map(wrap) as any);
+  captureCallContext(server);
   return server;
 }

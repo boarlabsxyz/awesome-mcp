@@ -206,6 +206,41 @@ written. Details are in
 it the Usage tab answers 503. Events are kept for 30 days (`USAGE_RETENTION_DAYS`,
 `0` keeps them forever). Set `USAGE_TRACKING=off` to record nothing.
 
+## 7. Optional: scan tool results for secrets
+
+Documents, emails and messages sometimes contain API keys, tokens or passwords.
+With the scan on, every tool result is checked before the assistant sees it:
+
+- **Nothing found:** the result goes through unchanged.
+- **Something found:** the user's client shows a dialog naming the tool and what
+  kind of secrets it found (for example "2 api keys, 1 password"), never the
+  values. The user picks one of three: send **nothing**, send the content **with
+  the secrets masked** (`[REDACTED API_KEY #1]`), or send the **full** content.
+  The assistant cannot answer the dialog for them. Closing the dialog, or not
+  answering for 10 minutes, counts as "nothing".
+- **Clients that cannot show such a dialog** (MCP elicitation) always get the
+  masked version, with a note saying why.
+
+Checking has two parts. Pattern matching for well-known key formats always runs.
+Your own LLM then reads the result for anything else that looks like a credential.
+Run a model you host, for example with [Ollama](https://ollama.com):
+
+```bash
+ollama pull qwen2.5:7b
+# then, for every connector service:
+SENSITIVE_SCAN_LLM_URL=http://ollama:11434/v1/chat/completions
+SENSITIVE_SCAN_LLM_MODEL=qwen2.5:7b
+```
+
+Then tick **Scan tool results** in **Admin → Settings**. The same card lists
+tools that are never scanned. It is off by default, because the model's time is
+added to every tool call: a long document is read in chunks of 6,000 characters,
+three at a time. If the model is down, slow or not configured, pattern matching
+alone decides, and the assistant is told that only pattern matching ran.
+
+Results that the REST API (`/api/v1/*`, used with `curl`) returns are **not**
+scanned, and neither are images.
+
 ## Checklist
 
 - [ ] `ADMIN_EMAILS` set before the first sign-in
@@ -215,3 +250,4 @@ it the Usage tab answers 503. Events are kept for 30 days (`USAGE_RETENTION_DAYS
 - [ ] Sign-up mode chosen in Admin → Settings, or in `instance.config.json`
 - [ ] Connectors you don't offer turned off in Admin → Settings
 - [ ] A boot log shows `[secrets-backfill] total: ... 0 failed`
+- [ ] Optional: the sensitive-info scan turned on in Admin → Settings, with `SENSITIVE_SCAN_LLM_URL` set on every connector service
