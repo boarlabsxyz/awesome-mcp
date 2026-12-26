@@ -79,7 +79,7 @@ describe('public pages: indexing tags', () => {
     assert.ok(json, 'no JSON-LD block');
     const data = JSON.parse(json);
     const types = (data['@graph'] as Array<{ '@type': string }>).map((n) => n['@type']);
-    assert.deepEqual(types.sort(), ['FAQPage', 'Organization', 'SoftwareApplication', 'WebSite']);
+    assert.deepEqual(types.sort(), ['FAQPage', 'Organization', 'SoftwareApplication', 'VideoObject', 'WebSite']);
   });
 
   it('the FAQ structured data matches the questions on the page', () => {
@@ -150,6 +150,26 @@ describe('landing deploy: sitemap, proxy and assets', () => {
     assert.match(deploy, /__deploy-check-/);
     // The middleware's own 404 is markdown too, so the content type alone proves nothing.
     assert.match(deploy, /== "200 text\/markdown"\*/);
+  });
+
+  it('the release notes feed is proxied from the app and advertised on /updates', () => {
+    assert.ok(vercel.rewrites.some((r) => r.source === '/updates.xml'));
+    assert.match(head(read('public/updates.html')),
+      /<link rel="alternate" type="application\/atom\+xml" title="[^"]+" href="https:\/\/awesome-mcp\.xyz\/updates\.xml">/);
+  });
+
+  it('the homepage demo video is described in its structured data, from this domain', () => {
+    const page = read('public/index.html');
+    const data = JSON.parse(tag(page, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/) ?? '{}');
+    const video = (data['@graph'] as Array<Record<string, string>>).find((n) => n['@type'] === 'VideoObject');
+    assert.ok(video, 'VideoObject');
+    for (const key of ['name', 'description', 'thumbnailUrl', 'contentUrl', 'uploadDate', 'duration']) assert.ok(video[key], key);
+    // /media is proxied, so the video counts for awesome-mcp.xyz, and the files are the page's own.
+    for (const key of ['thumbnailUrl', 'contentUrl']) {
+      const fileUrl: URL = new URL(video[key]);
+      assert.equal(fileUrl.origin, SITE);
+      assert.ok(page.includes(`app.awesome-mcp.xyz${fileUrl.pathname}`), `${key} is not the video the page plays`);
+    }
   });
 
   it('the 404 page is noindex and claims no address of its own', () => {

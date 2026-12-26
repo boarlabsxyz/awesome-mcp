@@ -89,8 +89,11 @@ export function renderIntegrationPage(
   if (!name) return null;
   section = section.replace(headingRe, `<h2 id="${slug}-h">${name}, feature by feature</h2>`);
 
-  const onlyWith = stripTags(section.match(/<p class="cs-only">([\s\S]*?)<\/p>/)?.[1] ?? '')
-    .replace(/^Only with Awesome MCP:\s*/, '');
+  // What only this connector has opens the page, so no two pages start alike;
+  // it moves out of the section rather than appearing twice.
+  const onlyWithHtml = section.match(/<p class="cs-only">([\s\S]*?)<\/p>/)?.[1] ?? '';
+  section = section.replace(/<p class="cs-only">[\s\S]*?<\/p>/, '');
+  const onlyWith = stripTags(onlyWithHtml).replace(/^Only with Awesome MCP:\s*/, '');
   const firstPoint = onlyWith.split(/(?<=\.)\s/)[0] ?? '';
   const checked = stripTags(html.match(/Checked against[^<]*?\./)?.[0] ?? '');
 
@@ -126,11 +129,28 @@ export function renderIntegrationPage(
     publisher: { '@type': 'Organization', '@id': `${SITE}/#organization`, name: 'Boar Labs', url: `${SITE}/` },
   };
 
+  const lead = onlyWithHtml
+    ? `${name} MCP from Awesome MCP connects Claude and ChatGPT to ${name}. ${onlyWithHtml}`
+    : `${name} MCP from Awesome MCP connects Claude and ChatGPT to ${name}.`;
+
+  // The other connectors, Google's next to each other on a Google page: links
+  // between siblings, not only up to the hub.
+  const family = (s: string) => (s === 'gmail' || s.startsWith('google-') ? 'google' : s);
+  const others = connectorNames(html)
+    .filter((c) => c.slug !== slug)
+    .sort((a, b) => Number(family(b.slug) === family(slug)) - Number(family(a.slug) === family(slug)));
+  const moreHtml = others.length
+    ? `<section class="cp-more" aria-labelledby="more-h"><h2 id="more-h">Other connectors</h2><ul>` +
+      others.map((c) => `<li><a href="/integrations/${c.slug}">${c.name} MCP</a></li>`).join('') +
+      `</ul></section>\n`
+    : '';
+
   const main =
     `<main id="main" class="cl-wrap compare-page">\n` +
-    `<header class="cp-head"><p class="eyebrow"><a href="/integrations">Integrations</a></p>\n` +
-    `<h1>${name} for Claude and ChatGPT</h1>\n` +
-    `<p class="cp-lead">Awesome MCP, by Boar Labs, is an MCP server that connects Claude and ChatGPT to your work tools, hosted for you or self-hosted on your own servers. Here is its ${name} connector next to what Claude and ChatGPT offer built in, in the browser (claude.ai and chatgpt.com), feature by feature. It runs in the cloud, so there is nothing to install. ${escapeHtml(checked)}</p>\n` +
+    `<header class="cp-head"><nav class="cp-crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/integrations">Integrations</a></li><li><a href="/integrations/${slug}" aria-current="page">${name} MCP</a></li></ol></nav>\n` +
+    `<h1>${name} MCP for Claude and ChatGPT</h1>\n` +
+    `<p class="cp-lead">${lead}</p>\n` +
+    `<p class="cp-about">Awesome MCP, by Boar Labs, is an MCP server that connects Claude and ChatGPT to your work tools, hosted for you or self-hosted on your own servers. It runs in the cloud, so there is nothing to install. Below, its ${name} connector is compared feature by feature with what Claude and ChatGPT offer built in, in the browser (claude.ai and chatgpt.com). ${escapeHtml(checked)}</p>\n` +
     `<ul class="cp-legend" aria-label="Legend"><li><span class="lv-yes">✓</span> Yes</li><li><span class="lv-part">◐</span> Partly</li><li><span class="lv-no">—</span> No</li><li><span class="lv-unk">?</span> Not documented</li></ul></header>\n` +
     `${section}\n` +
     `<section class="cs ip-setup" aria-labelledby="setup-h"><h2 id="setup-h">How to connect ${name}</h2><ol>` +
@@ -138,6 +158,7 @@ export function renderIntegrationPage(
     `<li>In the dashboard, add ${name} and connect the account you want to use: approve access, or paste an API token where ${name} uses one.</li>` +
     `<li>Copy the connection's URL into Claude (Settings → Connectors → Add custom connector) or ChatGPT on the web, and ask away.</li>` +
     `</ol>${promptsHtml}</section>\n` +
+    moreHtml +
     `<p class="cp-foot"><a href="/integrations">← Every connector, compared</a> · Something wrong or out of date? <a href="https://awesome-mcp.xyz/#ask">Tell us</a> and we'll fix it.</p>\n` +
     `</main>`;
 

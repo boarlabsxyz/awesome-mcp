@@ -16,6 +16,10 @@
       "destination": "https://app.awesome-mcp.xyz/updates"
     },
     {
+      "source": "/updates.xml",
+      "destination": "https://app.awesome-mcp.xyz/updates.xml"
+    },
+    {
       "source": "/privacy",
       "destination": "https://app.awesome-mcp.xyz/privacy"
     },
