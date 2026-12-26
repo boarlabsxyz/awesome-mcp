@@ -5,7 +5,7 @@ import { afterEach, describe, it } from 'node:test';
 import request from 'supertest';
 import { htmlToMarkdown, notFoundMarkdown, pageMarkdown, prefersMarkdown } from '../website/markdown.js';
 import { INTEGRATION_PAGE_SLUGS, renderIntegrationPage } from '../website/integrationPages.js';
-import { createWebOnlyApp, SAMPLE_PROMPTS } from '../website/webServer.js';
+import { buildLlmsFullText, createWebOnlyApp, SAMPLE_PROMPTS } from '../website/webServer.js';
 // @ts-expect-error -- plain JS shipped to Vercel as is, no type declarations.
 import landingMiddleware, { prefersMarkdown as landingPrefersMarkdown } from '../../landing/middleware.js';
 
@@ -116,6 +116,34 @@ describe('markdown of the real pages', () => {
 
   it('inline code keeps its angle brackets as written', () => {
     assert.match(pageMarkdown(read('public/docs.html')), /`…\/mcp\/<connection id>`/);
+  });
+});
+
+describe('/llms-full.txt', () => {
+  // The real files, read from the repo: publicDir may not resolve under tsx.
+  const fromRepo = async (file: string, transform?: (html: string) => string | null) => {
+    const html = read(`public/${file}`);
+    return transform ? transform(html) : html;
+  };
+
+  it('holds every page it lists, each connector included', async () => {
+    const text = await buildLlmsFullText(fromRepo);
+    for (const title of ['Connect AI to your work tools', 'Privacy', 'Terms']) assert.ok(text.includes(title), title);
+    // One source line per page: home, docs, about, the connectors, contact, privacy, terms.
+    assert.equal(text.match(/^.*Source: https:\/\/awesome-mcp\.xyz\//gm)?.length, INTEGRATION_PAGE_SLUGS.length + 6);
+    for (const slug of INTEGRATION_PAGE_SLUGS) assert.ok(text.includes(`Source: https://awesome-mcp.xyz/integrations/${slug} `), slug);
+  });
+
+  it('fails on a page it cannot read instead of answering without it', async () => {
+    await assert.rejects(
+      buildLlmsFullText(async (file, transform) => (file === 'about.html' ? null : fromRepo(file, transform))),
+      /about\.html is missing/,
+    );
+    await assert.rejects(
+      buildLlmsFullText(async (file, transform) =>
+        fromRepo(file, file === 'integrations.html' ? (html) => (transform!(html)?.includes('id="slack-h"') ? null : transform!(html)) : transform)),
+      /integrations\.html#slack/,
+    );
   });
 });
 

@@ -791,32 +791,52 @@ async function sendPublicPage(
   res.type('html').send(renderAuthCtas(html, signedIn));
 }
 
+type PageTransform = (html: string) => string | null;
+type PageReader = (fileName: string, transform?: PageTransform) => Promise<string | null>;
+
 /**
  * /llms-full.txt: the public pages an agent needs, as one markdown file, made
  * from the same HTML as the pages. Updates are left out (long, and dated);
- * /integrations is covered page by page.
+ * /integrations is covered page by page. A page that cannot be read is an
+ * error, not a gap: a 200 that silently lacks a page reads as complete.
  */
-export async function llmsFullText(): Promise<string> {
-  const pages: Array<[string, ((html: string) => string | null)?]> = [
-    ['index.html'],
-    ['docs.html'],
-    ['about.html'],
-    ...INTEGRATION_PAGE_SLUGS.map((slug): [string, (html: string) => string | null] =>
-      ['integrations.html', (html) => renderIntegrationPage(html, slug, SAMPLE_PROMPTS)]),
-    ['contact.html'],
-    ['privacy.html'],
-    ['terms.html'],
+export async function buildLlmsFullText(read: PageReader = readPublicPage): Promise<string> {
+  const pages: Array<[label: string, file: string, transform?: PageTransform]> = [
+    ['index.html', 'index.html'],
+    ['docs.html', 'docs.html'],
+    ['about.html', 'about.html'],
+    ...INTEGRATION_PAGE_SLUGS.map((slug): [string, string, PageTransform] =>
+      [`integrations.html#${slug}`, 'integrations.html', (html) => renderIntegrationPage(html, slug, SAMPLE_PROMPTS)]),
+    ['contact.html', 'contact.html'],
+    ['privacy.html', 'privacy.html'],
+    ['terms.html', 'terms.html'],
   ];
   const parts: string[] = [
     '# Awesome MCP: the full text of the site',
     '',
     '> Every public page of awesome-mcp.xyz as markdown, in one file. The short index is https://awesome-mcp.xyz/llms.txt.',
   ];
-  for (const [file, transform] of pages) {
-    const html = await readPublicPage(file, transform);
-    if (html !== null) parts.push('', '---', '', pageMarkdown(renderAuthCtas(html, false)).trim());
+  for (const [label, file, transform] of pages) {
+    const html = await read(file, transform);
+    if (html === null) throw new Error(`llms-full: ${label} is missing or has no such page`);
+    parts.push('', '---', '', pageMarkdown(renderAuthCtas(html, false)).trim());
   }
   return `${parts.join('\n')}\n`;
+}
+
+// The pages are files baked into the image, so one build serves the process;
+// a failed build is dropped, so the next request tries again.
+let llmsFullCache: Promise<string> | undefined;
+
+export function llmsFullText(): Promise<string> {
+  if (!llmsFullCache) {
+    const build = buildLlmsFullText();
+    llmsFullCache = build;
+    build.catch(() => {
+      if (llmsFullCache === build) llmsFullCache = undefined;
+    });
+  }
+  return llmsFullCache;
 }
 
 /**

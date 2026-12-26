@@ -137,6 +137,8 @@ describe('landing deploy: sitemap, proxy and assets', () => {
     }
     assert.match(deploy, /Accept: text\/markdown/);
     assert.match(deploy, /__deploy-check-/);
+    // The middleware's own 404 is markdown too, so the content type alone proves nothing.
+    assert.match(deploy, /== "200 text\/markdown"\*/);
   });
 
   it('the 404 page is noindex and claims no address of its own', () => {

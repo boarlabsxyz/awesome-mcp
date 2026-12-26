@@ -115,14 +115,18 @@ for _ in $(seq 1 12); do
 done
 $ok || mismatched+=("$missing (the 404 page)")
 
+# The status matters: the middleware's own 404 and 502 are markdown too. The
+# markdown comes from the app's /index.md, and deploy.yml starts the Railway
+# rollout with --detach, so the new app may not be live yet: wait up to 10
+# minutes for it, and fail the release if it never comes up.
 ok=false
-for _ in $(seq 1 12); do
-  md_type="$(curl -sS --max-time 20 -o /dev/null -w '%{content_type}' -H 'Accept: text/markdown' "$site/" || true)"
+for _ in $(seq 1 60); do
+  md="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{content_type}' -H 'Accept: text/markdown' "$site/" || true)"
   html_vary="$(curl -sS --max-time 20 -o /dev/null -D - -H 'Accept: text/html' "$site/" | tr -d '\r' | grep -i '^vary:' || true)"
-  if [[ $md_type == text/markdown* && $html_vary == *[Aa]ccept* ]]; then ok=true; break; fi
-  sleep 5
+  if [[ $md == "200 text/markdown"* && $html_vary == *[Aa]ccept* ]]; then ok=true; break; fi
+  sleep 10
 done
-$ok || mismatched+=("/ (markdown for Accept: text/markdown, Vary: Accept on HTML)")
+$ok || mismatched+=("/ (200 markdown for Accept: text/markdown, got: ${md:-no answer}; Vary: Accept on HTML, got: ${html_vary:-none})")
 rm -f "$fetched"
 
 if ((${#mismatched[@]})); then
