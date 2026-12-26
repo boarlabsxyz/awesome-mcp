@@ -91,6 +91,17 @@ describe('public pages: indexing tags', () => {
     assert.ok(onPage.length > 0);
     assert.deepEqual(faq?.mainEntity?.map((q) => q.name), onPage);
   });
+
+  it('the contact email is the same on /contact, in the Organization data and in llms.txt', () => {
+    const html = read('public/index.html');
+    const data = JSON.parse(tag(html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/) ?? '{}');
+    const org = (data['@graph'] as Array<{ '@type': string; contactPoint?: { email?: string } }>)
+      .find((n) => n['@type'] === 'Organization');
+    const email = org?.contactPoint?.email;
+    assert.match(email ?? '', /^[^@\s]+@[^@\s]+\.[a-z]+$/);
+    assert.ok(read('public/contact.html').includes(`<a href="mailto:${email}">${email}</a>`), 'contact page');
+    assert.ok(read('landing/llms.txt').includes(email!), 'llms.txt');
+  });
 });
 
 describe('landing deploy: sitemap, proxy and assets', () => {
