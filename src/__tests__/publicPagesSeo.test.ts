@@ -119,6 +119,15 @@ describe('landing deploy: sitemap, proxy and assets', () => {
     }
   });
 
+  // The landing used to be deployed by hand, and a release shipped without it.
+  it('every production release deploys the landing', () => {
+    const prod = read('.github/workflows/deploy-prod.yml');
+    const landing = read('.github/workflows/deploy-landing.yml');
+    assert.match(prod, /uses: \.\/\.github\/workflows\/deploy-landing\.yml/);
+    assert.match(landing, /landing\/deploy\.sh --prod/);
+    assert.match(landing, /fetch-depth: 0/, 'sitemap <lastmod> needs full git history');
+  });
+
   it('deploy.sh ships every file the homepage loads from its own host', () => {
     const html = read('public/index.html');
     const ownFiles = new Set(

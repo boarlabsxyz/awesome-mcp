@@ -2,22 +2,51 @@
 # Deploy awesome-mcp.xyz (Vercel project "awesome-mcp-landing").
 #
 # The homepage is public/index.html; the other public pages stay on the
-# Railway app and are proxied by vercel.json. Deploy from main after every
-# release that changes public/index.html, or the live homepage drifts from
-# what the product does.
+# Railway app and are proxied by vercel.json. Production deploys run on every
+# release: deploy-prod.yml calls deploy-landing.yml after the Railway deploy,
+# because a homepage that only a person remembered to deploy drifted from main
+# for a week after a release (the privacy wording fixed in #299).
 #
-#   landing/deploy.sh          # preview deployment
-#   landing/deploy.sh --prod   # production (awesome-mcp.xyz)
+#   landing/deploy.sh          # preview deployment, from the working tree
+#   landing/deploy.sh --prod   # production (awesome-mcp.xyz), from HEAD
+#
+# Auth: VERCEL_TOKEN when it is set (CI), otherwise the CLI's own login.
+# Scope: VERCEL_SCOPE, default developers-8090s-projects.
 set -euo pipefail
 
+prod=false
+for arg in "$@"; do
+  case "$arg" in
+    --prod) prod=true ;;
+    *) echo "usage: landing/deploy.sh [--prod]" >&2; exit 2 ;;
+  esac
+done
+
 repo="$(cd "$(dirname "$0")/.." && pwd)"
+site="https://awesome-mcp.xyz"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 
-cp "$repo/landing/vercel.json" "$repo/landing/robots.txt" "$repo/landing/sitemap.xml" \
-   "$repo/landing/BingSiteAuth.xml" "$repo/landing/llms.txt" "$out/"
-cp "$repo/public/index.html" "$repo/public/favicon.ico" "$repo/public/favicon.svg" \
-   "$repo/public/apple-touch-icon.png" "$repo/public/og-image.png" "$out/"
+landing_files=(landing/vercel.json landing/robots.txt landing/sitemap.xml landing/BingSiteAuth.xml landing/llms.txt)
+public_files=(public/index.html public/favicon.ico public/favicon.svg public/apple-touch-icon.png public/og-image.png)
+
+# Production ships a commit, not whatever is on someone's disk: what is live
+# must be something main can reproduce.
+if $prod && ! git -C "$repo" diff --quiet HEAD -- "${landing_files[@]}" "${public_files[@]}"; then
+  echo "deploy.sh --prod: uncommitted changes to the landing files; commit them first." >&2
+  git -C "$repo" status --short -- "${landing_files[@]}" "${public_files[@]}" >&2
+  exit 1
+fi
+
+# The sitemap dates below come from git history. In a shallow clone every file
+# would date from the one fetched commit, and crawlers would be told every page
+# changed today.
+if [[ "$(git -C "$repo" rev-parse --is-shallow-repository)" == true ]]; then
+  echo "deploy.sh: shallow clone; the sitemap <lastmod> dates need full history (fetch-depth: 0)." >&2
+  exit 1
+fi
+
+for f in "${landing_files[@]}" "${public_files[@]}"; do cp "$repo/$f" "$out/"; done
 
 # <lastmod> for each sitemap URL: the last commit to the file the page is made
 # from, so it moves only when the page does (a date that never moves, or moves
@@ -25,9 +54,9 @@ cp "$repo/public/index.html" "$repo/public/favicon.ico" "$repo/public/favicon.sv
 lastmod() { git -C "$repo" log -1 --format=%cs -- "$@"; }
 source_of() {
   case "$1" in
-    https://awesome-mcp.xyz/) echo public/index.html ;;
-    https://awesome-mcp.xyz/integrations*) echo public/integrations.html src/website/integrationPages.ts ;;
-    https://awesome-mcp.xyz/*) echo "public/${1#https://awesome-mcp.xyz/}.html" ;;
+    "$site/") echo public/index.html ;;
+    "$site/integrations"*) echo public/integrations.html src/website/integrationPages.ts ;;
+    "$site/"*) echo "public/${1#"$site/"}.html" ;;
   esac
 }
 while IFS= read -r line; do
@@ -40,5 +69,40 @@ while IFS= read -r line; do
 done < "$repo/landing/sitemap.xml" > "$out/sitemap.xml"
 
 scope="${VERCEL_SCOPE:-developers-8090s-projects}"
-vercel link --yes --cwd "$out" --scope "$scope" --project awesome-mcp-landing >/dev/null
-vercel deploy --yes --cwd "$out" --scope "$scope" "$@"
+auth=()
+[[ -n "${VERCEL_TOKEN:-}" ]] && auth=(--token "$VERCEL_TOKEN")
+deploy_args=(--yes --cwd "$out" --scope "$scope")
+$prod && deploy_args+=(--prod)
+
+vercel link --yes --cwd "$out" --scope "$scope" --project awesome-mcp-landing ${auth[@]+"${auth[@]}"} >/dev/null
+# ${auth[@]+...}: an empty array is "unbound" under set -u in macOS bash 3.2.
+url="$(vercel deploy "${deploy_args[@]}" ${auth[@]+"${auth[@]}"})"
+echo "deployed: $url"
+$prod || exit 0
+
+# A deploy that answers success but leaves the old files live is what this
+# script exists to prevent, so read every shipped file back from the domain.
+# Vercel serves them byte for byte; cleanUrls serves index.html at /.
+fetched="$(mktemp)"
+mismatched=()
+for f in "$out"/*; do
+  name="$(basename "$f")"
+  [[ $name == vercel.json ]] && continue
+  path="/$name"
+  [[ $name == index.html ]] && path="/"
+  ok=false
+  for _ in $(seq 1 12); do
+    if curl -fsS --max-time 20 -o "$fetched" "$site$path" && cmp -s "$fetched" "$f"; then
+      ok=true; break
+    fi
+    sleep 5
+  done
+  $ok || mismatched+=("$path")
+done
+rm -f "$fetched"
+
+if ((${#mismatched[@]})); then
+  echo "deploy.sh: $site still serves something else at: ${mismatched[*]}" >&2
+  exit 1
+fi
+echo "verified: $site serves this commit's $(git -C "$repo" rev-parse --short HEAD) landing files"

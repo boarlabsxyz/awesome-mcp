@@ -19,3 +19,15 @@ jobs:
       railway_environment: production
       ref: ${{ inputs.ref || github.sha }}
     secrets: inherit
+
+  # awesome-mcp.xyz is a separate Vercel deploy; without this job the homepage
+  # stays on whatever was last deployed by hand. It runs even when one Railway
+  # service fails (one MCP's failure is no reason to leave the homepage stale),
+  # but not when the release is cancelled.
+  landing:
+    needs: [deploy]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/deploy-landing.yml
+    with:
+      ref: ${{ inputs.ref || github.sha }}
+    secrets: inherit
