@@ -1,0 +1,75 @@
+name: Deploy → Landing (awesome-mcp.xyz)
+
+# awesome-mcp.xyz serves public/index.html and landing/ from Vercel; the other
+# public pages are proxied from the Railway app. deploy-prod.yml calls this
+# after every release so the homepage ships with the code it describes, and it
+# can be run by hand for a homepage-only fix. landing/deploy.sh does the work,
+# including reading every shipped file back from the live domain.
+#
+# Needs the VERCEL_TOKEN secret (a Vercel token with access to the
+# developers-8090s-projects team), at repository or `prod` environment level.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to deploy
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to deploy (defaults to main HEAD)
+        required: false
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+# Two releases close together must not race: the later one has to win.
+concurrency:
+  group: deploy-landing
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy awesome-mcp.xyz
+    runs-on: ubuntu-latest
+    environment:
+      name: prod
+      url: https://awesome-mcp.xyz
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ inputs.ref || 'main' }}
+          # deploy.sh dates each sitemap <lastmod> from git history.
+          fetch-depth: 0
+      - name: Check the token is set
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::VERCEL_TOKEN is not set, so awesome-mcp.xyz was not deployed. Add it under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+      - name: Install Vercel CLI
+        run: npm i -g vercel@69.1.0
+      - name: Deploy and verify
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TELEMETRY_DISABLED: '1'
+        run: landing/deploy.sh --prod
+      - name: Notify Slack
+        if: always()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          DEPLOY_STATUS: ${{ job.status }}
+        run: |
+          PAYLOAD=$(jq -n \
+            --arg text "Deploy → landing: awesome-mcp.xyz ${DEPLOY_STATUS} (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})" \
+            '{text: $text}')
+          curl -X POST "${SLACK_WEBHOOK_URL}" \
+            -H 'Content-type: application/json' \
+            -d "${PAYLOAD}" \
+            || true
