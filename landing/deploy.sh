@@ -10,6 +10,9 @@
 #   landing/deploy.sh          # preview deployment, from the working tree
 #   landing/deploy.sh --prod   # production (awesome-mcp.xyz), from HEAD
 #
+# middleware.js (markdown for agents, JSON 404s under /api/) and 404.html ship
+# with the pages; --prod checks both on the live domain too.
+#
 # Auth: VERCEL_TOKEN when it is set (CI), otherwise the CLI's own login.
 # Scope: VERCEL_SCOPE, default developers-8090s-projects.
 set -euo pipefail
@@ -27,7 +30,7 @@ site="https://awesome-mcp.xyz"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 
-landing_files=(landing/vercel.json landing/robots.txt landing/sitemap.xml landing/BingSiteAuth.xml landing/llms.txt)
+landing_files=(landing/vercel.json landing/middleware.js landing/404.html landing/robots.txt landing/sitemap.xml landing/BingSiteAuth.xml landing/llms.txt)
 public_files=(public/index.html public/favicon.ico public/favicon.svg public/apple-touch-icon.png public/og-image.png)
 
 # Production ships a commit, not whatever is on someone's disk: what is live
@@ -87,7 +90,8 @@ fetched="$(mktemp)"
 mismatched=()
 for f in "$out"/*; do
   name="$(basename "$f")"
-  [[ $name == vercel.json ]] && continue
+  # Config and code are not served; 404.html is checked below, at a missing path.
+  [[ $name == vercel.json || $name == middleware.js || $name == 404.html ]] && continue
   path="/$name"
   [[ $name == index.html ]] && path="/"
   ok=false
@@ -99,6 +103,26 @@ for f in "$out"/*; do
   done
   $ok || mismatched+=("$path")
 done
+
+# The 404 page, and middleware.js: an agent asking for markdown gets markdown,
+# a browser still gets HTML, and the homepage tells caches the two differ.
+missing="/__deploy-check-$(git -C "$repo" rev-parse --short HEAD)"
+ok=false
+for _ in $(seq 1 12); do
+  status="$(curl -sS --max-time 20 -o "$fetched" -w '%{http_code}' "$site$missing" || true)"
+  if [[ $status == 404 ]] && cmp -s "$fetched" "$out/404.html"; then ok=true; break; fi
+  sleep 5
+done
+$ok || mismatched+=("$missing (the 404 page)")
+
+ok=false
+for _ in $(seq 1 12); do
+  md_type="$(curl -sS --max-time 20 -o /dev/null -w '%{content_type}' -H 'Accept: text/markdown' "$site/" || true)"
+  html_vary="$(curl -sS --max-time 20 -o /dev/null -D - -H 'Accept: text/html' "$site/" | tr -d '\r' | grep -i '^vary:' || true)"
+  if [[ $md_type == text/markdown* && $html_vary == *[Aa]ccept* ]]; then ok=true; break; fi
+  sleep 5
+done
+$ok || mismatched+=("/ (markdown for Accept: text/markdown, Vary: Accept on HTML)")
 rm -f "$fetched"
 
 if ((${#mismatched[@]})); then
