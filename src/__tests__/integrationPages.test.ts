@@ -27,6 +27,7 @@ describe('connector pages (/integrations/<slug>)', () => {
   });
 
   const titles = new Set<string>();
+  const leads = new Set<string>();
   const descriptions = new Set<string>();
   for (const slug of INTEGRATION_PAGE_SLUGS) {
     it(`${slug}: its own canonical, title, description, one h1 and only its section`, () => {
@@ -58,8 +59,28 @@ describe('connector pages (/integrations/<slug>)', () => {
       assert.equal(software.url, url);
       assert.equal(software.publisher['@id'], 'https://awesome-mcp.xyz/#organization');
 
-      // The lead says what the product is, not only what the page compares.
-      assert.match(page, /<p class="cp-lead">Awesome MCP, by Boar Labs, is an MCP server that connects Claude and ChatGPT to your work tools, hosted for you or self-hosted/);
+      // The heading names the MCP, as the title does.
+      assert.match(page, /<h1>[^<]+ MCP for Claude and ChatGPT<\/h1>/);
+      // The page opens with what only this connector has; the section no longer repeats it.
+      const lead = page.match(/<p class="cp-lead">([\s\S]*?)<\/p>/)?.[1] ?? '';
+      assert.match(lead, /MCP from Awesome MCP connects Claude and ChatGPT to .+<strong>Only with Awesome MCP:<\/strong> \S/);
+      assert.ok(!leads.has(lead), `${slug} opens like another page`);
+      leads.add(lead);
+      assert.doesNotMatch(page, /<p class="cs-only">/);
+      // The product sentence stays, after the lead.
+      assert.match(page, /<p class="cp-about">Awesome MCP, by Boar Labs, is an MCP server that connects Claude and ChatGPT to your work tools, hosted for you or self-hosted/);
+
+      // A breadcrumb a visitor can see, matching the structured one.
+      const crumbs = page.match(/<nav class="cp-crumbs" aria-label="Breadcrumb"><ol>([\s\S]*?)<\/ol><\/nav>/)?.[1] ?? '';
+      assert.deepEqual([...crumbs.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ['/', '/integrations', `/integrations/${slug}`]);
+      assert.match(crumbs, new RegExp(`href="/integrations/${slug}" aria-current="page"`));
+
+      // Every other connector is one link away.
+      const more = page.match(/<section class="cp-more"[\s\S]*?<\/section>/)?.[0] ?? '';
+      const linked = [...more.matchAll(/href="\/integrations\/([a-z-]+)"/g)].map((m) => m[1]);
+      assert.deepEqual([...linked].sort(), INTEGRATION_PAGE_SLUGS.filter((s) => s !== slug).sort());
+      const isGoogle = (s: string) => s === 'gmail' || s.startsWith('google-');
+      if (isGoogle(slug)) assert.ok(linked.slice(0, 5).every(isGoogle), `${slug}: Google's connectors first, got ${linked.slice(0, 5)}`);
     });
   }
 
@@ -99,7 +120,7 @@ describe('connector pages (/integrations/<slug>)', () => {
     // publicDir may not resolve under tsx (see routes.test.ts), so a known slug may 404 too.
     const known = await request(app).get('/integrations/slack');
     assert.ok([200, 404].includes(known.status), `unexpected status ${known.status}`);
-    if (known.status === 200) assert.match(known.text, /<h1>Slack for Claude and ChatGPT<\/h1>/);
+    if (known.status === 200) assert.match(known.text, /<h1>Slack MCP for Claude and ChatGPT<\/h1>/);
     const unknown = await request(app).get('/integrations/not-a-connector');
     assert.equal(unknown.status, 404);
   });

@@ -397,6 +397,7 @@ import { verificationEmail, alreadyRegisteredEmail, escapeHtml } from './authEma
 import { parseContactRequest, contactEmail, contactRecipient, contactFormOrigins, CONTACT_ACCEPTED, CONTACT_LIMITS } from './contactForm.js';
 import { INTEGRATION_PAGE_SLUGS, renderIntegrationPage, withIntegrationsItemList } from './integrationPages.js';
 import { canonicalOf, notFoundMarkdown, pageMarkdown, prefersMarkdown } from './markdown.js';
+import { updatesAtom } from './updatesFeed.js';
 import { OPENAPI_SPEC_ROUTE, openapiSpecHandler } from './openapiSpecs.js';
 import { createPendingRegistration, consumePendingRegistration, deletePendingRegistration, restorePendingRegistration, PENDING_REGISTRATION } from './pendingRegistrationStore.js';
 import { lookupRestToken, lookupRestTokenRecord } from './restTokenStore.js';
@@ -1973,6 +1974,20 @@ function registerSharedRoutes(app: express.Express): void {
   // Public changelog / release notes
   app.get('/updates', (req, res) => {
     void sendPublicPage(req, res, 'updates.html');
+  });
+  // The release notes as Atom, cut from the same page.
+  app.get('/updates.xml', (_req, res) => {
+    void readPublicPage('updates.html', updatesAtom).then((feed) => {
+      if (feed === null) {
+        res.sendStatus(404);
+        return;
+      }
+      res.set('Cache-Control', 'public, max-age=300');
+      res.type('application/atom+xml; charset=utf-8').send(feed);
+    }, (err) => {
+      console.error('[updates-feed] failed:', err);
+      res.sendStatus(500);
+    });
   });
 
   // Public integrations directory

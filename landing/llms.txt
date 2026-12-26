@@ -25,7 +25,7 @@ How an agent calls it: the person connects an account at https://awesome-mcp.xyz
 - [Every connector, compared](https://awesome-mcp.xyz/integrations): each connector next to what Claude and ChatGPT offer built in, feature by feature
 - [About](https://awesome-mcp.xyz/about): who builds it and how it handles your data
 - [Contact](https://awesome-mcp.xyz/contact): email (evgen@boarlabs.xyz), the question form, GitHub issues, account and privacy requests
-- [Updates](https://awesome-mcp.xyz/updates): release notes
+- [Updates](https://awesome-mcp.xyz/updates): release notes, also as an Atom feed at https://awesome-mcp.xyz/updates.xml
 - [Privacy Policy](https://awesome-mcp.xyz/privacy): what is collected and what is not
 - [Terms of Use](https://awesome-mcp.xyz/terms)
 - [Full text](https://awesome-mcp.xyz/llms-full.txt): every page above and each connector page, as markdown in one file
