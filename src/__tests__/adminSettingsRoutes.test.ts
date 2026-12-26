@@ -77,6 +77,21 @@ describe('admin settings API', () => {
     assert.equal((await getSettingEntry('signup')).source, 'default');
   });
 
+  it('turns the sensitive-info scan on, defaults it off, and refuses a non-boolean', async () => {
+    const before = await request(app).get('/api/admin/settings').set('Cookie', adminCookie);
+    assert.deepEqual(before.body.sensitiveScan, { value: { enabled: false, exemptTools: [] }, source: 'default' });
+    assert.equal(typeof before.body.sensitiveScanLlmConfigured, 'boolean');
+
+    assert.equal((await request(app).put('/api/admin/settings/sensitiveScan').set('Cookie', userCookie).send({ enabled: true })).status, 403);
+    assert.equal((await request(app).put('/api/admin/settings/sensitiveScan').set('Cookie', adminCookie).send({ enabled: 'yes' })).status, 400);
+
+    const res = await request(app).put('/api/admin/settings/sensitiveScan').set('Cookie', adminCookie)
+      .send({ enabled: true, exemptTools: ['listRestEndpoints', ' listRestEndpoints '] });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.sensitiveScan.value, { enabled: true, exemptTools: ['listRestEndpoints'] });
+    assert.equal(res.body.sensitiveScan.updatedBy, 'boss@settings.test');
+  });
+
   it('takes effect on the next sign-up', async () => {
     await request(app).put('/api/admin/settings/signup').set('Cookie', adminCookie).send({ mode: 'domains', domains: ['corp.test'] });
     const res = await request(app).post('/api/auth/register').send({ email: 'new@outside.test', password: 'a-long-enough-password-1' });

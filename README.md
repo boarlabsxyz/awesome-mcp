@@ -150,6 +150,7 @@ service, under `src/<service>/server.ts`.
 | `CONTACT_EMAIL` | Where the site's "Ask a question" form sends questions (the asker is the Reply-To). Questions aren't stored. Without it, production answers 503 and development prints the question to the log. |
 | `CONTACT_FORM_ORIGINS` | Sites allowed to post that form from another domain (CORS), comma-separated. Unset, it allows `https://awesome-mcp.xyz`, this project's own landing; empty allows none. |
 | `ADMIN_EMAILS` | Comma-separated emails that see the admin pages and usage analytics. |
+| `SENSITIVE_SCAN_LLM_URL` + `SENSITIVE_SCAN_LLM_MODEL` | Optional. Your own LLM (any OpenAI-compatible chat endpoint, such as Ollama) that checks tool results for API keys and tokens before the assistant sees them. Turn the scan on in Admin → Settings; see [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md). |
 | `TOKEN_ENCRYPTION_KEYS` + `TOKEN_ENCRYPTION_SEAL` | Encrypts stored credentials at rest (AES-256-GCM). Turn them on in stages, as [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) explains, and keep a backup of the keys. |
 
 Each connector has its own client id/secret or token settings; the deploy guide lists them. The common variables are in [`.env.example`](.env.example), each with a line on what it does; connector-specific ones are in each connector's `CLAUDE.md` under `src/`.

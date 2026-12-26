@@ -45,20 +45,28 @@ export interface ArgSummary {
   argBytes: number | null;
 }
 
-// Credential shapes that can plausibly appear in a query or an error message.
-// Each is replaced wholesale; the prefix is kept so an admin can still see
-// WHAT kind of secret was pasted, which is itself worth knowing.
-const SECRET_PATTERNS: Array<[RegExp, string]> = [
-  [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [REDACTED]'],
-  [/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, '[REDACTED_JWT]'],
-  [/\bgithub_pat_[A-Za-z0-9_]{10,}/g, 'github_pat_[REDACTED]'],
-  [/\b(gh[pousr])_[A-Za-z0-9]{10,}/g, '$1_[REDACTED]'],
-  [/\b(xox[abeoprs])-[A-Za-z0-9-]{8,}/g, '$1-[REDACTED]'],
-  [/\bsbp_[A-Za-z0-9]{10,}/g, 'sbp_[REDACTED]'],
-  [/\bpcsk_[A-Za-z0-9_]{10,}/g, 'pcsk_[REDACTED]'],
-  [/\bsk-[A-Za-z0-9_-]{16,}/g, 'sk-[REDACTED]'],
-  [/\bpk_[A-Za-z0-9_]{16,}/g, 'pk_[REDACTED]'],
+/**
+ * Credential shapes that can plausibly appear in a query or an error message.
+ * Each is replaced wholesale; the prefix is kept so an admin can still see
+ * WHAT kind of secret was pasted, which is itself worth knowing.
+ *
+ * Also the deterministic pass of the sensitive-info scan
+ * (src/sensitiveScan/scanner.ts), which reads `type` and, where the secret is
+ * only part of the match, the named group `v`.
+ */
+export const SECRET_SHAPES: ReadonlyArray<{ type: string; pattern: RegExp; replacement: string }> = [
+  { type: 'bearer_token', pattern: /\bBearer\s+(?<v>[A-Za-z0-9._~+/=-]{8,})/gi, replacement: 'Bearer [REDACTED]' },
+  { type: 'jwt', pattern: /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, replacement: '[REDACTED_JWT]' },
+  { type: 'github_token', pattern: /\bgithub_pat_[A-Za-z0-9_]{10,}/g, replacement: 'github_pat_[REDACTED]' },
+  { type: 'github_token', pattern: /\b(gh[pousr])_[A-Za-z0-9]{10,}/g, replacement: '$1_[REDACTED]' },
+  { type: 'slack_token', pattern: /\b(xox[abeoprs])-[A-Za-z0-9-]{8,}/g, replacement: '$1-[REDACTED]' },
+  { type: 'supabase_token', pattern: /\bsbp_[A-Za-z0-9]{10,}/g, replacement: 'sbp_[REDACTED]' },
+  { type: 'pinecone_key', pattern: /\bpcsk_[A-Za-z0-9_]{10,}/g, replacement: 'pcsk_[REDACTED]' },
+  { type: 'api_key', pattern: /\bsk-[A-Za-z0-9_-]{16,}/g, replacement: 'sk-[REDACTED]' },
+  { type: 'api_key', pattern: /\bpk_[A-Za-z0-9_]{16,}/g, replacement: 'pk_[REDACTED]' },
 ];
+
+const SECRET_PATTERNS: Array<[RegExp, string]> = SECRET_SHAPES.map((s) => [s.pattern, s.replacement]);
 
 /** `text` with every recognised credential replaced by its prefix and a placeholder. */
 export function redactSecrets(text: string): string {
