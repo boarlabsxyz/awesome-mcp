@@ -395,7 +395,8 @@ import { consumeLoginAttempt, resetLoginAttempts, RateLimitVerdict, LOGIN_RATE_L
 import { sendMail, isMailConfigured, MailNotConfiguredError } from './mailer.js';
 import { verificationEmail, alreadyRegisteredEmail, escapeHtml } from './authEmails.js';
 import { parseContactRequest, contactEmail, contactRecipient, contactFormOrigins, CONTACT_ACCEPTED, CONTACT_LIMITS } from './contactForm.js';
-import { renderIntegrationPage, withIntegrationsItemList } from './integrationPages.js';
+import { INTEGRATION_PAGE_SLUGS, renderIntegrationPage, withIntegrationsItemList } from './integrationPages.js';
+import { canonicalOf, notFoundMarkdown, pageMarkdown, prefersMarkdown } from './markdown.js';
 import { OPENAPI_SPEC_ROUTE, openapiSpecHandler } from './openapiSpecs.js';
 import { createPendingRegistration, consumePendingRegistration, deletePendingRegistration, restorePendingRegistration, PENDING_REGISTRATION } from './pendingRegistrationStore.js';
 import { lookupRestToken, lookupRestTokenRecord } from './restTokenStore.js';
@@ -740,35 +741,126 @@ export const APP_ROBOTS_TXT = [
   '',
 ].join('\n');
 
+const MARKDOWN_TYPE = 'text/markdown; charset=utf-8';
+
+/** A public page's HTML, transformed, or null when there is no such page. */
+async function readPublicPage(fileName: string, transform?: (html: string) => string | null): Promise<string | null> {
+  let html: string;
+  try {
+    html = await fs.readFile(path.join(publicDir, fileName), 'utf8');
+  } catch {
+    return null;
+  }
+  return transform ? transform(html) : html;
+}
+
 /**
- * Serve a public page with its header links chosen for this visitor.
- * Falls back to a plain 404 when the file is missing, like sendFile.
+ * Serve a public page with its header links chosen for this visitor, or as
+ * markdown when the request asks for it (`Accept: text/markdown`, see
+ * markdown.ts) or `markdown: 'only'` is given. A missing page is a plain 404,
+ * like sendFile, or a markdown one for an agent.
  */
 async function sendPublicPage(
   req: Request,
   res: Response,
   fileName: string,
   transform?: (html: string) => string | null,
+  opts: { markdown?: 'only' } = {},
 ): Promise<void> {
-  let html: string;
-  try {
-    html = await fs.readFile(path.join(publicDir, fileName), 'utf8');
-  } catch {
-    res.sendStatus(404);
+  const markdown = opts.markdown === 'only' || prefersMarkdown(req.get('accept'));
+  // One URL, two representations: a cache must key on Accept.
+  res.vary('Accept');
+  const html = await readPublicPage(fileName, transform);
+  if (html === null) {
+    if (markdown) res.status(404).type(MARKDOWN_TYPE).send(notFoundMarkdown(req.path));
+    else res.sendStatus(404);
     return;
   }
-  if (transform) {
-    const out = transform(html);
-    if (out === null) {
-      res.sendStatus(404);
-      return;
-    }
-    html = out;
+  if (markdown) {
+    // Rendered signed out, so nothing in it depends on the session.
+    res.set('Cache-Control', 'public, max-age=300');
+    // The HTML page stays the one a search engine should index.
+    const canonical = canonicalOf(html);
+    if (canonical) res.set('Link', `<${canonical}>; rel="canonical"`);
+    res.type(MARKDOWN_TYPE).send(pageMarkdown(renderAuthCtas(html, false)));
+    return;
   }
   const signedIn = Boolean(await signedInUser(req));
   // The header differs by session, so no shared cache may keep one copy.
   res.set('Cache-Control', 'private, no-cache');
   res.type('html').send(renderAuthCtas(html, signedIn));
+}
+
+type PageTransform = (html: string) => string | null;
+type PageReader = (fileName: string, transform?: PageTransform) => Promise<string | null>;
+
+/**
+ * /llms-full.txt: the public pages an agent needs, as one markdown file, made
+ * from the same HTML as the pages. Updates are left out (long, and dated);
+ * /integrations is covered page by page. A page that cannot be read is an
+ * error, not a gap: a 200 that silently lacks a page reads as complete.
+ */
+export async function buildLlmsFullText(read: PageReader = readPublicPage): Promise<string> {
+  const pages: Array<[label: string, file: string, transform?: PageTransform]> = [
+    ['index.html', 'index.html'],
+    ['docs.html', 'docs.html'],
+    ['about.html', 'about.html'],
+    ...INTEGRATION_PAGE_SLUGS.map((slug): [string, string, PageTransform] =>
+      [`integrations.html#${slug}`, 'integrations.html', (html) => renderIntegrationPage(html, slug, SAMPLE_PROMPTS)]),
+    ['contact.html', 'contact.html'],
+    ['privacy.html', 'privacy.html'],
+    ['terms.html', 'terms.html'],
+  ];
+  const parts: string[] = [
+    '# Awesome MCP: the full text of the site',
+    '',
+    '> Every public page of awesome-mcp.xyz as markdown, in one file. The short index is https://awesome-mcp.xyz/llms.txt.',
+  ];
+  for (const [label, file, transform] of pages) {
+    const html = await read(file, transform);
+    if (html === null) throw new Error(`llms-full: ${label} is missing or has no such page`);
+    parts.push('', '---', '', pageMarkdown(renderAuthCtas(html, false)).trim());
+  }
+  return `${parts.join('\n')}\n`;
+}
+
+// The pages are files baked into the image, so one build serves the process;
+// a failed build is dropped, so the next request tries again.
+let llmsFullCache: Promise<string> | undefined;
+
+export function llmsFullText(): Promise<string> {
+  if (!llmsFullCache) {
+    const build = buildLlmsFullText();
+    llmsFullCache = build;
+    build.catch(() => {
+      if (llmsFullCache === build) llmsFullCache = undefined;
+    });
+  }
+  return llmsFullCache;
+}
+
+/**
+ * The last handler of every app: a JSON 404 under /api/ (an agent cannot read
+ * Express's HTML page), a markdown one for a client that asks for markdown,
+ * otherwise Express's own. Register it after every route.
+ */
+export function registerNotFound(app: express.Express): void {
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.path === '/api' || req.path.startsWith('/api/')) {
+      res.status(404).json({
+        error: 'not_found',
+        message: `No endpoint answers ${req.method} ${req.path}.`,
+        docs: 'https://awesome-mcp.xyz/docs',
+        openapi: `${BASE_URL}/openapi.json`,
+      });
+      return;
+    }
+    if (prefersMarkdown(req.get('accept'))) {
+      res.status(404).type(MARKDOWN_TYPE).send(notFoundMarkdown(req.path));
+      return;
+    }
+    next();
+  });
 }
 const SESSION_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -1908,6 +2000,30 @@ function registerSharedRoutes(app: express.Express): void {
   });
   app.get('/terms', (req, res) => {
     void sendPublicPage(req, res, 'terms.html');
+  });
+  app.get('/docs', (req, res) => {
+    void sendPublicPage(req, res, 'docs.html');
+  });
+  app.get('/about', (req, res) => {
+    void sendPublicPage(req, res, 'about.html');
+  });
+  app.get('/contact', (req, res) => {
+    void sendPublicPage(req, res, 'contact.html');
+  });
+
+  // For agents. The homepage itself lives on awesome-mcp.xyz, whose
+  // middleware.js fetches this for a markdown request to /.
+  app.get('/index.md', (req, res) => {
+    void sendPublicPage(req, res, 'index.html', undefined, { markdown: 'only' });
+  });
+  app.get('/llms-full.txt', (_req, res) => {
+    void llmsFullText().then((text) => {
+      res.set('Cache-Control', 'public, max-age=300');
+      res.type('text/plain; charset=utf-8').send(text);
+    }, (err) => {
+      console.error('[llms-full] failed:', err);
+      res.sendStatus(500);
+    });
   });
 
   // OpenAPI specs, ahead of the static files: the served copy names this
@@ -4989,6 +5105,7 @@ export function createWebApp(docsMcpPort: number, calendarMcpPort: number, sheet
 
   registerRestApiRoutes(app);
 
+  registerNotFound(app);
   return app;
 }
 
@@ -12700,6 +12817,7 @@ export function createWebOnlyApp(): express.Express {
   // where the website pod runs this factory instead of createWebApp.
   registerRestApiRoutes(app);
 
+  registerNotFound(app);
   return app;
 }
 
@@ -12921,5 +13039,6 @@ export function createMcpOnlyApp(internalMcpPort: number): express.Express {
   });
   app.use(mcpProxy);
 
+  registerNotFound(app);
   return app;
 }

@@ -18,6 +18,9 @@ const PUBLIC_PAGES: Record<string, string> = {
   'updates.html': '/updates',
   'privacy.html': '/privacy',
   'terms.html': '/terms',
+  'docs.html': '/docs',
+  'about.html': '/about',
+  'contact.html': '/contact',
 };
 const APP_ONLY_PAGES = ['login.html', 'verify.html', 'dashboard.html', 'admin.html'];
 
@@ -88,6 +91,17 @@ describe('public pages: indexing tags', () => {
     assert.ok(onPage.length > 0);
     assert.deepEqual(faq?.mainEntity?.map((q) => q.name), onPage);
   });
+
+  it('the contact email is the same on /contact, in the Organization data and in llms.txt', () => {
+    const html = read('public/index.html');
+    const data = JSON.parse(tag(html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/) ?? '{}');
+    const org = (data['@graph'] as Array<{ '@type': string; contactPoint?: { email?: string } }>)
+      .find((n) => n['@type'] === 'Organization');
+    const email = org?.contactPoint?.email;
+    assert.match(email ?? '', /^[^@\s]+@[^@\s]+\.[a-z]+$/);
+    assert.ok(read('public/contact.html').includes(`<a href="mailto:${email}">${email}</a>`), 'contact page');
+    assert.ok(read('landing/llms.txt').includes(email!), 'llms.txt');
+  });
 });
 
 describe('landing deploy: sitemap, proxy and assets', () => {
@@ -126,6 +140,37 @@ describe('landing deploy: sitemap, proxy and assets', () => {
     assert.match(prod, /uses: \.\/\.github\/workflows\/deploy-landing\.yml/);
     assert.match(landing, /landing\/deploy\.sh --prod/);
     assert.match(landing, /fetch-depth: 0/, 'sitemap <lastmod> needs full git history');
+  });
+
+  it('deploy.sh ships the agent middleware and the 404 page, and checks both live', () => {
+    for (const f of ['middleware.js', '404.html']) {
+      assert.ok(deploy.includes(`landing/${f}`), `deploy.sh does not copy landing/${f}`);
+    }
+    assert.match(deploy, /Accept: text\/markdown/);
+    assert.match(deploy, /__deploy-check-/);
+    // The middleware's own 404 is markdown too, so the content type alone proves nothing.
+    assert.match(deploy, /== "200 text\/markdown"\*/);
+  });
+
+  it('the 404 page is noindex and claims no address of its own', () => {
+    const page = read('landing/404.html');
+    assert.match(head(page), /<meta name="robots" content="noindex">/);
+    assert.doesNotMatch(head(page), /rel="canonical"|og:url/);
+  });
+
+  it('the homepage varies by Accept, and /llms-full.txt is proxied from the app', () => {
+    const config = JSON.parse(read('landing/vercel.json')) as {
+      headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
+    };
+    const home = config.headers.find((h) => h.source === '/');
+    assert.ok(home?.headers.some((h) => h.key === 'Vary' && /Accept/.test(h.value)));
+    assert.ok(vercel.rewrites.some((r) => r.source === '/llms-full.txt'));
+  });
+
+  it('llms.txt tells agents when to use it and links the docs', () => {
+    const llms = read('landing/llms.txt');
+    assert.match(llms, /^## When to use it$/m);
+    for (const p of ['/docs', '/about', '/contact', '/llms-full.txt']) assert.ok(llms.includes(`${SITE}${p})`), p);
   });
 
   it('deploy.sh ships every file the homepage loads from its own host', () => {

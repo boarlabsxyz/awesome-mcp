@@ -24,6 +24,22 @@
       "destination": "https://app.awesome-mcp.xyz/terms"
     },
     {
+      "source": "/docs",
+      "destination": "https://app.awesome-mcp.xyz/docs"
+    },
+    {
+      "source": "/about",
+      "destination": "https://app.awesome-mcp.xyz/about"
+    },
+    {
+      "source": "/contact",
+      "destination": "https://app.awesome-mcp.xyz/contact"
+    },
+    {
+      "source": "/llms-full.txt",
+      "destination": "https://app.awesome-mcp.xyz/llms-full.txt"
+    },
+    {
       "source": "/v2/:path*",
       "destination": "https://app.awesome-mcp.xyz/v2/:path*"
     },
@@ -50,6 +66,17 @@
       "source": "/dashboard",
       "destination": "https://app.awesome-mcp.xyz/dashboard",
       "permanent": false
+    }
+  ],
+  "headers": [
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Vary",
+          "value": "Accept"
+        }
+      ]
     }
   ]
 }
