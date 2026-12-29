@@ -207,6 +207,18 @@ describe('landing deploy: sitemap, proxy and assets', () => {
     assert.doesNotMatch(read('public/index.html'), /loading="eager"/);
   });
 
+  it('homepage: skip link first, tour mock-ups hidden from screen readers, first frame without JS', () => {
+    const html = read('public/index.html');
+    const body = html.slice(html.indexOf('<body'));
+    assert.match(body, /^<body[^>]*>\s*<a class="skip" href="#main">/);
+    const canvases = [...html.matchAll(/<div class="tour-canvas"([^>]*)>/g)];
+    assert.ok(canvases.length > 0);
+    for (const c of canvases) assert.match(c[1], /aria-hidden="true"/);
+    assert.match(html, /<noscript><style>\.tour \[data-t\]:not\(\[data-t="0"\]\),\.tour-cursor\{display:none\}<\/style><\/noscript>/);
+    assert.match(html, /<textarea[^>]*aria-describedby="ask-message-error"/);
+    assert.match(html, /id="ask-message-error"/);
+  });
+
   it('deploy.sh ships every file the homepage loads from its own host', () => {
     const html = read('public/index.html');
     const ownFiles = new Set(
