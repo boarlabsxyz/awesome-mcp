@@ -744,6 +744,17 @@ export const APP_ROBOTS_TXT = [
 
 const MARKDOWN_TYPE = 'text/markdown; charset=utf-8';
 
+/** Cache-Control for static files under /media and /v2 (see the express.static call). */
+export function setStaticCacheHeaders(
+  res: { setHeader(name: string, value: string): unknown },
+  filePath: string,
+  root: string = publicDir,
+): void {
+  const rel = path.relative(root, filePath).split(path.sep);
+  if (rel[0] === 'media') res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+  else if (rel[0] === 'v2') res.setHeader('Cache-Control', 'public, max-age=600, stale-while-revalidate=86400');
+}
+
 /** A public page's HTML, transformed, or null when there is no such page. */
 async function readPublicPage(fileName: string, transform?: (html: string) => string | null): Promise<string | null> {
   let html: string;
@@ -2045,8 +2056,11 @@ function registerSharedRoutes(app: express.Express): void {
   // deployment's BASE_URL as its server (openapiSpecs.ts).
   app.get(OPENAPI_SPEC_ROUTE, openapiSpecHandler(publicDir, BASE_URL));
 
-  // Serve static files
-  app.use(express.static(publicDir));
+  // Serve static files. The homepage's screenshots and video (/media) and the
+  // shared stylesheet and script (/v2) were sent with max-age=0, so every visit
+  // fetched them again; their names carry no hash, so the cache stays short
+  // where an edit must show soon (/v2) and longer for media, which rarely change.
+  app.use(express.static(publicDir, { setHeaders: (res, filePath) => setStaticCacheHeaders(res, filePath) }));
 
   // Start OAuth flow - only requests basic profile scopes
   // MCP-specific scopes are requested when user connects each MCP
