@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import path from 'node:path';
 import { INTEGRATION_PAGE_SLUGS } from '../website/integrationPages.js';
+import { setStaticCacheHeaders } from '../website/webServer.js';
 
 // awesome-mcp.xyz is the one host search engines should index: the homepage is
 // deployed there by landing/deploy.sh and the other public pages are proxied
@@ -168,7 +169,7 @@ describe('landing deploy: sitemap, proxy and assets', () => {
     for (const key of ['thumbnailUrl', 'contentUrl']) {
       const fileUrl: URL = new URL(video[key]);
       assert.equal(fileUrl.origin, SITE);
-      assert.ok(page.includes(`app.awesome-mcp.xyz${fileUrl.pathname}`), `${key} is not the video the page plays`);
+      assert.ok(page.includes(`"${fileUrl.pathname}"`), `${key} is not the video the page plays`);
     }
   });
 
@@ -191,6 +192,19 @@ describe('landing deploy: sitemap, proxy and assets', () => {
     const llms = read('landing/llms.txt');
     assert.match(llms, /^## When to use it$/m);
     for (const p of ['/docs', '/about', '/contact', '/llms-full.txt']) assert.ok(llms.includes(`${SITE}${p})`), p);
+  });
+
+  it('the homepage loads its stylesheet, script and media from its own host, through the proxy', () => {
+    const html = read('public/index.html');
+    // A second origin costs another connection, and images there count for the app host.
+    assert.doesNotMatch(html, /(?:href|src|poster)="https:\/\/app\.awesome-mcp\.xyz\/(?:v2|media)\//);
+    const dirs = new Set([...html.matchAll(/(?:href|src|poster)="\/(v2|media)\//g)].map((m) => m[1]));
+    assert.deepEqual([...dirs].sort(), ['media', 'v2']);
+    for (const d of dirs) assert.ok(vercel.rewrites.some((r) => r.source === `/${d}/:path*`), `/${d} is not proxied`);
+  });
+
+  it('screenshots below the first screen load lazily', () => {
+    assert.doesNotMatch(read('public/index.html'), /loading="eager"/);
   });
 
   it('deploy.sh ships every file the homepage loads from its own host', () => {
@@ -221,4 +235,18 @@ describe('public pages: no promise the privacy policy contradicts', () => {
       }
     });
   }
+});
+
+describe('static file caching', () => {
+  const cacheFor = (rel: string) => {
+    let value: string | undefined;
+    setStaticCacheHeaders({ setHeader: (_n: string, v: string) => { value = v; } }, path.join('/srv/public', rel), '/srv/public');
+    return value;
+  };
+  it('media and the shared assets may be cached; everything else keeps the default', () => {
+    assert.match(cacheFor('media/awesome-mcp.mp4') ?? '', /^public, max-age=86400/);
+    assert.match(cacheFor('v2/public.css') ?? '', /^public, max-age=600/);
+    assert.equal(cacheFor('index.html'), undefined);
+    assert.equal(cacheFor('mediafile.txt'), undefined);
+  });
 });

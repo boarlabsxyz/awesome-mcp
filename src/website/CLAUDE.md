@@ -34,6 +34,8 @@
 
 - **`/updates.xml` is an Atom feed cut from `public/updates.html`** (`updatesFeed.ts`), which reads both release formats: `create-tag.yml`'s `<div class="release">` with a written-out date and the oldest `<article>`s with `<time datetime>`. `updatesFeed.test.ts` fails if a release on the page is missing from the parse, so a change to the block `generate-release-notes.mjs` writes needs the parser changed with it.
 
+- **The homepage loads `/v2` and `/media` from its own host** (both proxied in `landing/vercel.json`), never `https://app.awesome-mcp.xyz/...`: a second origin costs a connection and credits the images to the app host. The app caches them (`setStaticCacheHeaders`: `/media` a day, `/v2` ten minutes, as their names carry no hash). The inline `<style>` was cut to the rules that match the page; a rule for markup that no longer exists is dead weight in the first round-trip, so delete it with the markup. The tour script measures layout only after the layout can change (`relayout`) and stops its animation loop when no tour is playing (`kick`), checked frame by frame against the old script in headless Chromium.
+
 - **`landing/deploy.sh` adds each sitemap `<lastmod>`** from the last commit to the page's source file; keep `landing/sitemap.xml` itself date-free.
 
 ### "Ask a question" form (`POST /api/contact`, `contactForm.ts`)
