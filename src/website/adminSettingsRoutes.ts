@@ -57,6 +57,10 @@ export function registerAdminSettingsRoutes(app: Express, requireAdmin: Gate): v
       res.json({
         signup: await getSettingEntry('signup'),
         mcps: await getSettingEntry('mcps'),
+        sensitiveScan: await getSettingEntry('sensitiveScan'),
+        // Whether the scanning model is deployed (SENSITIVE_SCAN_LLM_URL); without
+        // it an enabled scan runs pattern matching only. Never the URL itself.
+        sensitiveScanLlmConfigured: Boolean(process.env.SENSITIVE_SCAN_LLM_URL?.trim()),
         // Every connector, for the on/off switches. `configured` false means
         // the server's own configuration (`<NAME>_ENABLED`, credentials) has
         // it off, which this tab cannot override.
@@ -71,4 +75,5 @@ export function registerAdminSettingsRoutes(app: Express, requireAdmin: Gate): v
 
   app.put('/api/admin/settings/signup', requireAdmin, express.json(), save('signup'));
   app.put('/api/admin/settings/mcps', requireAdmin, express.json(), save('mcps'));
+  app.put('/api/admin/settings/sensitiveScan', requireAdmin, express.json(), save('sensitiveScan'));
 }

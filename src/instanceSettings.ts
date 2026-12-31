@@ -49,7 +49,16 @@ const mcpsSchema = z.object({
   disabled: z.array(z.string().min(1).max(64)).max(200).default([]).transform((s) => [...new Set(s)]),
 });
 
-export const SETTING_SCHEMAS = { signup: signupSchema, mcps: mcpsSchema } as const;
+// The sensitive-info scan of tool results (src/sensitiveScan/). Off by
+// default: it sends every tool result to the operator's own LLM, which must
+// be deployed first (SENSITIVE_SCAN_LLM_URL), and adds its latency to every call.
+const sensitiveScanSchema = z.object({
+  enabled: z.boolean().default(false),
+  // Tools whose results are never scanned, by name, on every MCP server.
+  exemptTools: z.array(z.string().trim().min(1).max(128)).max(200).default([]).transform((s) => [...new Set(s)]),
+});
+
+export const SETTING_SCHEMAS = { signup: signupSchema, mcps: mcpsSchema, sensitiveScan: sensitiveScanSchema } as const;
 export type SettingKey = keyof typeof SETTING_SCHEMAS;
 export type SettingValue<K extends SettingKey> = z.output<(typeof SETTING_SCHEMAS)[K]>;
 export type SignupPolicy = SettingValue<'signup'>;
@@ -57,6 +66,7 @@ export type SignupPolicy = SettingValue<'signup'>;
 const DEFAULTS: { [K in SettingKey]: SettingValue<K> } = {
   signup: { mode: 'open', domains: [] },
   mcps: { disabled: [] },
+  sensitiveScan: { enabled: false, exemptTools: [] },
 };
 
 export type SettingSource = 'admin' | 'config file' | 'default';

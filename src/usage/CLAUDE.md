@@ -6,7 +6,7 @@
 - **Every call lands in `tool_call_events`** (DDL in `src/db.ts`), from two chokepoints.
   - **MCP:** `instrumentServer` replaces `addTool`/`addTools` and wraps each `execute`. FastMCP has no per-call hook and keeps tools in a private `#tools`, so the wrap must happen **at construction**, before the first tool registers (tools register at import time, `src/sharedTools` included). Hence every server is `instrumentServer(new FastMCP(...), '<catalog slug>')`, guarded by `src/__tests__/usage/instrumentRegistration.test.ts` — an untracked server would read as "nobody uses it".
   - **REST:** `restUsageMiddleware`, mounted at the top of `registerRestApiRoutes` so all three app factories get it. It records **authenticated** calls only (an anonymous probe would bury real usage), under the route **template**, never the raw path.
-- **Never change a call's outcome.** The result is returned and the error rethrown untouched; recording sits in its own try/catch.
+- **Never change a call's outcome.** The result is returned and the error rethrown untouched; recording sits in its own try/catch. The sensitive-info scan (`src/sensitiveScan/`) is applied at the same chokepoint, INSIDE the recording wrapper, so what is recorded is what Claude got; it is not analytics code. `SECRET_SHAPES` in `argSummary.ts` is shared with it, so a pattern added there is masked in tool results too.
 - **Store as little as possible.**
   - Every argument's NAME and the call's byte size are kept, but a VALUE only for the `PREVIEW_KEYS` allowlist in `argSummary.ts` (`query`, `textToFind`, `title`, …). Kept values are cut to 200 chars with `sliceSafe` and run through `redactSecrets`.
   - Arrays and objects become `{type, length}`. Person-name fields and `subject` are excluded.

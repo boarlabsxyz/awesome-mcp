@@ -498,6 +498,20 @@
           </div>
           <p id="mcps-meta" class="settings-meta"></p>
         </form>
+
+        <form id="scan-form" class="settings-card" novalidate>
+          <h2>Sensitive-info scan</h2>
+          <p class="section-note">Every tool result is checked for API keys, tokens and passwords before the assistant sees it. When one is found, the user chooses in their client: send nothing, send it with the secrets masked, or send everything. Clients without confirmation dialogs get the masked version. It adds the scanning model's time to every call.</p>
+          <label class="choice"><input type="checkbox" id="scan-enabled">
+            <span>Scan tool results<small id="scan-llm-note"></small></span></label>
+          <label class="field" for="scan-exempt">Tools never scanned, one per line or comma-separated</label>
+          <textarea id="scan-exempt" spellcheck="false" autocomplete="off" placeholder="listRestEndpoints"></textarea>
+          <div class="settings-actions">
+            <button type="submit" class="btn-primary" id="scan-save" disabled>Save</button>
+            <span id="scan-status" class="settings-status" role="status" aria-live="polite"></span>
+          </div>
+          <p id="scan-meta" class="settings-meta"></p>
+        </form>
       </section>
 
       <section id="panel-usage" role="tabpanel" aria-labelledby="tab-usage" class="hidden">
@@ -793,10 +807,12 @@
         propagationSeconds = data.propagationSeconds || propagationSeconds;
         renderSignup(data.signup);
         renderMcps(data.mcps, data.connectors || []);
+        if (data.sensitiveScan) renderScan(data.sensitiveScan, !!data.sensitiveScanLlmConfigured);
       } catch (err) {
         // Let the next visit to the tab try again instead of a page reload.
         settingsLoaded = false;
         mcpsSave.disabled = true;
+        scanSave.disabled = true;
         settingsError((err.message || 'Failed to load settings') + ' Open the Settings tab again to retry.');
       }
     }
@@ -876,6 +892,57 @@
         mcpsStatus.className = 'settings-status bad';
       } finally {
         mcpsSave.disabled = false;
+      }
+    });
+
+    // ── Sensitive-info scan ─────────────────────────────────────────────
+    const scanForm = document.getElementById('scan-form');
+    const scanEnabled = document.getElementById('scan-enabled');
+    const scanExempt = document.getElementById('scan-exempt');
+    const scanStatus = document.getElementById('scan-status');
+    const scanSave = document.getElementById('scan-save');
+
+    function renderScan(entry, llmConfigured) {
+      scanEnabled.checked = !!entry.value.enabled;
+      scanExempt.value = (entry.value.exemptTools || []).join('\n');
+      document.getElementById('scan-llm-note').textContent = llmConfigured
+        ? 'The scanning model is configured; pattern matching runs as well, and alone if the model is down.'
+        : 'No scanning model is configured (SENSITIVE_SCAN_LLM_URL), so only pattern matching will run.';
+      document.getElementById('scan-meta').textContent = describeSource(entry);
+      // Only now: a save before the setting loaded would overwrite the exempt list.
+      scanSave.disabled = false;
+    }
+
+    scanForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const exemptTools = scanExempt.value.split(/[\s,]+/).map((t) => t.trim()).filter(Boolean);
+      scanSave.disabled = true;
+      scanStatus.textContent = 'Saving…';
+      scanStatus.className = 'settings-status';
+      try {
+        const res = await settingsFetch('/api/admin/settings/sensitiveScan', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: scanEnabled.checked, exemptTools }),
+        });
+        if (!res) return;
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 400) {
+          const issues = data.issues || {};
+          const msgs = [...(issues.formErrors || []), ...Object.values(issues.fieldErrors || {}).flat()];
+          scanStatus.textContent = msgs.join(' ') || 'That setting is not valid.';
+          scanStatus.className = 'settings-status bad';
+          return;
+        }
+        if (!res.ok) throw new Error(data.error || 'Saving failed');
+        document.getElementById('scan-meta').textContent = describeSource(data.sensitiveScan);
+        scanStatus.textContent = `Saved. Every service applies it within ${propagationSeconds} seconds.`;
+        scanStatus.className = 'settings-status ok';
+      } catch (err) {
+        scanStatus.textContent = err.message || 'Saving failed';
+        scanStatus.className = 'settings-status bad';
+      } finally {
+        scanSave.disabled = false;
       }
     });
 
